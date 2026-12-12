@@ -1,0 +1,110 @@
+name: Release
+
+# The merged commit of a pull request is the release: the pull request already
+# carries the new version and its section of CHANGELOG.md (see CONTRIBUTING.md
+# and tools/release.py). On every push to main, when the version in Cargo.toml has
+# no tag yet, this builds `kanban-kit` for Linux and macOS and publishes the GitHub
+# release `vX.Y.Z` (tagged on the pushed commit) with that section as notes.
+# The release stays a draft until every binary is attached, so a failed build
+# leaves no half release and no tag. Nothing is committed to main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Is there a version to release?
+    if: github.repository_owner == 'iamcaominhtien'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version and notes
+        id: plan
+        run: |
+          version=$(python3 tools/release.py version)
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is released already: nothing to do"
+            exit 0
+          fi
+          python3 tools/release.py notes "$version" > "$RUNNER_TEMP/notes.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Draft release
+        if: steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          # a draft left by an earlier failed run is replaced
+          gh release delete "v$VERSION" --yes >/dev/null 2>&1 || true
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
+            --title "kanban-kit $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked -p kit-cli --target ${{ matrix.target }}
+      - name: Package and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          name="kanban-kit-v$VERSION-$TARGET"
+          mkdir "$name"
+          cp "target/$TARGET/release/kanban-kit" LICENSE README.md "$name/"
+          # the binary must report the version of the release
+          if [ "$TARGET" != "x86_64-apple-darwin" ] || [ "$(uname -m)" = "x86_64" ]; then
+            test "$("$name/kanban-kit" --version)" = "kanban-kit $VERSION"
+          fi
+          tar -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          gh release upload "v$VERSION" "$name.tar.gz" "$name.tar.gz.sha256" --clobber
+
+  publish:
+    name: Publish the release
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: gh release edit "v$VERSION" --draft=false

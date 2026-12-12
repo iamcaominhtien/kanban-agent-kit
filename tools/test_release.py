@@ -1,0 +1,110 @@
+"""The release tool: the version a pull request must carry, from its title, and
+notes made of the titles and "Release notes" sections of the pull requests.
+
+Run with: python3 -m unittest discover -s tools -p 'test_*.py'
+"""
+
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release
+
+PR_BODY = """Adds the thing.
+
+## Release notes
+
+Disabling a tool now shows what it saves.
+
+## Testing
+
+cargo test
+"""
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_a_title_says_the_kind_and_whether_it_breaks(self):
+        c = release.parse("feat(tui)!: a sixth tab", "", 12)
+        self.assertEqual((c.kind, c.scope, c.breaking, c.subject, c.number), ("feat", "tui", True, "a sixth tab", 12))
+        self.assertTrue(release.parse("fix: x", "BREAKING CHANGE: the CLI option is gone").breaking)
+        self.assertEqual(release.parse("Update README").kind, "other")
+        self.assertEqual(release.parse("docs: a squash commit (#7)").number, 7)
+
+    def test_the_release_notes_section_is_taken_from_the_description(self):
+        self.assertEqual(release.release_notes(PR_BODY), "Disabling a tool now shows what it saves.")
+        self.assertEqual(release.release_notes("## Release notes\n\n<!-- what users see -->\nNone\n"), "")
+        self.assertEqual(release.release_notes("no section"), "")
+
+    def test_the_version_follows_the_kind_of_change(self):
+        def want(released, title):
+            return release.expected_version(released, release.parse(title))
+
+        self.assertEqual(want("0.1.0", "fix: b"), "0.1.1")
+        self.assertEqual(want("0.1.0", "perf: b"), "0.1.1")
+        self.assertEqual(want("0.1.0", "feat: a"), "0.2.0")
+        self.assertEqual(want("0.1.0", "feat!: d"), "0.2.0")  # 0.x: breaking bumps the minor
+        self.assertEqual(want("1.4.2", "fix!: d"), "2.0.0")
+        self.assertEqual(want("1.4.2", "docs: c"), "1.4.2")
+
+    def test_a_pull_request_must_carry_the_version_of_its_title(self):
+        feat = release.parse("feat: a")
+        self.assertIsNone(release.verdict("0.1.0", "0.2.0", feat))
+        self.assertIn("0.2.0", release.verdict("0.1.0", "0.1.0", feat))
+        self.assertIsNone(release.verdict("0.1.0", "1.0.0", feat))  # a jump set by hand
+        docs = release.parse("docs: c")
+        self.assertIsNone(release.verdict("0.1.0", "0.1.0", docs))
+        self.assertIn("stays 0.1.0", release.verdict("0.1.0", "0.2.0", docs))
+
+    def test_the_notes_group_the_changes_breaking_first(self):
+        changes = [
+            release.parse("fix(core): a rule is kept", "", 3),
+            release.parse("feat: built-in tools", PR_BODY, 2),
+            release.parse("feat!: new config layout", "", 4),
+            release.parse("ci: release workflow (#5)"),
+        ]
+        text = release.notes(changes, "o/r")
+        order = [text.index(h) for h in ("### Breaking changes", "### Added", "### Fixed", "### Tests, build and CI")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("- New config layout ([#4](https://github.com/o/r/pull/4))", text)
+        self.assertIn("- **core:** A rule is kept", text)
+        self.assertIn("- Release workflow ([#5](https://github.com/o/r/pull/5))", text)
+        self.assertIn("  Disabling a tool now shows what it saves.", text)
+        self.assertEqual(release.notes([], "o/r"), "No user-facing change.\n")
+
+    def test_the_changelog_puts_the_new_release_first_and_a_new_bump_replaces_the_old(self):
+        first = release.changelog("", "0.1.0", "2026-11-22", "### Added\n\n- a\n")
+        second = release.changelog(first, "0.2.0", "2026-12-01", "### Added\n\n- b\n", released="0.1.0")
+        self.assertTrue(second.startswith(release.CHANGELOG_HEADER))
+        self.assertLess(second.index("## [0.2.0] - 2026-12-01"), second.index("## [0.1.0] - 2026-11-22"))
+        # the PR's title changed from feat to fix: its section is rewritten, not added
+        third = release.changelog(second, "0.1.1", "2026-12-02", "### Fixed\n\n- b\n", released="0.1.0")
+        self.assertNotIn("0.2.0", third)
+        self.assertEqual(third.count("## ["), 2)
+        self.assertEqual(release.section(third, "0.1.1"), "### Fixed\n\n- b\n")
+        self.assertEqual(release.section(third, "0.1.0"), "### Added\n\n- a\n")
+        self.assertIsNone(release.section(third, "9.9.9"))
+
+    def test_the_version_is_written_in_cargo_toml_and_cargo_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for name in ("Cargo.toml", "Cargo.lock"):
+                (root / name).write_text((release.ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
+            release.set_version(root, "9.8.7")
+            self.assertEqual(set(release.versions(root).values()), {"9.8.7"})
+            lock = (root / "Cargo.lock").read_text(encoding="utf-8")
+            # only the two workspace crates changed, no dependency
+            self.assertEqual(len(re.findall(r'(?m)^version = "9\.8\.7"', lock)), 2)
+
+    def test_the_files_agree_on_the_version_and_it_has_notes(self):
+        found = release.versions(release.ROOT)
+        self.assertEqual(len(set(found.values())), 1, found)
+        changelog = (release.ROOT / release.CHANGELOG).read_text(encoding="utf-8")
+        self.assertIsNotNone(release.section(changelog, release.current_version(release.ROOT)))
+        self.assertTrue(re.search(r"(?m)^## \[", changelog))
+
+
+if __name__ == "__main__":
+    unittest.main()
