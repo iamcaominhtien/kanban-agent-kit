@@ -4,7 +4,7 @@ use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 use kit_core::context::{self, Calibration, WhatIf, WINDOWS};
-use kit_core::{Change, Engine, Item, Kind, KitError, Scope, Target};
+use kit_core::{Change, Engine, Item, Kind, KitError, Op, Scope, Target};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -15,13 +15,14 @@ use ratatui::widgets::{
 use ratatui::{Frame, Terminal};
 use std::collections::BTreeMap;
 
-pub const TABS: [&str; 6] = [
+pub const TABS: [&str; 7] = [
     "Plugins",
     "MCP",
     "Skills",
     "Agents",
     "Desktop tools",
     "Built-in tools",
+    "Limits",
 ];
 
 fn tab_kinds(tab: usize) -> &'static [Kind] {
@@ -31,6 +32,7 @@ fn tab_kinds(tab: usize) -> &'static [Kind] {
         2 => &[Kind::Skill],
         3 => &[Kind::Agent],
         4 => &[Kind::Desktop],
+        6 => &[],
         _ => &[Kind::Tool],
     }
 }
@@ -64,8 +66,19 @@ pub enum Mode {
     Message(String),
     /// Typing a filter; Enter applies it, Esc clears it.
     Filter(String),
+    /// Typing the tools one agent may not use; Enter stages, Esc cancels, `none` clears.
+    Deny(String),
     Help,
 }
+
+/// What the user staged for one agent file (nothing is written before the diff is confirmed).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AgentPending {
+    pub model: Option<Option<String>>,
+    pub deny: Option<Option<Vec<String>>>,
+}
+
+const MODEL_CYCLE: [Option<&str>; 4] = [None, Some("haiku"), Some("sonnet"), Some("opus")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sort {
@@ -85,12 +98,18 @@ pub struct App {
     pub engine: Engine,
     pub scope: Scope,
     pub tab: usize,
-    pub sel: [usize; 6],
+    pub sel: [usize; 7],
     pub mode: Mode,
     pub sort: Sort,
     pub filter: String,
     /// Desired state per (scope, kind, name); only entries that differ from disk are kept.
     pub pending: BTreeMap<(Scope, Kind, String), bool>,
+    /// Staged model / deny-list edits of agent files, per (scope, agent name).
+    pub agent_edits: BTreeMap<(Scope, String), AgentPending>,
+    /// Staged change of the forced subagent model: Some(None) = off, Some(Some(m)) = force m.
+    pub force_model: Option<Option<String>>,
+    /// Staged `limits.json` (the whole file as it will be).
+    pub limits_edit: Option<kit_core::limits::Limits>,
     cache: BTreeMap<Scope, Vec<Item>>,
     cal: Calibration,
     pub error: Option<String>,
@@ -111,11 +130,14 @@ impl App {
             engine,
             scope,
             tab: 0,
-            sel: [0; 6],
+            sel: [0; 7],
             mode: Mode::List,
             sort: Sort::Tokens,
             filter: String::new(),
             pending: BTreeMap::new(),
+            agent_edits: BTreeMap::new(),
+            force_model: None,
+            limits_edit: None,
             cache: BTreeMap::new(),
             cal,
             error: None,
@@ -197,6 +219,208 @@ impl App {
 
     pub fn pending_count(&self) -> usize {
         self.pending.len()
+            + self.agent_edits.len()
+            + usize::from(self.force_model.is_some())
+            + usize::from(self.limits_edit.is_some())
+    }
+
+    fn target_of(&self, scope: Scope) -> Target {
+        if scope == Scope::User {
+            Target::User
+        } else if self.shared {
+            Target::Shared
+        } else {
+            Target::Local
+        }
+    }
+
+    /// The agent under the cursor, or a message why there is none.
+    fn current_agent(&mut self) -> Option<String> {
+        if self.tab != 3 {
+            return None;
+        }
+        let vis = self.visible();
+        let item = vis.get(self.sel[3])?;
+        Some(item.name.clone())
+    }
+
+    /// (model, deny) of an agent as it would be after the staged edits.
+    pub fn agent_state(&self, name: &str) -> Option<(Option<String>, Option<Vec<String>>)> {
+        let t = self.target_of(self.scope);
+        let (mut m, mut d, _) = kit_core::agents::current(&self.engine.env, name, t).ok()?;
+        if let Some(e) = self.agent_edits.get(&(self.scope, name.to_string())) {
+            if let Some(x) = &e.model {
+                m = x.clone();
+            }
+            if let Some(x) = &e.deny {
+                d = x.clone();
+            }
+        }
+        Some((m, d))
+    }
+
+    /// `m`: next model for the agent under the cursor (inherit, haiku, sonnet, opus).
+    fn cycle_agent_model(&mut self) {
+        let Some(name) = self.current_agent() else {
+            return;
+        };
+        let Some((cur, _)) = self.agent_state(&name) else {
+            self.mode = Mode::Message(format!(
+                "{name}: no agent file of yours in this scope (plugin agents cannot be edited here); with project scope the file must be in .claude/agents and --shared is needed"
+            ));
+            return;
+        };
+        let pos = MODEL_CYCLE
+            .iter()
+            .position(|c| c.map(String::from) == cur)
+            .map(|p| (p + 1) % MODEL_CYCLE.len())
+            .unwrap_or(0);
+        let want = MODEL_CYCLE[pos].map(String::from);
+        let disk = kit_core::agents::current(&self.engine.env, &name, self.target_of(self.scope))
+            .ok()
+            .map(|c| c.0);
+        let key = (self.scope, name);
+        let e = self.agent_edits.entry(key.clone()).or_default();
+        e.model = (disk.as_ref() != Some(&want)).then_some(want);
+        if *e == AgentPending::default() {
+            self.agent_edits.remove(&key);
+        }
+    }
+
+    fn stage_deny(&mut self, name: &str, text: &str) {
+        let t = text.trim();
+        let want: Option<Vec<String>> = if t.is_empty() || t == "none" {
+            None
+        } else {
+            let mut v = Vec::new();
+            let (mut depth, mut cur) = (0i32, String::new());
+            for c in t.chars() {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                if c == ',' && depth == 0 {
+                    v.push(std::mem::take(&mut cur));
+                } else {
+                    cur.push(c);
+                }
+            }
+            v.push(cur);
+            Some(
+                v.into_iter()
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect(),
+            )
+        };
+        let disk = kit_core::agents::current(&self.engine.env, name, self.target_of(self.scope))
+            .ok()
+            .map(|c| c.1)
+            .unwrap_or(None);
+        let same = disk.clone().filter(|d| !d.is_empty()) == want.clone().filter(|d| !d.is_empty());
+        let key = (self.scope, name.to_string());
+        let e = self.agent_edits.entry(key.clone()).or_default();
+        e.deny = (!same).then_some(want);
+        if *e == AgentPending::default() {
+            self.agent_edits.remove(&key);
+        }
+    }
+
+    fn limits_disk(&self) -> kit_core::limits::Limits {
+        std::fs::read_to_string(kit_core::limits::limits_path(&self.engine.env.home))
+            .ok()
+            .and_then(|t| kit_core::limits::Limits::parse(&t).ok())
+            .unwrap_or_default()
+    }
+
+    /// The limits as they would be after the staged change.
+    pub fn limits_now(&self) -> kit_core::limits::Limits {
+        self.limits_edit
+            .clone()
+            .unwrap_or_else(|| self.limits_disk())
+    }
+
+    /// Rows of the Limits tab: opus, sonnet, haiku, fable, total, stale minutes.
+    const LIMIT_ROWS: usize = 6;
+
+    /// The file exists but cannot be read as limits.
+    fn limits_broken(&self) -> bool {
+        std::fs::read_to_string(kit_core::limits::limits_path(&self.engine.env.home))
+            .map(|t| kit_core::limits::Limits::parse(&t).is_err())
+            .unwrap_or(false)
+    }
+
+    fn limits_adjust(&mut self, key: char) {
+        if self.limits_broken() && key != 'r' {
+            self.mode = Mode::Message(
+                "limits.json cannot be read, so every spawn is allowed now. Press r to replace it with the recommended limits, or fix it by hand".into(),
+            );
+            return;
+        }
+        let mut l = self.limits_now();
+        let row = self.sel[6];
+        let fam = ["opus", "sonnet", "haiku", "fable"].get(row).copied();
+        let cur: Option<u32> = match (fam, row) {
+            (Some(f), _) => l.models.get(f).copied(),
+            (None, 4) => l.total,
+            _ => Some(l.stale() as u32),
+        };
+        let next: Option<u32> = match key {
+            'r' => {
+                l = kit_core::limits::Limits::recommended();
+                cur
+            }
+            'x' => None,
+            '+' => Some(match cur {
+                None => 1, // 0 would mean "not allowed": reach it with `-`
+                // (stale row: always a number)
+                Some(n) if row == 5 => (n + 5).min(1440),
+                Some(n) => (n + 1).min(100),
+            }),
+            _ => match cur {
+                None => None,
+                Some(n) if row == 5 => Some(n.saturating_sub(5).max(5)),
+                Some(0) => None,
+                Some(n) => Some(n - 1),
+            },
+        };
+        if key != 'r' {
+            match (fam, row) {
+                (Some(f), _) => match next {
+                    Some(n) => {
+                        l.models.insert(f.to_string(), n);
+                    }
+                    None => {
+                        l.models.remove(f);
+                    }
+                },
+                (None, 4) => l.total = next,
+                _ => {
+                    l.stale_minutes = next.map(u64::from).filter(|s| *s != 60);
+                }
+            }
+        }
+        self.limits_edit = (l != self.limits_disk()).then_some(l);
+    }
+
+    /// `F`: next forced subagent model (off, haiku, sonnet, opus).
+    fn cycle_force(&mut self) {
+        let t = self.target_of(self.scope);
+        let model = kit_core::changes::env_value(&self.engine.env, t, kit_core::agents::ENV_MODEL);
+        let forced = kit_core::changes::env_value(&self.engine.env, t, kit_core::agents::ENV_FORCE)
+            .as_deref()
+            == Some("1");
+        let disk: Option<String> = if forced { model } else { None };
+        let cur = self.force_model.clone().unwrap_or(disk.clone());
+        let order = [None, Some("haiku"), Some("sonnet"), Some("opus")];
+        let pos = order
+            .iter()
+            .position(|c| c.map(String::from) == cur)
+            .map(|p| (p + 1) % order.len())
+            .unwrap_or(0);
+        let want = order[pos].map(String::from);
+        self.force_model = (want != disk).then_some(want);
     }
 
     /// (now, after) start-of-session context for the current scope.
@@ -225,7 +449,11 @@ impl App {
     }
 
     fn clamp(&mut self) {
-        let n = self.visible().len();
+        let n = if self.tab == 6 {
+            Self::LIMIT_ROWS
+        } else {
+            self.visible().len()
+        };
         self.sel[self.tab] = if n == 0 {
             0
         } else {
@@ -255,6 +483,48 @@ impl App {
         }
     }
 
+    /// Stage a desired state for one row (nothing staged when it already is that state).
+    fn stage(&mut self, scope: Scope, item: &Item, enable: bool) {
+        let key = (scope, item.kind, item.name.clone());
+        if enable == item.enabled {
+            self.pending.remove(&key);
+        } else {
+            self.pending.insert(key, enable);
+        }
+    }
+
+    /// `K`: swap the Kanban MCP server and the `kanban-ticket` skill (both rows at once).
+    fn kanban_switch(&mut self) {
+        let s = self.scope;
+        let items = self.items(s).clone();
+        let mcp = items
+            .iter()
+            .find(|i| i.kind == Kind::Mcp && i.name == "kanban");
+        let skill = items
+            .iter()
+            .find(|i| i.kind == Kind::Skill && i.name == "kanban-ticket");
+        let (Some(m), Some(sk)) = (mcp, skill) else {
+            self.mode = Mode::Message(
+                "needs both the MCP server `kanban` and the skill `kanban-ticket` in this scope: install the skill with `kanban-kit install kanban-ticket --scope user`, and use project scope for the MCP server".into(),
+            );
+            return;
+        };
+        if m.controllable == "no" || sk.controllable == "no" {
+            self.mode = Mode::Message(format!(
+                "cannot switch at this scope: {}",
+                m.note
+                    .clone()
+                    .or_else(|| sk.note.clone())
+                    .unwrap_or_default()
+            ));
+            return;
+        }
+        let skill_mode = self.effective(s, sk) && !self.effective(s, m);
+        let (m, sk) = (m.clone(), sk.clone());
+        self.stage(s, &m, skill_mode); // from skill mode back to MCP: MCP on
+        self.stage(s, &sk, !skill_mode);
+    }
+
     fn changes(&mut self) -> Vec<Change> {
         let pend: Vec<_> = self.pending.iter().map(|(k, v)| (k.clone(), *v)).collect();
         pend.into_iter()
@@ -276,6 +546,34 @@ impl App {
             .collect()
     }
 
+    fn ops(&mut self) -> Vec<Op> {
+        let mut ops: Vec<Op> = self.changes().into_iter().map(Op::Toggle).collect();
+        for ((scope, name), e) in &self.agent_edits {
+            ops.push(Op::Agent(kit_core::AgentEdit {
+                name: name.clone(),
+                target: self.target_of(*scope),
+                model: e.model.clone(),
+                deny: e.deny.clone(),
+            }));
+        }
+        if let Some(l) = &self.limits_edit {
+            ops.push(Op::Limits(Some(l.clone())));
+        }
+        if let Some(f) = &self.force_model {
+            let target = self.target_of(self.scope);
+            // "off" drops the force flag only: the model itself stays as it is
+            let model = f.clone().or_else(|| {
+                kit_core::changes::env_value(&self.engine.env, target, kit_core::agents::ENV_MODEL)
+            });
+            ops.push(Op::SubagentModel(kit_core::SubagentModel {
+                target,
+                model,
+                force: f.is_some(),
+            }));
+        }
+        ops
+    }
+
     fn plan_text(plan: &kit_core::Plan) -> String {
         let mut s = String::new();
         for n in &plan.notes {
@@ -293,12 +591,12 @@ impl App {
     }
 
     fn preview(&mut self) {
-        let changes = self.changes();
-        if changes.is_empty() {
+        let ops = self.ops();
+        if ops.is_empty() {
             self.mode = Mode::Message("nothing to apply".into());
             return;
         }
-        match self.engine.plan(&changes) {
+        match self.engine.plan_ops(&ops) {
             Ok(plan) => {
                 let text = Self::plan_text(&plan);
                 self.previewed = text.clone();
@@ -311,8 +609,8 @@ impl App {
     /// Write exactly what was previewed. If the files changed since, show the new
     /// diff first instead of writing something the user never saw.
     fn confirm(&mut self) {
-        let changes = self.changes();
-        let plan = match self.engine.plan(&changes) {
+        let ops = self.ops();
+        let plan = match self.engine.plan_ops(&ops) {
             Ok(p) => p,
             Err(e) => {
                 self.mode = Mode::Message(format!("error: {e}"));
@@ -331,7 +629,10 @@ impl App {
             self.mode = Mode::Message("dry run: nothing was written".into());
             return;
         }
-        match self.engine.commit(&plan) {
+        COMMITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+        let committed = self.engine.commit(&plan);
+        COMMITTING.store(false, std::sync::atomic::Ordering::SeqCst);
+        match committed {
             Ok(written) => {
                 let backups: Vec<String> = written
                     .iter()
@@ -339,6 +640,9 @@ impl App {
                     .map(|b| b.display().to_string())
                     .collect();
                 self.pending.clear();
+                self.agent_edits.clear();
+                self.force_model = None;
+                self.limits_edit = None;
                 self.cache.clear();
                 self.mode = Mode::Message(format!(
                     "saved {} file(s). backups: {}",
@@ -369,6 +673,35 @@ impl App {
                 KeyCode::Char('y') => return Action::Quit,
                 _ => self.mode = Mode::List,
             },
+            Mode::Deny(mut buf) => match k.code {
+                KeyCode::Enter => {
+                    if let Some(name) = self.current_agent() {
+                        let bad = buf
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|t| !t.is_empty() && *t != "none")
+                            .find_map(|t| kit_core::agentcfg::check_tool(t).err());
+                        match bad {
+                            Some(e) => {
+                                self.mode = Mode::Message(format!("not staged: {e}"));
+                                return Action::None;
+                            }
+                            None => self.stage_deny(&name, &buf),
+                        }
+                    }
+                    self.mode = Mode::List;
+                }
+                KeyCode::Esc => self.mode = Mode::List,
+                KeyCode::Backspace => {
+                    buf.pop();
+                    self.mode = Mode::Deny(buf);
+                }
+                KeyCode::Char(c) => {
+                    buf.push(c);
+                    self.mode = Mode::Deny(buf);
+                }
+                _ => {}
+            },
             Mode::Filter(mut buf) => {
                 match k.code {
                     KeyCode::Enter => {
@@ -394,13 +727,17 @@ impl App {
                 self.clamp();
             }
             Mode::List => {
-                let n = self.visible().len();
+                let n = if self.tab == 6 {
+                    Self::LIMIT_ROWS
+                } else {
+                    self.visible().len()
+                };
                 let tab = self.tab;
                 match k.code {
                     KeyCode::Char('q') | KeyCode::Esc => {
                         if !self.filter.is_empty() && k.code == KeyCode::Esc {
                             self.filter.clear();
-                        } else if self.pending.is_empty() {
+                        } else if self.pending_count() == 0 {
                             return Action::Quit;
                         } else {
                             self.mode = Mode::ConfirmQuit;
@@ -422,10 +759,30 @@ impl App {
                     KeyCode::PageUp => self.sel[tab] = self.sel[tab].saturating_sub(self.page),
                     KeyCode::Home => self.sel[tab] = 0,
                     KeyCode::End => self.sel[tab] = n.saturating_sub(1),
-                    KeyCode::Char(' ') => self.toggle(),
+                    KeyCode::Char(' ') if tab != 6 => self.toggle(),
+                    KeyCode::Char('K') => self.kanban_switch(),
+                    KeyCode::Char('m') if tab == 3 => self.cycle_agent_model(),
+                    KeyCode::Char('d') if tab == 3 => {
+                        if let Some(name) = self.current_agent() {
+                            match self.agent_state(&name) {
+                                Some((_, d)) => {
+                                    self.mode = Mode::Deny(d.unwrap_or_default().join(", "))
+                                }
+                                None => {
+                                    self.mode = Mode::Message(format!(
+                                        "{name}: no agent file of yours in this scope (plugin agents cannot be edited here)"
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                    KeyCode::Char('F') if tab == 3 => self.cycle_force(),
+                    KeyCode::Char(c @ ('+' | '=' | '-' | 'x' | 'r')) if tab == 6 => {
+                        self.limits_adjust(if c == '=' { '+' } else { c })
+                    }
                     KeyCode::Char('u') => self.scope = Scope::User,
                     KeyCode::Char('p') => self.scope = Scope::Project,
-                    KeyCode::Char('s') => {
+                    KeyCode::Char('s') if tab != 6 => {
                         // The cursor stays on the same item after the re-sort.
                         let keep = self
                             .visible()
@@ -447,11 +804,11 @@ impl App {
                         }
                     }
                     KeyCode::Char('y') => {
-                        if self.pending.is_empty() {
+                        if self.pending_count() == 0 {
                             self.mode = Mode::Message("nothing to write".into());
                         }
                     }
-                    KeyCode::Char('/') => self.mode = Mode::Filter(self.filter.clone()),
+                    KeyCode::Char('/') if tab != 6 => self.mode = Mode::Filter(self.filter.clone()),
                     KeyCode::Char('?') => self.mode = Mode::Help,
                     KeyCode::Char('w') | KeyCode::Enter => self.preview(),
                     _ => {}
@@ -486,7 +843,7 @@ impl App {
                     height: rows[1].height + rows[2].height + rows[3].height,
                 },
             ),
-            Mode::List | Mode::Filter(_) => {}
+            Mode::List | Mode::Filter(_) | Mode::Deny(_) => {}
             _ => f.render_widget(Clear, rows[2]),
         }
         match self.mode.clone() {
@@ -521,16 +878,16 @@ impl App {
             Mode::Help => {
                 let t = "Tab / Shift+Tab / Left / Right   switch tab\n\
                          Up / Down / j / k            move\n\
-                         PageUp / PageDown            one page\n\
-                         Home / End                   first / last row\n\
+                         PageUp / PageDown, Home / End   page, first / last row\n\
                          space                        toggle the row\n\
+                         K                            Kanban: swap MCP server <-> skill kanban-ticket\n\
                          u / p                        user / project scope\n\
                          s                            sort: tokens / name\n\
                          /                            filter (Enter keep, Esc clear)\n\
                          w or Enter                   review the diff, then y or n\n\
                          q or Esc                     quit (asks if unsaved)\n\
-                         Ctrl+C                       quit at once, never writes\n\
-                         ?                            this help\n\n\
+                         Agents tab: m model, d deny, F force.  Limits tab: + - x r\n\
+                         ? help, Ctrl+C quit at once and never write\n\n\
                          Colours: green [x] on, grey off, yellow experimental,\n\
                          yellow bold * pending, red error, reversed row = cursor.\n\
                          Tokens: m measured, f listing line, r research, ? unknown.\n\
@@ -550,14 +907,31 @@ impl App {
                     },
                 );
             }
-            Mode::List | Mode::Filter(_) => self.draw_table(f, rows[2]),
+            Mode::List if self.tab == 6 => self.draw_limits(f, rows[2]),
+            Mode::List | Mode::Filter(_) | Mode::Deny(_) => self.draw_table(f, rows[2]),
         }
         self.draw_footer(f, rows[3]);
     }
 
     fn draw_tabs(&mut self, f: &mut Frame, area: Rect) {
+        let t = self.target_of(self.scope);
+        let on_disk =
+            kit_core::changes::env_value(&self.engine.env, t, kit_core::agents::ENV_MODEL).filter(
+                |_| {
+                    kit_core::changes::env_value(&self.engine.env, t, kit_core::agents::ENV_FORCE)
+                        .as_deref()
+                        == Some("1")
+                },
+            );
+        let forced = match &self.force_model {
+            Some(Some(m)) => format!("  forced model: {m} (staged)"),
+            Some(None) => "  forced model: off (staged)".to_string(),
+            None => on_disk
+                .map(|m| format!("  forced model: {m}"))
+                .unwrap_or_default(),
+        };
         let title = format!(
-            " kanban-kit  Scope: {}  pending: {} ",
+            " kanban-kit  Scope: {}  pending: {}{forced} ",
             self.scope.as_str(),
             self.pending_count()
         );
@@ -570,6 +944,78 @@ impl App {
             )
             .block(Block::default().borders(Borders::ALL).title(title));
         f.render_widget(tabs, area);
+    }
+
+    /// The Limits tab: how many subagents may run at once in one session.
+    fn draw_limits(&mut self, f: &mut Frame, area: Rect) {
+        let l = self.limits_now();
+        let disk = self.limits_disk();
+        let installed = {
+            let mut docs = kit_core::plan::Docs::new(&self.engine.env, false);
+            kit_core::install::installed(&mut docs)
+                .map(|v| v.iter().any(|(n, _, _)| n == "limit-agents"))
+                .unwrap_or(false)
+        };
+        let fams = ["opus", "sonnet", "haiku", "fable"];
+        let mut lines: Vec<Line> = Vec::new();
+        let sel = self.sel[6].min(Self::LIMIT_ROWS - 1);
+        #[allow(clippy::needless_range_loop)]
+        for row in 0..Self::LIMIT_ROWS {
+            let (label, now, was) = match row {
+                0..=3 => (
+                    format!("{} subagents at once", fams[row]),
+                    l.models.get(fams[row]).map(|n| n.to_string()),
+                    disk.models.get(fams[row]).map(|n| n.to_string()),
+                ),
+                4 => (
+                    "all models together".to_string(),
+                    l.total.map(|n| n.to_string()),
+                    disk.total.map(|n| n.to_string()),
+                ),
+                _ => (
+                    "ignore a running one after (minutes)".to_string(),
+                    Some(l.stale().to_string()),
+                    Some(disk.stale().to_string()),
+                ),
+            };
+            let shown = now.clone().unwrap_or_else(|| "no limit".into());
+            let mark = if now != was { " *" } else { "" };
+            let mut style = Style::default();
+            if now != was {
+                style = style.fg(Color::Yellow).add_modifier(Modifier::BOLD);
+            }
+            if row == sel {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            lines.push(Line::styled(format!("  {label:<40} {shown}{mark}"), style));
+        }
+        lines.push(Line::from(""));
+        lines.push(Line::styled(
+            "  + / - change   x no limit   r recommended (opus 2, sonnet 4, haiku 8, total 6)   w apply",
+            Style::default().fg(Color::DarkGray),
+        ));
+        lines.push(Line::styled(
+            "  0 = this model is not allowed. Counted per session, not across sessions.",
+            Style::default().fg(Color::DarkGray),
+        ));
+        if self.limits_broken() {
+            lines.push(Line::styled(
+                "  limits.json cannot be read: no limit applies. Press r to replace it, or fix it by hand.",
+                Style::default().fg(Color::Red),
+            ));
+        }
+        if !installed {
+            lines.push(Line::styled(
+                "  The hook is not installed, so nothing is limited yet: kanban-kit install limit-agents --scope user",
+                Style::default().fg(Color::Yellow),
+            ));
+        }
+        f.render_widget(
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .block(Block::default().borders(Borders::ALL).title(" Limits ")),
+            area,
+        );
     }
 
     fn draw_context(&mut self, f: &mut Frame, area: Rect) {
@@ -700,10 +1146,27 @@ impl App {
             } else {
                 Style::default().fg(Color::DarkGray)
             };
-            let name = if pend {
-                format!("{} *", i.name)
+            let staged = self.agent_edits.contains_key(&(scope, i.name.clone()));
+            let tag = if i.kind == Kind::Agent && scope == self.scope {
+                self.agent_state(&i.name)
+                    .map(|(m, d)| {
+                        format!(
+                            " [{}{}]",
+                            m.unwrap_or_else(|| "inherit".into()),
+                            d.filter(|d| !d.is_empty())
+                                .map(|d| format!(", deny {}", d.len()))
+                                .unwrap_or_default()
+                        )
+                    })
+                    .unwrap_or_default()
             } else {
-                i.name.clone()
+                String::new()
+            };
+            let pend = pend || staged;
+            let name = if pend {
+                format!("{}{tag} *", i.name)
+            } else {
+                format!("{}{tag}", i.name)
             };
             let name = truncate(&name, name_w);
             let name_style = if pend {
@@ -755,6 +1218,12 @@ impl App {
             (_, Some(_)) => Line::styled(
                 format!(" {} ", TABS[self.tab]),
                 Style::default().fg(Color::Red),
+            ),
+            (Mode::Deny(b), _) => Line::styled(
+                format!(
+                    " tools this agent may not use: {b}_  (Enter stage, Esc cancel, none clears) "
+                ),
+                Style::default().fg(Color::Yellow),
             ),
             (Mode::Filter(b), _) => Line::styled(
                 format!(" /{b}_  ({}/{total} match) ", vis.len()),
@@ -926,10 +1395,18 @@ fn diff_lines(text: &str) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// Set while files are being written: the watchdog must not end the process half-way.
+static COMMITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static TERMINATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 extern "C" fn on_terminate(_: libc::c_int) {
     TERMINATE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// False when the terminal we draw on has gone away (hang-up).
+fn terminal_alive() -> bool {
+    let mut t = std::mem::MaybeUninit::<libc::termios>::uninit();
+    unsafe { libc::tcgetattr(1, t.as_mut_ptr()) == 0 }
 }
 
 pub fn run(cli: &Cli) -> Result<(), KitError> {
@@ -960,6 +1437,20 @@ pub fn run(cli: &Cli) -> Result<(), KitError> {
         let _ = disable_raw_mode();
         return Err(KitError::Io(e.to_string()));
     }
+    // crossterm's `poll` never returns once the terminal is gone (it re-reads end-of-file at
+    // 100% CPU), so a watchdog ends the process: on SIGTERM/SIGHUP and when the terminal has
+    // vanished. Nothing is written in either case.
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if COMMITTING.load(std::sync::atomic::Ordering::SeqCst) {
+            continue; // let a write finish (and roll back if it must) before ending
+        }
+        if TERMINATE.load(std::sync::atomic::Ordering::SeqCst) || !terminal_alive() {
+            let _ = disable_raw_mode();
+            let _ = crossterm::execute!(std::io::stdout(), LeaveAlternateScreen);
+            std::process::exit(130);
+        }
+    });
     let res = (|| -> std::io::Result<bool> {
         let mut term = Terminal::new(CrosstermBackend::new(std::io::stdout()))?;
         let mut dirty = true;
@@ -971,6 +1462,8 @@ pub fn run(cli: &Cli) -> Result<(), KitError> {
             if TERMINATE.load(std::sync::atomic::Ordering::SeqCst) {
                 return Ok(true);
             }
+            // A terminal closed under us (its window is gone) keeps reporting "readable" and
+            // never gives a key, so the loop would spin at 100% CPU: leave as Ctrl+C does.
             if !event::poll(std::time::Duration::from_millis(100))? {
                 continue;
             }

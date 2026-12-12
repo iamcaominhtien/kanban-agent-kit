@@ -61,6 +61,25 @@ impl Env {
         }
     }
 
+    /// A linked git worktree whose main checkout is gone: git then answers nothing and the
+    /// project would silently become the worktree folder. Returns the dangling `gitdir`.
+    pub fn broken_worktree(&self) -> Option<PathBuf> {
+        for dir in self.project_top.ancestors() {
+            let dot = dir.join(".git");
+            if dot.is_file() {
+                let text = std::fs::read_to_string(&dot).ok()?;
+                let target = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+                let target = if target.is_absolute() {
+                    target
+                } else {
+                    dir.join(target)
+                };
+                return (!target.exists()).then_some(target);
+            }
+        }
+        None
+    }
+
     pub fn user_settings(&self) -> PathBuf {
         self.home.join(".claude/settings.json")
     }

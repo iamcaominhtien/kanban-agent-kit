@@ -74,7 +74,14 @@ fn tc29_tabs_navigation_toggle_and_total() {
         "{s}"
     );
     assert!(s.contains("[x] a@m"));
-    for t in ["MCP", "Skills", "Agents", "Desktop tools", "Built-in tools"] {
+    for t in [
+        "MCP",
+        "Skills",
+        "Agents",
+        "Desktop tools",
+        "Built-in tools",
+        "Limits",
+    ] {
         app.on_key(key(KeyCode::Right));
         assert!(screen(&mut app).contains(t));
     }

@@ -1,0 +1,1149 @@
+//! Install and uninstall bundles: skill folders, agent definitions and hook entries.
+//!
+//! The rules (docs/research/08-installer-design.md):
+//! - the kit adds its own matcher group and never edits a group or handler the user wrote;
+//! - every file and hook it adds is recorded in the manifest (`installs`), with the sha256 of
+//!   the content, and the manifest is written last;
+//! - a path that exists but is not recorded is a conflict (exit 3); `adopt` takes over a file
+//!   or handler that is byte-identical to the bundle's (how an interrupted install is repaired);
+//! - uninstall removes only what still matches what was installed, and says what it kept.
+use crate::changes::{target_path, Change, Kind, Target};
+use crate::error::{KitError, Result};
+use crate::jsondoc::{ensure_arr, ensure_obj};
+use crate::names;
+use crate::plan::{Disk, Docs, Kept};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dest {
+    Skills,
+    Agents,
+}
+
+impl Dest {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Dest::Skills => "skills",
+            Dest::Agents => "agents",
+        }
+    }
+    pub fn parse(s: &str) -> Result<Dest> {
+        match s {
+            "skills" => Ok(Dest::Skills),
+            "agents" => Ok(Dest::Agents),
+            _ => Err(KitError::User(format!(
+                "bundle file destination {s:?}: expected \"skills\" or \"agents\""
+            ))),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BundleFile {
+    pub dest: Dest,
+    /// Relative to the skills or agents folder: `x/SKILL.md`, `x/run.sh`, `reviewer.md`.
+    pub path: String,
+    pub content: String,
+    /// Unix mode for the new file (scripts: 0o755); `None` = 0o644.
+    pub mode: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct HookSpec {
+    pub event: String,
+    pub matcher: Option<String>,
+    /// Arguments after the kanban-kit binary, e.g. `hook pre-agent`.
+    pub args: String,
+    pub timeout: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Bundle {
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub files: Vec<BundleFile>,
+    pub hooks: Vec<HookSpec>,
+}
+
+#[derive(Deserialize)]
+struct RawBundle {
+    name: String,
+    version: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    files: Vec<RawFile>,
+    #[serde(default)]
+    hooks: Vec<RawHook>,
+}
+
+#[derive(Deserialize)]
+struct RawFile {
+    dest: String,
+    path: String,
+    #[serde(default)]
+    mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawHook {
+    event: String,
+    #[serde(default)]
+    matcher: Option<String>,
+    args: String,
+    #[serde(default)]
+    timeout: Option<u64>,
+}
+
+/// Why a bundle file path is not acceptable, or None. The path must already be in plain form
+/// (`a/b.md`): relative, no `.`/`..` parts, no `//`, no trailing `/`, no backslash.
+fn path_problem(path: &str) -> Option<&'static str> {
+    let comps: Vec<Component> = Path::new(path).components().collect();
+    if comps.is_empty() || comps.iter().any(|c| !matches!(c, Component::Normal(_))) {
+        return Some("must be a relative path without '.', '..' or a leading '/'");
+    }
+    if path.contains('\\') || path.ends_with('/') {
+        return Some("use '/' between names and no trailing '/'");
+    }
+    let plain: Vec<String> = comps
+        .iter()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if plain.join("/") != path {
+        return Some("write the path in plain form: no '//' and no '.' parts");
+    }
+    None
+}
+
+impl Bundle {
+    /// Parse `bundle.json`; `read(dest, path)` returns the content of each declared file.
+    pub fn parse(json: &str, read: &dyn Fn(Dest, &str) -> Result<String>) -> Result<Bundle> {
+        let raw: RawBundle = serde_json::from_str(json)
+            .map_err(|e| KitError::User(format!("invalid bundle.json: {e}")))?;
+        let mut files = Vec::new();
+        for f in raw.files {
+            let dest = Dest::parse(&f.dest)?;
+            // Check the path before reading anything from it.
+            if let Some(why) = path_problem(&f.path) {
+                return Err(KitError::User(format!(
+                    "bundle {}: file {:?}: {why}",
+                    raw.name, f.path
+                )));
+            }
+            let mode = match f.mode {
+                None => None,
+                Some(m) => Some(u32::from_str_radix(m.trim_start_matches("0o"), 8).map_err(
+                    |_| KitError::User(format!("bundle file {}: bad mode {m:?}", f.path)),
+                )?),
+            };
+            let content = read(dest, &f.path)?;
+            files.push(BundleFile {
+                dest,
+                path: f.path,
+                content,
+                mode,
+            });
+        }
+        let hooks = raw
+            .hooks
+            .into_iter()
+            .map(|h| HookSpec {
+                event: h.event,
+                matcher: h.matcher,
+                args: h.args,
+                timeout: h.timeout,
+            })
+            .collect();
+        let b = Bundle {
+            name: raw.name,
+            version: raw.version,
+            description: raw.description,
+            files,
+            hooks,
+        };
+        b.validate()?;
+        Ok(b)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        names::validate(Kind::Skill, &self.name)?;
+        if self
+            .version
+            .split('.')
+            .any(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_digit()))
+        {
+            return Err(KitError::User(format!(
+                "bundle {}: version {:?} must be dotted numbers such as 1.2.0",
+                self.name, self.version
+            )));
+        }
+        if self.files.is_empty() && self.hooks.is_empty() {
+            return Err(KitError::User(format!(
+                "bundle {} is empty: it has no files and no hooks",
+                self.name
+            )));
+        }
+        let mut seen = Vec::new();
+        for f in &self.files {
+            let bad = |why: &str| {
+                Err(KitError::User(format!(
+                    "bundle {}: file {:?}: {why}",
+                    self.name, f.path
+                )))
+            };
+            if let Some(why) = path_problem(&f.path) {
+                return bad(why);
+            }
+            let comps: Vec<Component> = Path::new(&f.path).components().collect();
+            let first = comps[0].as_os_str().to_string_lossy();
+            match f.dest {
+                Dest::Skills => {
+                    names::validate(Kind::Skill, &first)?;
+                    if comps.len() < 2 {
+                        return bad("a skill file must sit inside a folder: <name>/SKILL.md");
+                    }
+                }
+                Dest::Agents => {
+                    if comps.len() != 1 || !first.ends_with(".md") {
+                        return bad("an agent file is a single <name>.md");
+                    }
+                    names::validate(Kind::Agent, first.trim_end_matches(".md"))?;
+                }
+            }
+            if seen.contains(&(f.dest, f.path.clone())) {
+                return bad("listed twice");
+            }
+            seen.push((f.dest, f.path.clone()));
+        }
+        for h in &self.hooks {
+            // Claude Code event names are CamelCase (PreToolUse); a wrong-case name would be ignored.
+            if !h.event.starts_with(|c: char| c.is_ascii_uppercase())
+                || !h.event.chars().all(|c| c.is_ascii_alphanumeric())
+            {
+                return Err(KitError::User(format!(
+                    "bundle {}: bad hook event {:?} (expected CamelCase such as PreToolUse)",
+                    self.name, h.event
+                )));
+            }
+            if h.args.trim().is_empty() || h.args.contains('\n') {
+                return Err(KitError::User(format!(
+                    "bundle {}: hook {} needs one line of arguments",
+                    self.name, h.event
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Install {
+    pub bundle: Bundle,
+    pub target: Target,
+    /// Take over files and hook entries that are byte-identical to the bundle's.
+    pub adopt: bool,
+    /// Absolute path of the kanban-kit binary the hook commands run.
+    pub hook_binary: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+pub struct Uninstall {
+    pub bundle: String,
+    pub target: Target,
+}
+
+#[derive(Clone, Debug)]
+pub enum Op {
+    Toggle(Change),
+    Install(Install),
+    Uninstall(Uninstall),
+    Agent(crate::agents::AgentEdit),
+    SubagentModel(crate::agents::SubagentModel),
+    /// Write (`Some`) or delete (`None`) `limits.json`.
+    Limits(Option<crate::limits::Limits>),
+}
+
+// ---- helpers ---------------------------------------------------------------
+
+pub fn target_str(t: Target) -> &'static str {
+    match t {
+        Target::User => "user",
+        Target::Local => "local",
+        Target::Shared => "shared",
+    }
+}
+
+pub fn sha_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn shell_quote(p: &Path) -> String {
+    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+}
+
+fn root_for(docs: &Docs, t: Target, dest: Dest) -> Result<PathBuf> {
+    let env = docs.env;
+    match (t, dest) {
+        (Target::User, Dest::Skills) => Ok(env.user_skills()),
+        (Target::User, Dest::Agents) => Ok(env.user_agents()),
+        (Target::Shared, Dest::Skills) => Ok(env.project_skills()),
+        (Target::Shared, Dest::Agents) => Ok(env.project_agents()),
+        (Target::Local, _) => Err(KitError::User(
+            "skills and agents have no git-ignored project folder: use --shared (committed .claude/) or --scope user".into(),
+        )),
+    }
+}
+
+/// Refuse a path whose folders below the skills/agents root are symlinks.
+fn no_symlinks(root: &Path, rel: &str) -> Result<()> {
+    let mut cur = root.to_path_buf();
+    for c in Path::new(rel).components() {
+        cur.push(c);
+        if let Ok(md) = std::fs::symlink_metadata(&cur) {
+            if md.file_type().is_symlink() {
+                return Err(KitError::User(format!(
+                    "{} is a symlink; kanban-kit will not install through it",
+                    cur.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn handler_json(h: &HookSpec, bin: &Path) -> Value {
+    let mut m = Map::new();
+    m.insert("type".into(), json!("command"));
+    m.insert(
+        "command".into(),
+        json!(format!("{} {}", shell_quote(bin), h.args)),
+    );
+    if let Some(t) = h.timeout {
+        m.insert("timeout".into(), json!(t));
+    }
+    Value::Object(m)
+}
+
+fn group_json(matcher: &Option<String>, handler: &Value) -> Value {
+    let mut m = Map::new();
+    if let Some(x) = matcher {
+        m.insert("matcher".into(), json!(x));
+    }
+    m.insert("hooks".into(), json!([handler]));
+    Value::Object(m)
+}
+
+fn has_handler(settings: &Value, event: &str, handler: &Value) -> bool {
+    settings
+        .get("hooks")
+        .and_then(|h| h.get(event))
+        .and_then(Value::as_array)
+        .map(|groups| {
+            groups.iter().any(|g| {
+                g.get("hooks")
+                    .and_then(Value::as_array)
+                    .map(|hs| hs.iter().any(|x| x == handler))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn kit_keys_only(g: &Value) -> bool {
+    g.as_object()
+        .map(|m| m.keys().all(|k| k == "matcher" || k == "hooks"))
+        .unwrap_or(false)
+}
+
+/// The group a handler is taken from: when several hold an identical handler, the kit's own
+/// (same matcher, nothing else in it) wins over a user's group.
+fn find_group(groups: &[Value], handler: &Value, matcher: Option<&str>) -> Option<usize> {
+    let holds = |g: &Value| {
+        g.get("hooks")
+            .and_then(Value::as_array)
+            .map(|hs| hs.iter().any(|x| x == handler))
+            .unwrap_or(false)
+    };
+    let ours = |g: &Value| {
+        holds(g)
+            && kit_keys_only(g)
+            && g.get("matcher").and_then(Value::as_str) == matcher
+            && g["hooks"].as_array().map(|a| a.len() == 1).unwrap_or(false)
+    };
+    groups
+        .iter()
+        .position(ours)
+        .or_else(|| groups.iter().position(holds))
+}
+
+/// Swap the kit's handler for a new one where it stands, so an upgrade does not move the
+/// group behind other groups. False when the old handler is not there.
+fn replace_handler(
+    settings: &mut Value,
+    event: &str,
+    old: &Value,
+    new: &Value,
+    matcher: Option<&str>,
+) -> Result<bool> {
+    if !has_handler(settings, event, old) {
+        return Ok(false);
+    }
+    let hooks = ensure_obj(settings, &["hooks"])?;
+    let groups = hooks
+        .get_mut(event)
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| KitError::User(format!("expected an array at hooks.{event}")))?;
+    let gi = find_group(groups, old, matcher).expect("has_handler said a group holds it");
+    let hs = groups[gi]
+        .get_mut("hooks")
+        .and_then(Value::as_array_mut)
+        .expect("a group that holds the handler has a hooks array");
+    let hi = hs
+        .iter()
+        .position(|x| x == old)
+        .expect("handler is in the group");
+    hs[hi] = new.clone();
+    Ok(true)
+}
+
+/// Remove one handler that is exactly `handler`, then prune what that leaves empty, but only
+/// the levels the kit created (`prune_event`, `prune_hooks`): an empty `"Stop": []` the user
+/// had before stays. Only the group it took the handler from is removed, and only if that
+/// leaves it empty.
+fn remove_handler(
+    settings: &mut Value,
+    event: &str,
+    handler: &Value,
+    matcher: Option<&str>,
+    prune_event: bool,
+    prune_hooks: bool,
+) -> Result<bool> {
+    if !has_handler(settings, event, handler) {
+        return Ok(false);
+    }
+    let hooks = ensure_obj(settings, &["hooks"])?;
+    let groups = hooks
+        .get_mut(event)
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| KitError::User(format!("expected an array at hooks.{event}")))?;
+    let gi = find_group(groups, handler, matcher).expect("has_handler said a group holds it");
+    let hs = groups[gi]
+        .get_mut("hooks")
+        .and_then(Value::as_array_mut)
+        .expect("a group that holds the handler has a hooks array");
+    let hi = hs
+        .iter()
+        .position(|x| x == handler)
+        .expect("handler is in the group");
+    hs.remove(hi);
+    let now_empty = hs.is_empty();
+    if now_empty && kit_keys_only(&groups[gi]) {
+        groups.remove(gi);
+    }
+    if groups.is_empty() && prune_event {
+        hooks.shift_remove(event);
+    }
+    if hooks.is_empty() && prune_hooks {
+        settings
+            .as_object_mut()
+            .expect("object")
+            .shift_remove("hooks");
+    }
+    Ok(true)
+}
+
+/// Version of the `installs` record layout this binary writes and understands.
+const RECORD_V: u64 = 1;
+
+/// Load the manifest; a damaged one gets a way out in the message.
+fn open_manifest(docs: &mut Docs, backup: bool) -> Result<()> {
+    let mp = docs.env.manifest();
+    docs.get(&mp, backup).map(|_| ()).map_err(|e| match e {
+        KitError::User(m) => KitError::User(format!(
+            "{m}. Fix it by hand or delete it: kanban-kit then forgets what it installed, and `install --adopt` takes over files and hooks that are identical to the bundle's"
+        )),
+        other => other,
+    })
+}
+
+fn installs(docs: &mut Docs) -> Result<Vec<Value>> {
+    open_manifest(docs, false)?;
+    let mp = docs.env.manifest();
+    let d = docs.get(&mp, false)?;
+    match d.value.get("installs") {
+        None => Ok(Vec::new()),
+        Some(Value::Array(a)) => {
+            if let Some(v) = a
+                .iter()
+                .filter_map(|r| r.get("v").and_then(Value::as_u64))
+                .find(|v| *v > RECORD_V)
+            {
+                return Err(KitError::User(format!(
+                    "{}: written by a newer kanban-kit (record version {v}); upgrade kanban-kit before changing installed bundles",
+                    mp.display()
+                )));
+            }
+            Ok(a.clone())
+        }
+        Some(_) => Err(KitError::User(format!(
+            "{}: \"installs\" must be an array",
+            mp.display()
+        ))),
+    }
+}
+
+fn set_installs(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
+    let mp = docs.env.manifest();
+    let d = docs.get(&mp, false)?;
+    let obj = d.value.as_object_mut().expect("manifest is an object");
+    if list.is_empty() {
+        obj.shift_remove("installs");
+    } else {
+        obj.insert("installs".into(), Value::Array(list));
+    }
+    Ok(())
+}
+
+fn project_of(docs: &Docs, t: Target) -> String {
+    if t == Target::User {
+        String::new()
+    } else {
+        docs.env.project_key()
+    }
+}
+
+fn rec_matches(r: &Value, bundle: &str, t: Target, project: &str) -> bool {
+    r["bundle"] == bundle
+        && r["target"] == target_str(t)
+        && r["project"].as_str().unwrap_or("") == project
+}
+
+fn no_installed(b: &str, t: Target) -> KitError {
+    KitError::User(format!(
+        "nothing is recorded as installed by kanban-kit for {b} at {} scope; nothing was removed",
+        target_str(t)
+    ))
+}
+
+// ---- install ---------------------------------------------------------------
+
+struct Want {
+    root: PathBuf,
+    /// The skills/agents folder was there before this install (else it goes when empty).
+    root_existed: bool,
+    path: PathBuf,
+    file: BundleFile,
+    sha: String,
+}
+
+struct WantHook {
+    file: PathBuf,
+    event: String,
+    matcher: Option<String>,
+    handler: Value,
+}
+
+fn hook_record(
+    h: &WantHook,
+    hooks_existed: bool,
+    event_existed: bool,
+    file_existed: bool,
+) -> Value {
+    let mut m = Map::new();
+    m.insert("file".into(), json!(h.file.to_string_lossy()));
+    m.insert("event".into(), json!(h.event));
+    if let Some(x) = &h.matcher {
+        m.insert("matcher".into(), json!(x));
+    }
+    m.insert("handler".into(), h.handler.clone());
+    // Whether `hooks` and `hooks.<event>` were there before this install: uninstall removes
+    // only the levels the kit created.
+    m.insert("hooks_existed".into(), json!(hooks_existed));
+    m.insert("event_existed".into(), json!(event_existed));
+    // Whether the settings file itself was there: a file the kit created is removed again
+    // when nothing else is left in it.
+    m.insert("file_existed".into(), json!(file_existed));
+    Value::Object(m)
+}
+
+fn same_hook(r: &Value, h: &WantHook) -> bool {
+    r["file"] == h.file.to_string_lossy().as_ref()
+        && r["event"] == h.event.as_str()
+        && r.get("matcher").and_then(Value::as_str) == h.matcher.as_deref()
+        && r["handler"] == h.handler
+}
+
+pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<()> {
+    let b = &i.bundle;
+    b.validate()?;
+    let t = i.target;
+    // Load the manifest first so that overwriting it keeps a backup of the old one.
+    open_manifest(docs, true)?;
+    if t == Target::Shared && !b.hooks.is_empty() {
+        return Err(KitError::User(
+            "a bundle with hooks cannot be installed with --shared: its hook command holds a path on your machine and would be committed for the whole team".into(),
+        ));
+    }
+
+    let mut want: Vec<Want> = Vec::new();
+    for f in &b.files {
+        let root = root_for(docs, t, f.dest)?;
+        no_symlinks(&root, &f.path)?;
+        want.push(Want {
+            path: root.join(&f.path),
+            root_existed: root.exists(),
+            root,
+            sha: sha_hex(&f.content),
+            file: f.clone(),
+        });
+    }
+    let settings = target_path(docs.env, t);
+    let want_hooks: Vec<WantHook> = b
+        .hooks
+        .iter()
+        .map(|h| WantHook {
+            file: settings.clone(),
+            event: h.event.clone(),
+            matcher: h.matcher.clone(),
+            handler: handler_json(h, &i.hook_binary),
+        })
+        .collect();
+
+    let project = project_of(docs, t);
+    let mut records = installs(docs)?;
+    // The same bundle at another scope that overlaps this one.
+    for r in &records {
+        if r["bundle"] == b.name.as_str() && !rec_matches(r, &b.name, t, &project) {
+            let rt = r["target"].as_str().unwrap_or("");
+            let rp = r["project"].as_str().unwrap_or("");
+            // Only a hook is harmful twice (it would run at both scopes and a counting hook
+            // would count double); a skill or agent at two scopes is resolved by precedence.
+            let has_hooks =
+                !b.hooks.is_empty() || r["hooks"].as_array().is_some_and(|a| !a.is_empty());
+            if has_hooks && (rt == "user" || t == Target::User || rp == project) {
+                return Err(KitError::Conflict(format!(
+                    "{} is already installed at {rt} scope; uninstall it there first",
+                    b.name
+                )));
+            }
+        }
+    }
+    let existing = records
+        .iter()
+        .position(|r| rec_matches(r, &b.name, t, &project));
+
+    if t == Target::Local && !want_hooks.is_empty() {
+        let ignored = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&docs.env.project_main)
+            .args(["check-ignore", "-q"])
+            .arg(&settings)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.code());
+        if matches!(ignored, Ok(Some(1))) {
+            notes.push(format!(
+                "warning: {} is not git-ignored here and now holds a path on your machine; do not commit it",
+                settings.display()
+            ));
+        }
+    }
+    if !want_hooks.is_empty() {
+        let d = docs.get(&settings, true)?;
+        if d.value.get("disableAllHooks") == Some(&json!(true)) {
+            notes.push(format!(
+                "warning: disableAllHooks is true in {}; the hooks of {} will not run",
+                settings.display(),
+                b.name
+            ));
+        }
+    }
+
+    let mut rec_files: Vec<Value> = Vec::new();
+    let mut rec_hooks: Vec<Value> = Vec::new();
+
+    if let Some(idx) = existing {
+        let old = records[idx].clone();
+        if version_lt(&b.version, old["version"].as_str().unwrap_or("")) {
+            return Err(KitError::Conflict(format!(
+                "{} {} is installed and this is the older {}; nothing was changed. Uninstall first to go back",
+                b.name,
+                old["version"].as_str().unwrap_or(""),
+                b.version
+            )));
+        }
+        let old_files: Vec<Value> = old["files"].as_array().cloned().unwrap_or_default();
+        let old_hooks: Vec<Value> = old["hooks"].as_array().cloned().unwrap_or_default();
+
+        // Nothing to do when everything is already as the bundle says.
+        // (A file the kit itself edited, with `kanban-kit agent`, has its new hash recorded:
+        // it is still "as installed".)
+        let recorded_sha = |p: &Path| {
+            old_files
+                .iter()
+                .find(|f| f["path"].as_str() == Some(&p.to_string_lossy()))
+                .and_then(|f| f["sha256"].as_str().map(String::from))
+        };
+        let files_same = want.iter().all(|w| {
+            matches!(Docs::disk(&w.path), Disk::Text(t)
+                if sha_hex(&t) == w.sha || recorded_sha(&w.path).as_deref() == Some(sha_hex(&t).as_str()))
+        }) && old_files.len() == want.len();
+        let hooks_same = want_hooks.iter().all(|h| {
+            old_hooks.iter().any(|r| same_hook(r, h)) && {
+                let d = docs
+                    .get(&h.file, true)
+                    .map(|d| has_handler(&d.value, &h.event, &h.handler));
+                matches!(d, Ok(true))
+            }
+        }) && old_hooks.len() == want_hooks.len();
+        if old["version"] == b.version.as_str() && files_same && hooks_same {
+            notes.push(format!(
+                "no change: {} {} is already installed at {} scope",
+                b.name,
+                b.version,
+                target_str(t)
+            ));
+            return Ok(());
+        }
+
+        // An upgrade or repair: refuse if the user edited a file we installed.
+        let mut edited = Vec::new();
+        for f in &old_files {
+            let p = PathBuf::from(f["path"].as_str().unwrap_or(""));
+            match Docs::disk(&p) {
+                Disk::Missing => {}
+                Disk::Text(txt) if sha_hex(&txt) == f["sha256"].as_str().unwrap_or("") => {}
+                // Already the new version's bytes: an upgrade that was interrupted, not an edit.
+                Disk::Text(txt) if want.iter().any(|w| w.path == p && w.sha == sha_hex(&txt)) => {}
+                _ => edited.push(p.display().to_string()),
+            }
+        }
+        for r in &old_hooks {
+            let file = PathBuf::from(r["file"].as_str().unwrap_or(""));
+            let ev = r["event"].as_str().unwrap_or("");
+            let d = docs.get(&file, true)?;
+            if !has_handler(&d.value, ev, &r["handler"]) {
+                edited.push(format!("the {ev} hook in {}", file.display()));
+            }
+        }
+        if !edited.is_empty() {
+            return Err(KitError::Conflict(format!(
+                "cannot update {}: you changed {}; nothing was written. Uninstall (it keeps edited files) and install again, or restore them",
+                b.name,
+                edited.join(", ")
+            )));
+        }
+        // A path the new version adds must be free, like in a first install.
+        for w in &want {
+            if old_files
+                .iter()
+                .any(|f| f["path"] == w.path.to_string_lossy().as_ref())
+            {
+                continue;
+            }
+            check_free(w, i.adopt)?;
+        }
+        // A skills/agents folder the kit created stays the kit's across an upgrade.
+        for w in want.iter_mut() {
+            if let Some(of) = old_files
+                .iter()
+                .find(|f| f["root"] == w.root.to_string_lossy().as_ref())
+            {
+                w.root_existed = flag(of, "root_existed");
+            }
+        }
+        // A model or deny list you set on an installed agent with `kanban-kit agent` survives
+        // the upgrade: the new file keeps those two lines as they are now.
+        for w in want.iter_mut() {
+            if !w.root.ends_with("agents") {
+                continue;
+            }
+            let Disk::Text(cur) = Docs::disk(&w.path) else {
+                continue;
+            };
+            let (Ok(old), Ok(_)) = (
+                crate::agentcfg::parse(&cur),
+                crate::agentcfg::parse(&w.file.content),
+            ) else {
+                continue;
+            };
+            let mut txt = w.file.content.clone();
+            if let Some(m) = old.model(&cur) {
+                if let Ok(fm) = crate::agentcfg::parse(&txt) {
+                    txt = fm.set(&txt, "model", Some(&m));
+                }
+            }
+            if let Some(d) = old.deny(&cur).filter(|d| !d.is_empty()) {
+                if let Ok(fm) = crate::agentcfg::parse(&txt) {
+                    txt = fm.set(&txt, "disallowedTools", Some(&d.join(", ")));
+                }
+            }
+            if txt != w.file.content {
+                w.sha = sha_hex(&txt);
+                w.file.content = txt;
+            }
+        }
+        // Files the new version no longer has.
+        for f in &old_files {
+            let p = PathBuf::from(f["path"].as_str().unwrap_or(""));
+            if !want.iter().any(|w| w.path == p) && matches!(Docs::disk(&p), Disk::Text(_)) {
+                let td = docs.text(&p)?;
+                td.new = None;
+                td.prune_to = f["root"]
+                    .as_str()
+                    .and_then(|r| prune_limit(r, flag(f, "root_existed")));
+            }
+        }
+        // Hooks: an unchanged one stays where it is; one whose slot (file, event, matcher) has
+        // a new handler is swapped in place (so the group keeps its position among the
+        // others); the rest are removed or added.
+        let mut new_rec: Vec<Option<Value>> = vec![None; want_hooks.len()];
+        for (wi, h) in want_hooks.iter().enumerate() {
+            if let Some(r) = old_hooks.iter().find(|r| same_hook(r, h)) {
+                new_rec[wi] = Some(r.clone());
+            }
+        }
+        for r in old_hooks
+            .iter()
+            .filter(|r| !want_hooks.iter().any(|h| same_hook(r, h)))
+        {
+            let file = PathBuf::from(r["file"].as_str().unwrap_or(""));
+            let ev = r["event"].as_str().unwrap_or("");
+            let m = r.get("matcher").and_then(Value::as_str);
+            let partner = want_hooks.iter().enumerate().find(|(wi, h)| {
+                new_rec[*wi].is_none()
+                    && h.file == file
+                    && h.event == ev
+                    && h.matcher.as_deref() == m
+            });
+            let d = docs.get(&file, true)?;
+            match partner {
+                Some((wi, h))
+                    if replace_handler(&mut d.value, ev, &r["handler"], &h.handler, m)? =>
+                {
+                    new_rec[wi] = Some(hook_record(
+                        h,
+                        flag(r, "hooks_existed"),
+                        flag(r, "event_existed"),
+                        flag(r, "file_existed"),
+                    ));
+                }
+                _ => {
+                    let (pe, ph) = (!flag(r, "event_existed"), !flag(r, "hooks_existed"));
+                    remove_handler(&mut d.value, ev, &r["handler"], m, pe, ph)?;
+                }
+            }
+        }
+        for (wi, h) in want_hooks.iter().enumerate() {
+            if new_rec[wi].is_none() {
+                let (he, ee, fe) = add_hook(docs, h)?;
+                new_rec[wi] = Some(hook_record(h, he, ee, fe));
+            }
+        }
+        rec_hooks = new_rec.into_iter().flatten().collect();
+        for w in &want {
+            write_file(docs, w)?;
+            rec_files.push(file_record(w));
+        }
+        normalize_flags(&mut rec_hooks);
+        records[idx] = new_record(b, t, &project, rec_files, rec_hooks);
+    } else {
+        // First install here: every target must be free (or, with --adopt, identical).
+        for w in &want {
+            check_free(w, i.adopt)?;
+        }
+        for w in &want {
+            write_file(docs, w)?;
+            rec_files.push(file_record(w));
+        }
+        for h in &want_hooks {
+            let d = docs.get(&h.file, true)?;
+            if has_handler(&d.value, &h.event, &h.handler) {
+                if i.adopt {
+                    rec_hooks.push(hook_record(h, true, true, true));
+                    continue;
+                }
+                return Err(KitError::Conflict(format!(
+                    "the {} hook is already in {} but kanban-kit did not record adding it; nothing was changed. If an earlier install was interrupted, `install --adopt` takes it over",
+                    h.event,
+                    h.file.display()
+                )));
+            }
+            let (he, ee, fe) = add_hook(docs, h)?;
+            rec_hooks.push(hook_record(h, he, ee, fe));
+        }
+        normalize_flags(&mut rec_hooks);
+        records.push(new_record(b, t, &project, rec_files, rec_hooks));
+    }
+    set_installs(docs, records)
+}
+
+/// A path a bundle wants to create must not exist, unless `adopt` and it is identical.
+fn check_free(w: &Want, adopt: bool) -> Result<()> {
+    let taken = |why: &str| {
+        KitError::Conflict(format!(
+            "{} already exists{why} and kanban-kit did not install it; nothing was overwritten. If an earlier install was interrupted, `install --adopt` takes over files identical to the bundle's",
+            w.path.display()
+        ))
+    };
+    match Docs::disk(&w.path) {
+        Disk::Missing => Ok(()),
+        Disk::Text(txt) if adopt && sha_hex(&txt) == w.sha => Ok(()),
+        Disk::Text(_) => Err(taken("")),
+        Disk::Other(why) => Err(taken(&format!(" ({why})"))),
+    }
+}
+
+/// Dotted numeric versions compare by number (0.10 > 0.9); anything else compares as text.
+fn version_lt(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<(u64, String)> {
+        v.split('.')
+            .map(|x| (x.parse::<u64>().unwrap_or(0), x.to_string()))
+            .collect()
+    };
+    let (pa, pb) = (parts(a), parts(b));
+    for k in 0..pa.len().max(pb.len()) {
+        let x = pa.get(k).cloned().unwrap_or((0, String::new()));
+        let y = pb.get(k).cloned().unwrap_or((0, String::new()));
+        if x.0 != y.0 {
+            return x.0 < y.0;
+        }
+        if x.1.parse::<u64>().is_err() && y.1.parse::<u64>().is_err() && x.1 != y.1 {
+            return x.1 < y.1;
+        }
+    }
+    false
+}
+
+fn file_record(w: &Want) -> Value {
+    let mut m = Map::new();
+    m.insert("path".into(), json!(w.path.to_string_lossy()));
+    m.insert("root".into(), json!(w.root.to_string_lossy()));
+    m.insert("root_existed".into(), json!(w.root_existed));
+    m.insert("sha256".into(), json!(w.sha));
+    if let Some(mode) = w.file.mode {
+        m.insert("mode".into(), json!(mode));
+    }
+    Value::Object(m)
+}
+
+fn new_record(b: &Bundle, t: Target, project: &str, files: Vec<Value>, hooks: Vec<Value>) -> Value {
+    let mut m = Map::new();
+    m.insert("v".into(), json!(RECORD_V));
+    m.insert("bundle".into(), json!(b.name));
+    m.insert("version".into(), json!(b.version));
+    m.insert("target".into(), json!(target_str(t)));
+    if !project.is_empty() {
+        m.insert("project".into(), json!(project));
+    }
+    m.insert("files".into(), Value::Array(files));
+    m.insert("hooks".into(), Value::Array(hooks));
+    Value::Object(m)
+}
+
+/// Where removing a file stops cleaning up empty folders: at the skills/agents folder
+/// itself, or one level above it when the kit created that folder.
+fn prune_limit(root: &str, existed: bool) -> Option<PathBuf> {
+    let root = PathBuf::from(root);
+    if existed {
+        Some(root)
+    } else {
+        root.parent().map(Path::to_path_buf)
+    }
+}
+
+fn write_file(docs: &mut Docs, w: &Want) -> Result<()> {
+    let td = docs.text(&w.path)?;
+    td.new = Some(w.file.content.clone());
+    td.mode = w.file.mode;
+    td.prune_to = prune_limit(&w.root.to_string_lossy(), w.root_existed);
+    Ok(())
+}
+
+/// Append the kit's group; returns whether `hooks` and `hooks.<event>` already existed.
+fn add_hook(docs: &mut Docs, h: &WantHook) -> Result<(bool, bool, bool)> {
+    let d = docs.get(&h.file, true)?;
+    let file_existed = d.orig.is_some();
+    let hooks_existed = d.value.get("hooks").is_some();
+    let event_existed = d
+        .value
+        .get("hooks")
+        .map(|x| x.get(&h.event).is_some())
+        .unwrap_or(false);
+    ensure_arr(&mut d.value, &["hooks"], &h.event)?.push(group_json(&h.matcher, &h.handler));
+    Ok((hooks_existed, event_existed, file_existed))
+}
+
+/// A container (`hooks`, `hooks.<event>`) that one hook of a record created is the record's to
+/// remove: set the flag on all of the record's hooks that share it, so the last one out
+/// removes it.
+fn normalize_flags(hooks: &mut [Value]) {
+    let keys: Vec<(Value, Value)> = hooks
+        .iter()
+        .map(|h| (h["file"].clone(), h["event"].clone()))
+        .collect();
+    for i in 0..hooks.len() {
+        for j in 0..hooks.len() {
+            if keys[i].0 == keys[j].0 {
+                if !flag(&hooks[j], "hooks_existed") {
+                    hooks[i]["hooks_existed"] = json!(false);
+                }
+                if !flag(&hooks[j], "file_existed") {
+                    hooks[i]["file_existed"] = json!(false);
+                }
+                if keys[i].1 == keys[j].1 && !flag(&hooks[j], "event_existed") {
+                    hooks[i]["event_existed"] = json!(false);
+                }
+            }
+        }
+    }
+}
+
+/// A flag of a hook record; a record without it counts as "existed" (prune nothing).
+fn flag(r: &Value, k: &str) -> bool {
+    r.get(k).and_then(Value::as_bool).unwrap_or(true)
+}
+
+// ---- uninstall -------------------------------------------------------------
+
+pub fn uninstall(
+    docs: &mut Docs,
+    u: &Uninstall,
+    notes: &mut Vec<String>,
+    kept: &mut Vec<Kept>,
+) -> Result<()> {
+    let t = u.target;
+    open_manifest(docs, true)?;
+    let project = project_of(docs, t);
+    let mut records = installs(docs)?;
+    let idx = records
+        .iter()
+        .position(|r| rec_matches(r, &u.bundle, t, &project))
+        .ok_or_else(|| no_installed(&u.bundle, t))?;
+    let rec = records.remove(idx);
+
+    for f in rec["files"].as_array().cloned().unwrap_or_default() {
+        let p = PathBuf::from(f["path"].as_str().unwrap_or(""));
+        match Docs::disk(&p) {
+            Disk::Missing => notes.push(format!("{} is already gone; forgetting it", p.display())),
+            Disk::Text(txt) if sha_hex(&txt) == f["sha256"].as_str().unwrap_or("") => {
+                let td = docs.text(&p)?;
+                td.new = None;
+                td.prune_to = f["root"]
+                    .as_str()
+                    .and_then(|r| prune_limit(r, flag(&f, "root_existed")));
+            }
+            Disk::Text(_) => kept.push(Kept {
+                path: p,
+                reason: "you changed it".into(),
+            }),
+            Disk::Other(why) => kept.push(Kept {
+                path: p,
+                reason: format!("not a plain file we wrote ({why})"),
+            }),
+        }
+    }
+    for h in rec["hooks"].as_array().cloned().unwrap_or_default() {
+        let file = PathBuf::from(h["file"].as_str().unwrap_or(""));
+        let ev = h["event"].as_str().unwrap_or("").to_string();
+        let (pe, ph) = (!flag(&h, "event_existed"), !flag(&h, "hooks_existed"));
+        let created = !flag(&h, "file_existed");
+        let d = docs.get(&file, true)?;
+        if created {
+            d.delete_if_empty = true;
+        }
+        let m = h.get("matcher").and_then(Value::as_str);
+        if !remove_handler(&mut d.value, &ev, &h["handler"], m, pe, ph)? {
+            kept.push(Kept {
+                path: file.clone(),
+                reason: format!("the {ev} hook entry was changed or removed by you"),
+            });
+        }
+        // Another bundle's group may still sit in a container this one created: the
+        // container is theirs to remove now.
+        for other in records.iter_mut() {
+            if let Some(hs) = other.get_mut("hooks").and_then(Value::as_array_mut) {
+                for oh in hs.iter_mut() {
+                    if oh["file"] == h["file"] {
+                        if pe && oh["event"] == h["event"] {
+                            oh["event_existed"] = json!(false);
+                        }
+                        if ph {
+                            oh["hooks_existed"] = json!(false);
+                        }
+                        if created {
+                            oh["file_existed"] = json!(false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    set_installs(docs, records)
+}
+
+/// The kit edited an installed file itself (a model or deny-list change): record the new hash so
+/// that `uninstall` still removes it. Only when the file was still as installed before the edit.
+pub(crate) fn refresh_recorded_hash(
+    docs: &mut Docs,
+    path: &Path,
+    before: &str,
+    after: &str,
+) -> Result<()> {
+    let mut records = installs(docs)?;
+    let (b, a) = (sha_hex(before), sha_hex(after));
+    let mut changed = false;
+    for r in records.iter_mut() {
+        if let Some(files) = r.get_mut("files").and_then(Value::as_array_mut) {
+            for f in files.iter_mut() {
+                if f["path"] == path.to_string_lossy().as_ref() && f["sha256"] == b.as_str() {
+                    f["sha256"] = json!(a);
+                    changed = true;
+                }
+            }
+        }
+    }
+    if changed {
+        set_installs(docs, records)?;
+    }
+    Ok(())
+}
+
+/// Installed files of a bundle that are no longer as installed (edited, or gone).
+pub fn edited_files(docs: &mut Docs, bundle: &str, t: Target) -> Result<Vec<PathBuf>> {
+    let project = project_of(docs, t);
+    let records = installs(docs)?;
+    let mut out = Vec::new();
+    if let Some(r) = records.iter().find(|r| rec_matches(r, bundle, t, &project)) {
+        for f in r["files"].as_array().cloned().unwrap_or_default() {
+            let p = PathBuf::from(f["path"].as_str().unwrap_or(""));
+            match Docs::disk(&p) {
+                Disk::Text(txt) if sha_hex(&txt) == f["sha256"].as_str().unwrap_or("") => {}
+                _ => out.push(p),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One line per installed record, for `bundles`.
+pub fn installed(docs: &mut Docs) -> Result<Vec<(String, String, String)>> {
+    Ok(installs(docs)?
+        .iter()
+        .map(|r| {
+            (
+                r["bundle"].as_str().unwrap_or("").to_string(),
+                r["version"].as_str().unwrap_or("").to_string(),
+                r["target"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect())
+}

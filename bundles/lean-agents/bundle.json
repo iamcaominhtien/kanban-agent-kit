@@ -1,0 +1,10 @@
+{
+  "name": "lean-agents",
+  "version": "1.0.0",
+  "description": "Three subagents for work that floods the main context: wide read-only search, test and build runs, clean-context review. No model or tool list is pinned: they inherit the caller's model and every tool",
+  "files": [
+    {"dest": "agents", "path": "kk-explorer.md"},
+    {"dest": "agents", "path": "kk-test-runner.md"},
+    {"dest": "agents", "path": "kk-reviewer.md"}
+  ]
+}

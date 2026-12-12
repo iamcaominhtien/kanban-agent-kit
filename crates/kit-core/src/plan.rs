@@ -1,5 +1,6 @@
 use crate::changes::{self, Change};
 use crate::error::{KitError, Result};
+use crate::install::{self, Op};
 use crate::items::{self, Item, Scope};
 use crate::jsondoc::Doc;
 use crate::paths::Env;
@@ -10,11 +11,32 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// A plain (non-JSON) file an install creates, replaces or removes: a skill, an agent
+/// definition, a script. `orig` is the text on disk when planning started.
+pub struct TextDoc {
+    pub path: PathBuf,
+    pub orig: Option<String>,
+    /// `None` = the file will not exist afterwards.
+    pub new: Option<String>,
+    pub mode: Option<u32>,
+    /// Remove empty parent folders up to (not including) this one after a removal.
+    pub prune_to: Option<PathBuf>,
+}
+
+/// What is on disk at a path that is meant to hold a plain text file.
+pub enum Disk {
+    Missing,
+    Text(String),
+    /// A directory, a symlink, or bytes that are not UTF-8.
+    Other(String),
+}
+
 /// Lazily loaded config files, shared by one planning pass.
 pub struct Docs<'a> {
     pub env: &'a Env,
     pub reformat: bool,
     pub map: BTreeMap<PathBuf, Doc>,
+    pub texts: BTreeMap<PathBuf, TextDoc>,
 }
 
 impl<'a> Docs<'a> {
@@ -23,7 +45,49 @@ impl<'a> Docs<'a> {
             env,
             reformat,
             map: BTreeMap::new(),
+            texts: BTreeMap::new(),
         }
+    }
+
+    /// Look at a path without following a final symlink.
+    pub fn disk(path: &Path) -> Disk {
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Disk::Missing,
+            Err(e) => Disk::Other(e.to_string()),
+            Ok(md) if md.file_type().is_symlink() => Disk::Other("it is a symlink".into()),
+            Ok(md) if !md.is_file() => Disk::Other("it is not a regular file".into()),
+            Ok(_) => match fs::read_to_string(path) {
+                Ok(t) => Disk::Text(t),
+                Err(e) => Disk::Other(e.to_string()),
+            },
+        }
+    }
+
+    /// Start editing a plain text file. A symlink, a directory or a non-UTF-8 file is refused.
+    pub fn text(&mut self, path: &Path) -> Result<&mut TextDoc> {
+        if !self.texts.contains_key(path) {
+            let orig = match Docs::disk(path) {
+                Disk::Missing => None,
+                Disk::Text(t) => Some(t),
+                Disk::Other(why) => {
+                    return Err(KitError::User(format!(
+                        "{}: kanban-kit will not touch it ({why})",
+                        path.display()
+                    )))
+                }
+            };
+            self.texts.insert(
+                path.to_path_buf(),
+                TextDoc {
+                    path: path.to_path_buf(),
+                    new: orig.clone(),
+                    orig,
+                    mode: None,
+                    prune_to: None,
+                },
+            );
+        }
+        Ok(self.texts.get_mut(path).expect("just inserted"))
     }
     pub fn get(&mut self, path: &Path, backup: bool) -> Result<&mut Doc> {
         if !self.map.contains_key(path) {
@@ -41,11 +105,24 @@ pub struct FilePlan {
     pub new: String,
     pub diff: String,
     pub backup: bool,
+    /// A plain text file (skill, agent, script), not a JSON config.
+    pub text: bool,
+    /// Delete the file (`new` is empty).
+    pub remove: bool,
+    pub mode: Option<u32>,
+    pub prune_to: Option<PathBuf>,
+}
+
+/// Something an uninstall left on purpose, and why.
+pub struct Kept {
+    pub path: PathBuf,
+    pub reason: String,
 }
 
 pub struct Plan {
     pub files: Vec<FilePlan>,
     pub notes: Vec<String>,
+    pub kept: Vec<Kept>,
 }
 
 impl Plan {
@@ -75,6 +152,9 @@ pub struct Engine {
     pub fail_after_tmp: bool,
     /// Test hook: runs between planning and committing.
     pub before_commit: Option<Box<dyn Fn()>>,
+    /// Test hook: the n-th file write of a commit (0-based) fails, after the earlier ones
+    /// were written; the commit must undo them.
+    pub fail_at_write: Option<usize>,
 }
 
 impl Engine {
@@ -84,6 +164,7 @@ impl Engine {
             reformat: false,
             fail_after_tmp: false,
             before_commit: None,
+            fail_at_write: None,
         }
     }
 
@@ -92,13 +173,75 @@ impl Engine {
     }
 
     pub fn plan(&self, changes_: &[Change]) -> Result<Plan> {
+        let ops: Vec<Op> = changes_.iter().cloned().map(Op::Toggle).collect();
+        self.plan_ops(&ops)
+    }
+
+    pub fn plan_ops(&self, ops: &[Op]) -> Result<Plan> {
         let mut docs = Docs::new(&self.env, self.reformat);
         let mut notes = Vec::new();
-        for c in changes_ {
-            changes::apply(&mut docs, c, &mut notes)?;
+        let mut kept = Vec::new();
+        for op in ops {
+            match op {
+                Op::Toggle(c) => changes::apply(&mut docs, c, &mut notes)?,
+                Op::Install(i) => install::install(&mut docs, i, &mut notes)?,
+                Op::Uninstall(u) => install::uninstall(&mut docs, u, &mut notes, &mut kept)?,
+                Op::Agent(a) => crate::agents::edit(&mut docs, a, &mut notes)?,
+                Op::SubagentModel(m) => {
+                    crate::agents::set_subagent_model(&mut docs, m, &mut notes)?
+                }
+                Op::Limits(l) => {
+                    let path = crate::limits::limits_path(&docs.env.home);
+                    let td = docs.text(&path)?;
+                    td.new = l.as_ref().map(|l| l.to_json());
+                    if td.orig.is_none() {
+                        td.mode = Some(0o600);
+                    }
+                }
+            }
         }
         let mut files = Vec::new();
+        for d in docs.texts.values() {
+            if d.orig == d.new {
+                continue;
+            }
+            let new = d.new.clone().unwrap_or_default();
+            let diff = unified_diff(&d.path, d.orig.as_deref().unwrap_or(""), &new);
+            files.push(FilePlan {
+                path: d.path.clone(),
+                write_path: d.path.clone(),
+                old: d.orig.clone(),
+                new,
+                diff,
+                backup: true,
+                text: true,
+                remove: d.new.is_none(),
+                mode: d.mode,
+                prune_to: d.prune_to.clone(),
+            });
+        }
         for d in docs.map.values() {
+            // A settings file the kit created and nothing else lives in any more: remove it,
+            // keeping a backup, so the user's folder is as it was.
+            if d.delete_if_empty
+                && d.orig.is_some()
+                && d.value.as_object().is_some_and(|m| m.is_empty())
+                && fs::symlink_metadata(&d.path).is_ok_and(|m| !m.file_type().is_symlink())
+            {
+                files.push(FilePlan {
+                    path: d.path.clone(),
+                    write_path: d.write_path.clone(),
+                    old: d.orig.clone(),
+                    new: String::new(),
+                    diff: unified_diff(&d.path, d.orig.as_deref().unwrap_or(""), ""),
+                    backup: true,
+                    text: false,
+                    remove: true,
+                    mode: None,
+                    prune_to: None,
+                });
+                continue;
+            }
             if let Some(new) = d.finish()? {
                 let diff = unified_diff(&d.path, d.orig.as_deref().unwrap_or(""), &new);
                 files.push(FilePlan {
@@ -108,27 +251,44 @@ impl Engine {
                     new,
                     diff,
                     backup: d.backup,
+                    text: false,
+                    remove: false,
+                    mode: None,
+                    prune_to: None,
                 });
             }
         }
-        Ok(Plan { files, notes })
+        Ok(Plan { files, notes, kept })
     }
 
     /// Plan and write. If a file changed on disk in between, plan again on the
     /// fresh content (our edits are small and pure), up to 3 times.
     pub fn apply(&self, changes_: &[Change]) -> Result<(Plan, Vec<Written>)> {
+        let ops: Vec<Op> = changes_.iter().cloned().map(Op::Toggle).collect();
+        self.apply_ops(&ops)
+    }
+
+    pub fn apply_ops(&self, ops: &[Op]) -> Result<(Plan, Vec<Written>)> {
+        // Two kanban-kit processes at once must take turns: one could write its settings
+        // change and lose the manifest race. The lock is on the HOME folder itself (no lock
+        // file is left behind) and is held until this function returns. Where locking is not
+        // supported we go on without it; `check_unchanged` still catches most races.
+        let _lock = fs::File::open(&self.env.home)
+            .ok()
+            .and_then(|f| f.lock().ok().map(|_| f));
         for _ in 0..3 {
-            let plan = self.plan(changes_)?;
+            let plan = self.plan_ops(ops)?;
             if !plan.changed() {
                 return Ok((plan, Vec::new()));
             }
             if let Some(h) = &self.before_commit {
                 h();
             }
-            match self.commit(&plan) {
+            match self.commit_inner(&plan) {
                 Ok(w) => return Ok((plan, w)),
-                Err(KitError::Conflict(_)) => continue,
-                Err(e) => return Err(e),
+                // Only a conflict that left nothing behind is worth planning again.
+                Err((KitError::Conflict(_), false)) => continue,
+                Err((e, _)) => return Err(e),
             }
         }
         Err(KitError::Conflict(
@@ -137,33 +297,81 @@ impl Engine {
     }
 
     pub fn commit(&self, plan: &Plan) -> Result<Vec<Written>> {
+        // Same turn-taking as `apply_ops` (the TUI writes through here).
+        let _lock = fs::File::open(&self.env.home)
+            .ok()
+            .and_then(|f| f.lock().ok().map(|_| f));
+        self.commit_inner(plan).map_err(|(e, _)| e)
+    }
+
+    /// The error says whether something stayed written (a failed undo): then planning
+    /// again would see unrecorded files, so the caller must not retry.
+    fn commit_inner(&self, plan: &Plan) -> std::result::Result<Vec<Written>, (KitError, bool)> {
         for f in &plan.files {
-            check_unchanged(f)?;
+            check_unchanged(f).map_err(|e| (e, false))?;
         }
+        // Preflight creates folders for new files; if a later file fails, take them back
+        // so a refused install leaves nothing behind.
+        let mut made: Vec<PathBuf> = Vec::new();
+        let undo_dirs = |made: &[PathBuf]| {
+            for d in made.iter().rev() {
+                let _ = fs::remove_dir(d);
+            }
+        };
         for f in &plan.files {
-            self.preflight(f)?;
+            if let Err(e) = self.preflight(f, &mut made) {
+                undo_dirs(&made);
+                return Err((e, false));
+            }
         }
-        // The ownership manifest goes last: it must never claim a rule whose
-        // settings file was not written.
+        // Plain files first, then settings files, the manifest last: a crash leaves files
+        // that are not recorded (`install --adopt` recovers them), never a record of
+        // something that was not written.
         let manifest = self.env.manifest();
         let mut order: Vec<&FilePlan> = plan.files.iter().collect();
-        order.sort_by_key(|f| f.path == manifest);
+        order.sort_by_key(|f| {
+            if f.path == manifest {
+                2
+            } else if f.text {
+                0
+            } else {
+                1
+            }
+        });
         let mut out: Vec<Written> = Vec::new();
+        let mut done: Vec<&FilePlan> = Vec::new();
         for f in order {
-            match self.write_one(f) {
-                Ok(w) => out.push(w),
-                Err(e) if out.is_empty() => return Err(e),
+            let res = if self.fail_at_write == Some(done.len()) {
+                Err(KitError::Io("injected failure before a write".into()))
+            } else {
+                self.write_one(f)
+            };
+            match res {
+                Ok(w) => {
+                    out.push(w);
+                    done.push(f);
+                }
                 Err(e) => {
-                    let done: Vec<String> =
-                        out.iter().map(|w| w.path.display().to_string()).collect();
-                    let tail =
-                        format!(". Already written before this failure: {}", done.join(", "));
-                    return Err(match e {
-                        KitError::User(m) => KitError::User(m + &tail),
-                        KitError::Conflict(m) => KitError::Conflict(m + &tail),
-                        KitError::Io(m) => KitError::Io(m + &tail),
-                        KitError::Interrupted => KitError::Interrupted,
-                    });
+                    // Undo what this commit already wrote, so the failure leaves nothing half
+                    // done. Only a file that still holds exactly what we wrote is touched.
+                    let stuck = rollback(&done);
+                    if stuck.is_empty() {
+                        undo_dirs(&made);
+                        return Err((e, false));
+                    }
+                    let tail = format!(
+                        ". Written before this failure and not undone: {}",
+                        stuck.join(", ")
+                    );
+                    return Err((
+                        match e {
+                            KitError::User(m) => KitError::User(m + &tail),
+                            KitError::Conflict(m) => KitError::Conflict(m + &tail),
+                            KitError::Io(m) => KitError::Io(m + &tail),
+                            KitError::Interrupted => KitError::Interrupted,
+                        },
+                        true,
+                    ));
                 }
             }
         }
@@ -171,7 +379,20 @@ impl Engine {
     }
 
     /// Fail before the first rename if any file of the batch cannot be written.
-    fn preflight(&self, f: &FilePlan) -> Result<()> {
+    fn preflight(&self, f: &FilePlan, made: &mut Vec<PathBuf>) -> Result<()> {
+        if f.remove {
+            let dir = f.write_path.parent().unwrap_or_else(|| Path::new("."));
+            let probe = dir.join(format!(
+                ".kanban-kit-probe-{}-{}.tmp",
+                std::process::id(),
+                stamp()
+            ));
+            open_new(&probe, 0o600).map_err(|e| KitError::io(dir, e))?;
+            let _ = fs::remove_file(&probe);
+            let bdir = self.env.backup_dir();
+            fs::create_dir_all(&bdir).map_err(|e| KitError::io(&bdir, e))?;
+            return Ok(());
+        }
         if f.old.is_some() {
             let md = fs::metadata(&f.write_path).map_err(|e| KitError::io(&f.path, e))?;
             if md.permissions().readonly() {
@@ -182,7 +403,14 @@ impl Engine {
             }
         }
         let dir = f.write_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut missing: Vec<PathBuf> = dir
+            .ancestors()
+            .take_while(|a| !a.exists())
+            .map(Path::to_path_buf)
+            .collect();
         fs::create_dir_all(dir).map_err(|e| KitError::io(dir, e))?;
+        missing.reverse();
+        made.extend(missing);
         let probe = dir.join(format!(
             ".kanban-kit-probe-{}-{}.tmp",
             std::process::id(),
@@ -201,7 +429,33 @@ impl Engine {
         let target = &f.write_path;
         let dir = target.parent().unwrap_or_else(|| Path::new("."));
         let existing = f.old.as_ref().and_then(|_| fs::metadata(target).ok());
-        let mode = existing.as_ref().map(file_mode).unwrap_or(0o644);
+        let mode = f
+            .mode
+            .or_else(|| existing.as_ref().map(file_mode))
+            .unwrap_or(0o644);
+
+        if f.remove {
+            check_unchanged(f)?;
+            let backup = match &f.old {
+                Some(old) => Some(self.write_backup(f, old, mode)?),
+                None => None,
+            };
+            check_unchanged(f)?;
+            fs::remove_file(target).map_err(|e| KitError::io(target, e))?;
+            if let Some(stop) = &f.prune_to {
+                let mut d = target.parent().map(Path::to_path_buf);
+                while let Some(cur) = d {
+                    if cur == *stop || !cur.starts_with(stop) || fs::remove_dir(&cur).is_err() {
+                        break; // not empty (the user keeps their own files) or reached the top
+                    }
+                    d = cur.parent().map(Path::to_path_buf);
+                }
+            }
+            return Ok(Written {
+                path: f.path.clone(),
+                backup,
+            });
+        }
 
         let tmp = dir.join(format!(
             ".kanban-kit-{}-{}.tmp",
@@ -219,14 +473,44 @@ impl Engine {
             file.write_all(f.new.as_bytes())
                 .map_err(|e| KitError::io(&tmp, e))?;
             file.sync_all().map_err(|e| KitError::io(&tmp, e))?;
-            if let Some(md) = &existing {
-                let _ = fs::set_permissions(&tmp, md.permissions());
+            if f.mode.is_none() {
+                if let Some(md) = &existing {
+                    let _ = fs::set_permissions(&tmp, md.permissions());
+                }
             }
             if self.fail_after_tmp {
                 return Err(KitError::Io("injected failure after temp write".into()));
             }
             check_unchanged(f)?;
-            fs::rename(&tmp, target).map_err(|e| KitError::io(target, e))
+            if f.old.is_none() {
+                // A new file is linked into place: unlike rename this fails if the path
+                // appeared since the check, so another program's file is never replaced.
+                match fs::hard_link(&tmp, target) {
+                    Ok(()) => {
+                        let _ = fs::remove_file(&tmp);
+                        Ok(())
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        Err(KitError::Conflict(format!(
+                            "{} appeared on disk while kanban-kit was working; nothing was overwritten",
+                            f.path.display()
+                        )))
+                    }
+                    // No hard links here (some network or exotic filesystems): fall back to a
+                    // rename, which the check just before makes nearly as safe.
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+                        ) =>
+                    {
+                        fs::rename(&tmp, target).map_err(|e| KitError::io(target, e))
+                    }
+                    Err(e) => Err(KitError::io(target, e)),
+                }
+            } else {
+                fs::rename(&tmp, target).map_err(|e| KitError::io(target, e))
+            }
         })();
         if res.is_err() {
             let _ = fs::remove_file(&tmp);
@@ -268,6 +552,60 @@ impl Engine {
         }
         Ok(bp)
     }
+}
+
+/// Put back what a failed commit already wrote, newest first. Returns the paths that could
+/// not be restored (a file the user changed since is left alone and reported).
+fn rollback(done: &[&FilePlan]) -> Vec<String> {
+    let mut stuck = Vec::new();
+    for f in done.iter().rev() {
+        let cur = fs::read_to_string(&f.write_path).ok();
+        let ok = if f.remove {
+            match (&f.old, &cur) {
+                (Some(old), None) => write_atomic(&f.write_path, old, f.mode.unwrap_or(0o644)),
+                _ => false,
+            }
+        } else if let Some(old) = &f.old {
+            if cur.as_deref() == Some(f.new.as_str()) {
+                let mode = fs::metadata(&f.write_path)
+                    .map(|m| file_mode(&m))
+                    .unwrap_or(0o644);
+                write_atomic(&f.write_path, old, mode)
+            } else {
+                false
+            }
+        } else if cur.as_deref() == Some(f.new.as_str()) {
+            fs::remove_file(&f.write_path).is_ok()
+        } else {
+            cur.is_none()
+        };
+        if !ok {
+            stuck.push(f.path.display().to_string());
+        }
+    }
+    stuck
+}
+
+fn write_atomic(path: &Path, text: &str, mode: u32) -> bool {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let tmp = dir.join(format!(
+        ".kanban-kit-undo-{}-{}.tmp",
+        std::process::id(),
+        stamp()
+    ));
+    let res = (|| -> std::io::Result<()> {
+        let mut f = open_new(&tmp, mode)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res.is_ok()
 }
 
 /// Newest backups kept per config file.

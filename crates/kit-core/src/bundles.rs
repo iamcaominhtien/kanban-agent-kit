@@ -1,0 +1,105 @@
+//! The bundles built into the binary, and a loader for a folder of bundles (development and
+//! tests: set `KANBAN_KIT_BUNDLE_DIR`).
+//!
+//! Layout of a bundle folder: `<dir>/<name>/bundle.json` and, for every file the manifest
+//! lists, `<dir>/<name>/files/<skills|agents>/<path>`.
+use crate::error::{KitError, Result};
+use crate::install::{Bundle, Dest};
+use std::fs;
+use std::path::Path;
+
+/// A bundle compiled in: its `bundle.json` and its files as (`<dest>/<path>`, content).
+pub struct Embedded {
+    pub json: &'static str,
+    pub files: &'static [(&'static str, &'static str)],
+}
+
+/// Add each real bundle here with `include_str!`; a test checks that every file under the
+/// repository's `bundles/` folder is listed and identical.
+pub const EMBEDDED: &[Embedded] = &[
+    Embedded {
+        json: include_str!("../../../bundles/kanban-ticket/bundle.json"),
+        files: &[
+            (
+                "skills/kanban-ticket/SKILL.md",
+                include_str!("../../../bundles/kanban-ticket/files/skills/kanban-ticket/SKILL.md"),
+            ),
+            (
+                "skills/kanban-ticket/kb.py",
+                include_str!("../../../bundles/kanban-ticket/files/skills/kanban-ticket/kb.py"),
+            ),
+        ],
+    },
+    Embedded {
+        json: include_str!("../../../bundles/lean-agents/bundle.json"),
+        files: &[
+            (
+                "agents/kk-explorer.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-explorer.md"),
+            ),
+            (
+                "agents/kk-test-runner.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-test-runner.md"),
+            ),
+            (
+                "agents/kk-reviewer.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-reviewer.md"),
+            ),
+        ],
+    },
+    Embedded {
+        json: include_str!("../../../bundles/limit-agents/bundle.json"),
+        files: &[],
+    },
+];
+
+pub const DIR_ENV: &str = "KANBAN_KIT_BUNDLE_DIR";
+
+pub fn from_embedded(e: &Embedded) -> Result<Bundle> {
+    Bundle::parse(e.json, &|dest: Dest, path: &str| {
+        let key = format!("{}/{}", dest.as_str(), path);
+        e.files
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, c)| (*c).to_string())
+            .ok_or_else(|| KitError::User(format!("built-in bundle lacks the file {key}")))
+    })
+}
+
+pub fn from_dir(dir: &Path) -> Result<Bundle> {
+    let json = fs::read_to_string(dir.join("bundle.json"))
+        .map_err(|e| KitError::io(&dir.join("bundle.json"), e))?;
+    Bundle::parse(&json, &|dest: Dest, path: &str| {
+        let p = dir.join("files").join(dest.as_str()).join(path);
+        fs::read_to_string(&p).map_err(|e| KitError::io(&p, e))
+    })
+}
+
+/// Every bundle available: the built-in ones, then the folder named by `KANBAN_KIT_BUNDLE_DIR`.
+pub fn all() -> Result<Vec<Bundle>> {
+    let mut v = Vec::new();
+    for e in EMBEDDED {
+        v.push(from_embedded(e)?);
+    }
+    if let Some(dir) = std::env::var_os(DIR_ENV) {
+        let dir = Path::new(&dir);
+        let mut subs: Vec<_> = fs::read_dir(dir)
+            .map_err(|e| KitError::io(dir, e))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("bundle.json").is_file())
+            .collect();
+        subs.sort();
+        for p in subs {
+            v.push(from_dir(&p)?);
+        }
+    }
+    Ok(v)
+}
+
+pub fn find(name: &str) -> Result<Bundle> {
+    all()?.into_iter().find(|b| b.name == name).ok_or_else(|| {
+        KitError::User(format!(
+            "unknown bundle {name:?}; `kanban-kit bundles` lists the available ones"
+        ))
+    })
+}

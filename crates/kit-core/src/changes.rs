@@ -733,3 +733,115 @@ fn mcp_in_claude_json(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> 
     }
     Ok(())
 }
+
+/// Set (`Some`) or remove (`None`) one string key of the `env` object of a settings file.
+/// The kit only changes values it set itself (recorded in the manifest, with the value the user
+/// had before); a value the user wrote is never overwritten or removed. With `only_if_owned`, a
+/// removal of a key that is not ours is silently skipped instead of refused.
+pub fn set_env(
+    docs: &mut Docs,
+    target: Target,
+    key: &str,
+    value: Option<&str>,
+    only_if_owned: bool,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let tp = target_path(docs.env, target);
+    let rule = format!("env.{key}");
+    let cur: Option<Value> = {
+        let doc = docs.get(&tp, true)?;
+        get_path(&doc.value, &["env", key]).cloned()
+    };
+    if cur.is_none() {
+        disown(docs, &tp, &rule)?; // a record of a value that is gone
+    }
+    // Ours only while the value is still the one the kit wrote: a value you changed by hand
+    // since then is yours, and the record of the old one is dropped.
+    let rec = manifest_entry(docs, &tp, &rule)?;
+    let mut ours = rec.is_some();
+    if let (Some(r), Some(c)) = (&rec, &cur) {
+        if r.get("value").is_some_and(|v| v != c) {
+            disown(docs, &tp, &rule)?;
+            ours = false;
+        }
+    }
+    match value {
+        Some(v) => {
+            if cur.as_ref().and_then(Value::as_str) == Some(v) {
+                notes.push(format!(
+                    "no change: {key} is already {v:?} in {}",
+                    tp.display()
+                ));
+                return Ok(());
+            }
+            if cur.is_some() && !ours {
+                return Err(KitError::User(format!(
+                    "{key} is set by you in {} ({}); change it by hand, kanban-kit does not overwrite it",
+                    tp.display(),
+                    cur.as_ref().map(|c| c.to_string()).unwrap_or_default()
+                )));
+            }
+            let doc = docs.get(&tp, true)?;
+            ensure_obj(&mut doc.value, &["env"])?.insert(key.to_string(), json!(v));
+            let prev = if ours {
+                owned_prev(docs, &tp, &rule)?
+            } else {
+                None
+            };
+            disown(docs, &tp, &rule)?;
+            own(docs, &tp, &rule, prev)?;
+            let mp = docs.env.manifest();
+            let f = tp.to_string_lossy().into_owned();
+            let d = docs.get(&mp, false)?;
+            if let Some(e) = ensure_arr(&mut d.value, &[], "owned")?
+                .iter_mut()
+                .find(|e| e["file"] == f.as_str() && e["rule"] == rule.as_str())
+            {
+                e["value"] = json!(v);
+            }
+        }
+        None => {
+            let Some(_) = cur else {
+                if !only_if_owned {
+                    notes.push(format!("no change: {key} is not set in {}", tp.display()));
+                }
+                return Ok(());
+            };
+            if !ours {
+                if only_if_owned {
+                    return Ok(());
+                }
+                return Err(KitError::User(format!(
+                    "{key} in {} was set by you, not by kanban-kit; remove it by hand",
+                    tp.display()
+                )));
+            }
+            let prev = owned_prev(docs, &tp, &rule)?;
+            let doc = docs.get(&tp, true)?;
+            let env = ensure_obj(&mut doc.value, &["env"])?;
+            match prev {
+                Some(p) => {
+                    env.insert(key.to_string(), p);
+                }
+                None => {
+                    env.shift_remove(key);
+                }
+            }
+            if env.is_empty() {
+                doc.value
+                    .as_object_mut()
+                    .expect("object")
+                    .shift_remove("env");
+            }
+            disown(docs, &tp, &rule)?;
+        }
+    }
+    Ok(())
+}
+
+/// The value of an `env` key in a settings file, if it is a string.
+pub fn env_value(env: &Env, target: Target, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(target_path(env, target)).ok()?;
+    let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    get_path(&v, &["env", key])?.as_str().map(String::from)
+}

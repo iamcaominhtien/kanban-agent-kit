@@ -1,7 +1,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use kit_core::changes::ALL_CONNECTORS;
 use kit_core::context::{self, Report, WhatIf};
-use kit_core::{Change, Engine, Env, Item, Kind, KitError, Scope, Target};
+use kit_core::{Change, Engine, Env, Item, Kind, KitError, Op, Scope, Target};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -45,6 +45,103 @@ pub enum Cmd {
     Context(ContextArgs),
     /// Interactive screen (default when run in a terminal)
     Tui,
+    /// List the bundles (skills, agents, hooks) kanban-kit can install, and where they are installed
+    Bundles,
+    /// Install a bundle: its skill and agent files and its hook entries
+    Install(InstallArgs),
+    /// Remove what an install added (files you changed are kept)
+    Uninstall(UninstallArgs),
+    /// Work the Kanban board through the `kanban-ticket` skill (short commands) or the Kanban MCP server, in this project
+    Kanban(KanbanArgs),
+    /// Show or change one subagent: its model and the tools it is not allowed to use
+    Agent(AgentArgs),
+    /// Set (or remove) the model every subagent uses, through the CLAUDE_CODE_SUBAGENT_MODEL setting
+    SubagentModel(SubagentModelArgs),
+    /// Show or set how many subagents may run at once in one session (needs the `limit-agents` bundle)
+    Limits(LimitsArgs),
+    /// Show your CLAUDE.md files (user, project, local) with their size and an estimate of their tokens; read-only
+    Memory,
+}
+
+#[derive(Args)]
+pub struct LimitsArgs {
+    /// Most opus subagents at once (0 = none allowed, `none` = no limit for this model)
+    #[arg(long)]
+    pub opus: Option<String>,
+    #[arg(long)]
+    pub sonnet: Option<String>,
+    #[arg(long)]
+    pub haiku: Option<String>,
+    #[arg(long)]
+    pub fable: Option<String>,
+    /// Most subagents at once, all models together (`none` = no limit)
+    #[arg(long)]
+    pub total: Option<String>,
+    /// Ignore a running subagent after this many minutes (5 to 1440; default 60)
+    #[arg(long)]
+    pub stale_minutes: Option<u64>,
+    /// Start from opus 2, sonnet 4, haiku 8, total 6
+    #[arg(long)]
+    pub recommended: bool,
+    /// Remove every limit (deletes limits.json)
+    #[arg(long)]
+    pub off: bool,
+}
+
+#[derive(Args)]
+pub struct AgentArgs {
+    /// Agent name (a file in ~/.claude/agents, or .claude/agents with --scope project --shared)
+    pub name: String,
+    /// haiku, sonnet, opus, fable, a full model id, `inherit` (the caller's model) or `unset` (remove the line)
+    #[arg(long)]
+    pub model: Option<String>,
+    /// Tools the agent may not use, comma separated plain tool names (e.g. `Edit, Write`); `none` removes the list
+    #[arg(long)]
+    pub deny: Option<String>,
+}
+
+#[derive(Args)]
+pub struct SubagentModelArgs {
+    /// haiku, sonnet, opus, fable or a full model id; `unset` removes what kanban-kit set; omit to show
+    pub model: Option<String>,
+    /// Also beat the model written in an agent file and the model Claude picks per call
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+pub enum KanbanMode {
+    /// The skill is on and the MCP server off in this project (installs the skill for you if needed)
+    Skill,
+    /// The MCP server is on and the skill off in this project
+    Mcp,
+}
+
+#[derive(Args)]
+pub struct KanbanArgs {
+    #[arg(value_enum)]
+    pub mode: KanbanMode,
+    /// Name of the Kanban MCP server in Claude Code
+    #[arg(long, default_value = "kanban")]
+    pub mcp_name: String,
+}
+
+#[derive(Args)]
+pub struct InstallArgs {
+    /// Bundle name (see `kanban-kit bundles`)
+    pub bundle: String,
+    /// Take over files and hook entries that are identical to the bundle's (repairs an interrupted install)
+    #[arg(long)]
+    pub adopt: bool,
+    /// Binary the hook commands run (default: kanban-kit found on PATH)
+    #[arg(long, value_name = "PATH")]
+    pub hook_command: Option<std::path::PathBuf>,
+}
+
+#[derive(Args)]
+pub struct UninstallArgs {
+    /// Bundle name
+    pub bundle: String,
 }
 
 #[derive(Args)]
@@ -195,6 +292,7 @@ pub fn run_status(cli: &Cli) -> Result<(), KitError> {
             c.1 += 1
         }
     }
+    let mem = kit_core::memory::files(&eng.env);
     let files: Vec<_> = match cli.scope() {
         Scope::User => vec![eng.env.user_settings(), eng.env.claude_json()],
         Scope::Project => vec![
@@ -211,11 +309,25 @@ pub fn run_status(cli: &Cli) -> Result<(), KitError> {
             "counts": counts.iter().map(|(k, (e, d))| (k.clone(), json!({"enabled": e, "disabled": d}))).collect::<serde_json::Map<_, _>>(),
             "files": files.iter().map(|f| json!({"path": f.display().to_string(), "exists": f.exists()})).collect::<Vec<_>>(),
             "items": items,
+            "memory": mem.iter().map(|f| json!({"path": f.path.display().to_string(), "lines": f.lines, "est_tokens": f.est_tokens, "long": f.long})).collect::<Vec<_>>(),
         });
         println!("{}", serde_json::to_string_pretty(&v).expect("json"));
         return Ok(());
     }
     println!("Scope: {}", cli.scope().as_str());
+    let read: Vec<_> = mem.iter().filter(|f| f.note.is_none()).collect();
+    if !read.is_empty() {
+        println!(
+            "  memory         {} CLAUDE.md file(s), ~{} tokens{} (kanban-kit memory)",
+            read.len(),
+            read.iter().map(|f| f.est_tokens).sum::<u64>(),
+            if read.iter().any(|f| f.long) {
+                ", one is long"
+            } else {
+                ""
+            }
+        );
+    }
     for (k, (e, d)) in &counts {
         println!("  {k:<14} {e} on, {d} off");
     }
@@ -443,4 +555,695 @@ fn window_label(w: &str) -> String {
         Ok(n) if n % 1_000 == 0 => format!("{}k", n / 1_000),
         _ => w.to_string(),
     }
+}
+
+// ---- bundles: install and uninstall ----------------------------------------
+
+fn guard_project(eng: &Engine, target: Target, hint: &str) -> Result<(), KitError> {
+    if target != Target::User
+        && eng.env.home.canonicalize().ok().as_ref() == Some(&eng.env.project_main)
+    {
+        return Err(KitError::User(format!(
+            "this directory is your home folder, not a project; {hint}"
+        )));
+    }
+    if target != Target::User {
+        if let Some(gitdir) = eng.env.broken_worktree() {
+            return Err(KitError::User(format!(
+                "this git worktree's main checkout is missing ({}); run `git worktree repair` or `git worktree prune`, or use --scope user",
+                gitdir.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
+    let all = kit_core::bundles::all()?;
+    let eng = engine(cli)?;
+    let mut docs = kit_core::plan::Docs::new(&eng.env, false);
+    let inst = kit_core::install::installed(&mut docs)?;
+    let rows: Vec<serde_json::Value> = all
+        .iter()
+        .map(|b| {
+            let at: Vec<String> = inst
+                .iter()
+                .filter(|(n, _, _)| *n == b.name)
+                .map(|(_, v, t)| format!("{t} ({v})"))
+                .collect();
+            json!({
+                "name": b.name, "version": b.version, "description": b.description,
+                "files": b.files.len(), "hooks": b.hooks.len(), "installed": at,
+            })
+        })
+        .collect();
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&rows).expect("json"));
+        return Ok(());
+    }
+    if rows.is_empty() {
+        println!("No bundles are built into this version of kanban-kit.");
+        return Ok(());
+    }
+    for r in &rows {
+        let at = r["installed"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        println!(
+            "{:<24} {:<8} {} [{}]",
+            r["name"].as_str().unwrap_or(""),
+            r["version"].as_str().unwrap_or(""),
+            r["description"].as_str().unwrap_or(""),
+            if at.is_empty() {
+                "not installed".into()
+            } else {
+                format!("installed: {at}")
+            }
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn is_executable(p: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p)
+        .map(|m| m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+#[cfg(not(unix))]
+fn is_executable(_: &std::path::Path) -> bool {
+    true
+}
+
+/// The binary a hook command runs: `--hook-command`, else `kanban-kit` found on PATH.
+/// A path in a build folder or a temp folder is refused unless it was given explicitly.
+fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::PathBuf, KitError> {
+    if let Some(p) = given {
+        return std::path::absolute(p).map_err(|e| KitError::Io(format!("{}: {e}", p.display())));
+    }
+    let found = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|d| d.join("kanban-kit"))
+        .find(|c| c.is_file() && is_executable(c))
+        .ok_or_else(|| {
+            KitError::User(
+                "this bundle has hooks, and kanban-kit was not found on PATH: put it on PATH or pass --hook-command <path>".into(),
+            )
+        })?;
+    let looks_temp = |p: &std::path::Path| {
+        p.components().any(|c| c.as_os_str() == "target")
+            || p.starts_with(std::env::temp_dir())
+            || p.starts_with("/tmp")
+            || p.starts_with("/private/tmp")
+            || p.starts_with("/private/var/folders")
+    };
+    let real = found.canonicalize().unwrap_or_else(|_| found.clone());
+    if looks_temp(&found) || looks_temp(&real) {
+        return Err(KitError::User(format!(
+            "{} is in a build or temp folder and would break when it is cleaned; install kanban-kit first or pass --hook-command <path>",
+            found.display()
+        )));
+    }
+    Ok(found)
+}
+
+/// The binary must answer the hook command with exit 0 and no output: an older kanban-kit
+/// has no `hook` command, exits 2, and exit 2 from a hook blocks the user's tool calls.
+fn verify_hook_binary(bin: &std::path::Path) -> Result<(), KitError> {
+    let out = std::process::Command::new(bin)
+        .args(["hook", "agent-limit"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map_err(|e| KitError::User(format!("cannot run {}: {e}", bin.display())))?;
+    if out.status.code() != Some(0) || !out.stdout.is_empty() {
+        return Err(KitError::User(format!(
+            "{} does not handle `hook agent-limit` (exit {:?}): it looks like an older kanban-kit. Install this version first or pass --hook-command <path of this binary>",
+            bin.display(),
+            out.status.code()
+        )));
+    }
+    Ok(())
+}
+
+pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
+    let bundle = kit_core::bundles::find(&a.bundle)?;
+    let target = cli.target()?;
+    let eng = engine(cli)?;
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project or use --scope user",
+    )?;
+    let hook_binary = if bundle.hooks.is_empty() {
+        std::path::PathBuf::new()
+    } else {
+        let b = resolve_hook_binary(&a.hook_command)?;
+        // The kit's own hook command is checked against the binary it will run.
+        if bundle
+            .hooks
+            .iter()
+            .any(|h| h.args.contains("hook agent-limit"))
+        {
+            verify_hook_binary(&b)?;
+        }
+        b
+    };
+    let version = bundle.version.clone();
+    let op = Op::Install(kit_core::Install {
+        bundle,
+        target,
+        adopt: a.adopt,
+        hook_binary,
+    });
+    run_ops(cli, &eng, &[op], "install", &a.bundle, &version)
+}
+
+fn limit_value(name: &str, v: &str) -> Result<Option<u32>, KitError> {
+    if v == "none" {
+        return Ok(None);
+    }
+    v.parse::<u32>()
+        .ok()
+        .filter(|n| *n <= 100)
+        .map(Some)
+        .ok_or_else(|| {
+            KitError::User(format!(
+                "--{name} {v:?}: use a whole number from 0 to 100, or `none` for no limit"
+            ))
+        })
+}
+
+fn limits_line(l: &kit_core::limits::Limits) -> String {
+    let mut parts: Vec<String> = kit_core::limits::FAMILIES
+        .iter()
+        .map(|f| match l.models.get(*f) {
+            Some(n) => format!("{f} {n}"),
+            None => format!("{f} no limit"),
+        })
+        .collect();
+    parts.push(match l.total {
+        Some(n) => format!("total {n}"),
+        None => "total no limit".into(),
+    });
+    parts.push(format!("ignore a running one after {} min", l.stale()));
+    parts.join(", ")
+}
+
+pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
+    let eng = engine(cli)?;
+    let path = kit_core::limits::limits_path(&eng.env.home);
+    // --off and --recommended replace the whole file, so a broken one must not stop them.
+    let replaces = a.off || a.recommended;
+    let current = match std::fs::read_to_string(&path) {
+        Ok(t) => match kit_core::limits::Limits::parse(&t) {
+            Ok(l) => Some(l),
+            Err(_) if replaces => None,
+            Err(e) => {
+                return Err(KitError::User(format!(
+                    "{}: {e}; fix the file, or replace it with `kanban-kit limits --recommended` or remove it with `kanban-kit limits --off`",
+                    path.display()
+                )))
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(KitError::io(&path, e)),
+    };
+    let changes = a.opus.is_some()
+        || a.sonnet.is_some()
+        || a.haiku.is_some()
+        || a.fable.is_some()
+        || a.total.is_some()
+        || a.stale_minutes.is_some()
+        || a.recommended
+        || a.off;
+    let mut docs = kit_core::plan::Docs::new(&eng.env, false);
+    let installed = kit_core::install::installed(&mut docs)?
+        .iter()
+        .any(|(n, _, _)| n == "limit-agents");
+    if !changes {
+        if cli.json {
+            let l = current.clone();
+            let v = json!({
+                "limits": l.as_ref().map(|l| serde_json::from_str::<serde_json::Value>(&l.to_json()).expect("json")),
+                "hook_installed": installed,
+                "running": kit_core::limits::running(&eng.env.home).into_iter().map(|(s, n)| json!({"session": s, "subagents": n})).collect::<Vec<_>>(),
+            });
+            println!("{}", serde_json::to_string_pretty(&v).expect("json"));
+        } else {
+            match &current {
+                Some(l) => println!("limits: {}", limits_line(l)),
+                None => println!("limits: none set (every spawn is allowed)"),
+            }
+            println!(
+                "hook: {}",
+                if installed {
+                    "installed (kanban-kit install limit-agents)"
+                } else {
+                    "not installed: run `kanban-kit install limit-agents --scope user`"
+                }
+            );
+        }
+        return Ok(());
+    }
+    if a.off
+        && (a.recommended
+            || a.opus.is_some()
+            || a.sonnet.is_some()
+            || a.haiku.is_some()
+            || a.fable.is_some()
+            || a.total.is_some()
+            || a.stale_minutes.is_some())
+    {
+        return Err(KitError::User(
+            "--off cannot be combined with other flags".into(),
+        ));
+    }
+    let mut l = if a.recommended {
+        kit_core::limits::Limits::recommended()
+    } else {
+        current.unwrap_or_default()
+    };
+    for (name, v) in [
+        ("opus", &a.opus),
+        ("sonnet", &a.sonnet),
+        ("haiku", &a.haiku),
+        ("fable", &a.fable),
+    ] {
+        if let Some(v) = v {
+            match limit_value(name, v)? {
+                Some(n) => {
+                    l.models.insert(name.to_string(), n);
+                }
+                None => {
+                    l.models.remove(name);
+                }
+            }
+        }
+    }
+    if let Some(t) = &a.total {
+        l.total = limit_value("total", t)?;
+    }
+    if let Some(s) = a.stale_minutes {
+        l.stale_minutes = Some(s);
+    }
+    l.validate().map_err(KitError::User)?;
+    let op = Op::Limits((!a.off).then_some(l));
+    let before = cli.dry_run;
+    run_ops(cli, &eng, &[op], "limits", "", "")?;
+    if !before && !installed && !a.off && !cli.json {
+        println!("note: the hook is not installed yet, so nothing is limited: kanban-kit install limit-agents --scope user");
+    }
+    Ok(())
+}
+
+pub fn run_memory(cli: &Cli) -> Result<(), KitError> {
+    let eng = engine(cli)?;
+    let files = kit_core::memory::files(&eng.env);
+    if cli.json {
+        let v: Vec<serde_json::Value> = files
+            .iter()
+            .map(|f| {
+                json!({
+                    "path": f.path.display().to_string(), "scope": f.scope, "lines": f.lines,
+                    "chars": f.chars, "est_tokens": f.est_tokens, "long": f.long,
+                    "note": f.note,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&v).expect("json"));
+        return Ok(());
+    }
+    if files.is_empty() {
+        println!("no CLAUDE.md found (looked in ~/.claude, the project and .claude)");
+        return Ok(());
+    }
+    for f in &files {
+        println!(
+            "{}  {} lines, ~{} tokens (estimate)  {}",
+            f.scope,
+            f.lines,
+            f.est_tokens,
+            f.path.display()
+        );
+        if let Some(n) = f.note {
+            println!("  note: {n}");
+        }
+        if f.long {
+            println!(
+                "  warning: over {} lines. It is loaded in every session. kanban-kit never edits it; consider moving rarely needed rules into a skill or a path-scoped rule file",
+                kit_core::memory::LONG_LINES
+            );
+        }
+    }
+    println!(
+        "total ~{} tokens (estimate, files Claude Code reads only)",
+        files
+            .iter()
+            .filter(|f| f.note.is_none())
+            .map(|f| f.est_tokens)
+            .sum::<u64>()
+    );
+    println!("These files are read-only here: kanban-kit never writes them.");
+    Ok(())
+}
+
+pub fn run_uninstall(cli: &Cli, a: &UninstallArgs) -> Result<(), KitError> {
+    let target = cli.target()?;
+    let eng = engine(cli)?;
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project or use --scope user",
+    )?;
+    let op = Op::Uninstall(kit_core::Uninstall {
+        bundle: a.bundle.clone(),
+        target,
+    });
+    run_ops(cli, &eng, &[op], "uninstall", &a.bundle, "")?;
+    if a.bundle == "limit-agents" && !cli.dry_run {
+        let n = kit_core::limits::clear_state(&eng.env.home);
+        if !cli.json {
+            if n > 0 {
+                println!("removed {n} session state file(s); limits.json is kept");
+            }
+            println!("sessions already open keep running the hook until they restart");
+        }
+    }
+    Ok(())
+}
+
+fn run_ops(
+    cli: &Cli,
+    eng: &Engine,
+    ops: &[Op],
+    action: &str,
+    bundle: &str,
+    version: &str,
+) -> Result<(), KitError> {
+    let (plan, written) = if cli.dry_run {
+        (eng.plan_ops(ops)?, Vec::new())
+    } else {
+        eng.apply_ops(ops)?
+    };
+    let backups: Vec<String> = written
+        .iter()
+        .filter_map(|w| w.backup.as_ref())
+        .map(|b| b.display().to_string())
+        .collect();
+    let op_of = |f: &kit_core::FilePlan| {
+        if f.remove {
+            "remove"
+        } else if f.old.is_none() {
+            "create"
+        } else {
+            "update"
+        }
+    };
+    if cli.json {
+        let v = json!({
+            "changed": plan.changed(),
+            "dry_run": cli.dry_run,
+            "action": action,
+            "bundle": bundle,
+            "version": if version.is_empty() { serde_json::Value::Null } else { json!(version) },
+            "scope": cli.scope().as_str(),
+            "files": plan.files.iter().map(|f| json!({"path": f.path.display().to_string(), "op": op_of(f), "diff": f.diff})).collect::<Vec<_>>(),
+            "kept": plan.kept.iter().map(|k| json!({"path": k.path.display().to_string(), "reason": k.reason})).collect::<Vec<_>>(),
+            "backups": backups,
+            "notes": plan.notes,
+        });
+        println!("{}", serde_json::to_string_pretty(&v).expect("json"));
+        return Ok(());
+    }
+    for n in &plan.notes {
+        println!("{n}");
+    }
+    for f in &plan.files {
+        if cli.dry_run {
+            println!("{}", f.diff);
+        } else {
+            println!("{} {}", op_of(f), f.path.display());
+        }
+    }
+    for k in &plan.kept {
+        println!("kept {}: {}", k.path.display(), k.reason);
+    }
+    for b in &backups {
+        println!("backup: {b}");
+    }
+    if cli.dry_run {
+        println!("(dry run: nothing was written)");
+    }
+    Ok(())
+}
+
+/// Name of the Kanban skill bundle (and of its skill).
+pub const KANBAN_BUNDLE: &str = "kanban-ticket";
+
+pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
+    let target = cli.target()?;
+    if target == Target::User {
+        return Err(KitError::User(
+            "MCP servers can only be switched per project: run this inside a project, without --scope user".into(),
+        ));
+    }
+    let eng = engine(cli)?;
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project (an MCP server can only be switched per project)",
+    )?;
+    let mut docs = kit_core::plan::Docs::new(&eng.env, false);
+    let installed = kit_core::install::installed(&mut docs)?
+        .iter()
+        .any(|(n, _, t)| n == KANBAN_BUNDLE && t == "user");
+    let toggle = |kind: Kind, name: &str, enable: bool| {
+        Op::Toggle(Change {
+            kind,
+            name: name.to_string(),
+            enable,
+            target,
+        })
+    };
+    // A server the user does not have is never written into their config.
+    let mcp_exists = eng
+        .items(Scope::Project)?
+        .iter()
+        .any(|i| i.kind == Kind::Mcp && i.name == a.mcp_name);
+    if !mcp_exists && a.mode == KanbanMode::Mcp {
+        return Err(KitError::User(format!(
+            "no MCP server named {:?} is configured for this project, so there is nothing to switch on; pass --mcp-name if it has another name",
+            a.mcp_name
+        )));
+    }
+    let mut ops: Vec<Op> = Vec::new();
+    match a.mode {
+        KanbanMode::Skill => {
+            if !mcp_exists {
+                eprintln!(
+                    "warning: no MCP server named {:?} is configured for this project; only the skill is switched on (pass --mcp-name if the server has another name)",
+                    a.mcp_name
+                );
+            }
+            if !installed {
+                ops.push(Op::Install(kit_core::Install {
+                    bundle: kit_core::bundles::find(KANBAN_BUNDLE)?,
+                    target: Target::User,
+                    adopt: false,
+                    hook_binary: std::path::PathBuf::new(),
+                }));
+            }
+            if mcp_exists {
+                ops.push(toggle(Kind::Mcp, &a.mcp_name, false));
+            }
+            ops.push(toggle(Kind::Skill, KANBAN_BUNDLE, true));
+        }
+        KanbanMode::Mcp => {
+            ops.push(toggle(Kind::Mcp, &a.mcp_name, true));
+            if installed {
+                ops.push(toggle(Kind::Skill, KANBAN_BUNDLE, false));
+            }
+        }
+    }
+    let action = match a.mode {
+        KanbanMode::Skill => "kanban-skill",
+        KanbanMode::Mcp => "kanban-mcp",
+    };
+    if installed {
+        let edited = kit_core::install::edited_files(&mut docs, KANBAN_BUNDLE, Target::User)?;
+        if !edited.is_empty() {
+            let names: Vec<String> = edited.iter().map(|p| p.display().to_string()).collect();
+            eprintln!(
+                "note: {} no longer as installed (you changed it or it is gone); left as it is: {}",
+                if edited.len() == 1 {
+                    "a skill file is"
+                } else {
+                    "skill files are"
+                },
+                names.join(", ")
+            );
+        }
+    }
+    run_ops(cli, &eng, &ops, action, KANBAN_BUNDLE, "")?;
+    if !cli.json && !cli.dry_run {
+        println!(
+            "Kanban now works through the {} in this project{}.",
+            if a.mode == KanbanMode::Skill {
+                "kanban-ticket skill"
+            } else {
+                "MCP server"
+            },
+            if mcp_exists {
+                format!(
+                    " (MCP server {:?} {})",
+                    a.mcp_name,
+                    if a.mode == KanbanMode::Skill {
+                        "off"
+                    } else {
+                        "on"
+                    }
+                )
+            } else {
+                String::new()
+            }
+        );
+    }
+    Ok(())
+}
+
+// ---- subagents: model and deny list -----------------------------------------
+
+pub fn run_agent(cli: &Cli, a: &AgentArgs) -> Result<(), KitError> {
+    let target = cli.target()?;
+    let eng = engine(cli)?;
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project or use --scope user",
+    )?;
+    if a.model.is_none() && a.deny.is_none() {
+        let read_target = if target == Target::Local {
+            Target::Shared // reading needs no git-ignore rule: the project's agents are in .claude/agents
+        } else {
+            target
+        };
+        let (m, d, p) = kit_core::agents::current(&eng.env, &a.name, read_target)?;
+        if cli.json {
+            let v = json!({"name": a.name, "model": m, "deny": d.clone().unwrap_or_default(), "file": p.display().to_string()});
+            println!("{}", serde_json::to_string_pretty(&v).expect("json"));
+        } else {
+            println!(
+                "{}: model={} deny={} file={}",
+                a.name,
+                m.unwrap_or_else(|| "(none: inherits)".into()),
+                d.filter(|d| !d.is_empty())
+                    .map(|d| d.join(", "))
+                    .unwrap_or_else(|| "none".into()),
+                p.display()
+            );
+        }
+        return Ok(());
+    }
+    let model = a
+        .model
+        .as_ref()
+        .map(|m| if m == "unset" { None } else { Some(m.clone()) });
+    let deny = match &a.deny {
+        None => None,
+        Some(d) if d.trim() == "none" => Some(None),
+        Some(d) => Some(Some(split_tools(d)?)),
+    };
+    let op = Op::Agent(kit_core::AgentEdit {
+        name: a.name.clone(),
+        target,
+        model,
+        deny,
+    });
+    run_ops(cli, &eng, &[op], "agent", &a.name, "")
+}
+
+/// Split a deny list at commas that are not inside parentheses (`Bash(git a,b:*)`).
+fn split_tools(s: &str) -> Result<Vec<String>, KitError> {
+    let mut out = Vec::new();
+    let (mut depth, mut cur) = (0i32, String::new());
+    for c in s.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            out.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(c);
+        }
+    }
+    out.push(cur);
+    let out: Vec<String> = out
+        .into_iter()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if out.is_empty() {
+        return Err(KitError::User(
+            "the deny list is empty: name the tools (Edit, Write) or use `none` to remove the list"
+                .into(),
+        ));
+    }
+    Ok(out)
+}
+
+pub fn run_subagent_model(cli: &Cli, a: &SubagentModelArgs) -> Result<(), KitError> {
+    let target = cli.target()?;
+    let eng = engine(cli)?;
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project or use --scope user",
+    )?;
+    use kit_core::agents::{ENV_FORCE, ENV_MODEL};
+    let Some(m) = &a.model else {
+        let v = kit_core::changes::env_value(&eng.env, target, ENV_MODEL);
+        let f = kit_core::changes::env_value(&eng.env, target, ENV_FORCE);
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &json!({"model": v, "force": f.as_deref() == Some("1")})
+                )
+                .expect("json")
+            );
+        } else {
+            println!(
+                "subagent model: {}{}",
+                v.unwrap_or_else(|| "(not set: each agent decides)".into()),
+                if f.as_deref() == Some("1") {
+                    " (forced)"
+                } else {
+                    ""
+                }
+            );
+        }
+        return Ok(());
+    };
+    if a.force && m == "unset" {
+        return Err(KitError::User(
+            "--force goes with a model, not with `unset`".into(),
+        ));
+    }
+    let op = Op::SubagentModel(kit_core::SubagentModel {
+        target,
+        model: if m == "unset" { None } else { Some(m.clone()) },
+        force: a.force,
+    });
+    run_ops(cli, &eng, &[op], "subagent-model", "", "")
 }

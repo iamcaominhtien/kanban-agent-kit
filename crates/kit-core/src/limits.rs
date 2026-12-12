@@ -1,0 +1,642 @@
+//! The parallel-subagent limit: the numbers (`limits.json`) and the hook that enforces them.
+//!
+//! The hook (`kanban-kit hook agent-limit`) reads one Claude Code hook event on stdin. It must
+//! never block the user's work because of its own failure: every error path allows the spawn,
+//! and the only thing it ever prints is a deny decision.
+use crate::agentcfg;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+pub const DEFAULT_STALE_MINUTES: u64 = 60;
+const MAX_LIMIT: u64 = 100;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limits {
+    pub total: Option<u32>,
+    pub models: BTreeMap<String, u32>,
+    pub stale_minutes: Option<u64>,
+}
+
+impl Limits {
+    pub fn recommended() -> Limits {
+        Limits {
+            total: Some(6),
+            models: [("opus", 2), ("sonnet", 4), ("haiku", 8)]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+            stale_minutes: None,
+        }
+    }
+
+    pub fn stale(&self) -> u64 {
+        self.stale_minutes.unwrap_or(DEFAULT_STALE_MINUTES)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for (k, v) in &self.models {
+            if !FAMILIES.contains(&k.as_str()) {
+                return Err(format!(
+                    "unknown model family {k:?}: use opus, sonnet, haiku or fable"
+                ));
+            }
+            if u64::from(*v) > MAX_LIMIT {
+                return Err(format!("{k}: {v} is over {MAX_LIMIT}"));
+            }
+        }
+        if let Some(t) = self.total {
+            if u64::from(t) > MAX_LIMIT {
+                return Err(format!("total: {t} is over {MAX_LIMIT}"));
+            }
+        }
+        if let Some(s) = self.stale_minutes {
+            if !(5..=1440).contains(&s) {
+                return Err(format!("stale minutes: {s} is not between 5 and 1440"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn to_json(&self) -> String {
+        let mut m = Map::new();
+        m.insert("version".into(), json!(1));
+        if let Some(t) = self.total {
+            m.insert("total".into(), json!(t));
+        }
+        let models: Map<String, Value> = FAMILIES
+            .iter()
+            .filter_map(|f| self.models.get(*f).map(|v| (f.to_string(), json!(v))))
+            .collect();
+        if !models.is_empty() {
+            m.insert("models".into(), Value::Object(models));
+        }
+        if let Some(s) = self.stale_minutes {
+            m.insert("stale_after_minutes".into(), json!(s));
+        }
+        let mut s = serde_json::to_string_pretty(&Value::Object(m)).expect("json");
+        s.push('\n');
+        s
+    }
+
+    /// Parse `limits.json`. Anything not understood is an error (the hook then allows).
+    pub fn parse(text: &str) -> Result<Limits, String> {
+        let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("not valid JSON: {e}"))?;
+        let o = v.as_object().ok_or("the top level is not an object")?;
+        let uint = |x: &Value, what: &str| -> Result<u32, String> {
+            x.as_u64()
+                .filter(|n| *n <= MAX_LIMIT)
+                .map(|n| n as u32)
+                .ok_or_else(|| format!("{what} must be a whole number from 0 to {MAX_LIMIT}"))
+        };
+        let mut l = Limits::default();
+        if let Some(t) = o.get("total").filter(|t| !t.is_null()) {
+            l.total = Some(uint(t, "total")?);
+        }
+        if let Some(m) = o.get("models").filter(|m| !m.is_null()) {
+            let m = m.as_object().ok_or("models is not an object")?;
+            for (k, x) in m {
+                if x.is_null() {
+                    continue;
+                }
+                l.models.insert(k.to_lowercase(), uint(x, k)?);
+            }
+        }
+        if let Some(s) = o.get("stale_after_minutes").filter(|s| !s.is_null()) {
+            l.stale_minutes = Some(s.as_u64().ok_or("stale_after_minutes must be a number")?);
+        }
+        // Unknown families are ignored by the hook (they cannot match anything).
+        l.models.retain(|k, _| FAMILIES.contains(&k.as_str()));
+        l.stale_minutes = l.stale_minutes.map(|s| s.clamp(5, 1440));
+        Ok(l)
+    }
+}
+
+pub fn kit_dir(home: &Path) -> PathBuf {
+    home.join(".claude/kanban-kit")
+}
+pub fn limits_path(home: &Path) -> PathBuf {
+    kit_dir(home).join("limits.json")
+}
+pub fn state_dir(home: &Path) -> PathBuf {
+    kit_dir(home).join("agents")
+}
+
+pub fn valid_session_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// opus | sonnet | haiku | fable | other
+pub fn family(raw: &str) -> &'static str {
+    let mut s = raw.trim().to_lowercase();
+    if let Some(i) = s.find('[') {
+        s.truncate(i);
+    }
+    if let Some(i) = s.find('@') {
+        s.truncate(i);
+    }
+    for f in FAMILIES {
+        if s.contains(f) {
+            return f;
+        }
+    }
+    "other"
+}
+
+// ---- the hook --------------------------------------------------------------------------
+
+pub struct HookCtx {
+    pub home: PathBuf,
+    /// Project folder (CLAUDE_PROJECT_DIR), used when the event has no `cwd`.
+    pub project_dir: Option<PathBuf>,
+    pub env_model: Option<String>,
+    pub env_force: bool,
+    /// Seconds since the epoch.
+    pub now: u64,
+}
+
+impl HookCtx {
+    pub fn from_process() -> Option<HookCtx> {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        Some(HookCtx {
+            home,
+            project_dir: std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from),
+            env_model: std::env::var("CLAUDE_CODE_SUBAGENT_MODEL").ok(),
+            env_force: std::env::var("CLAUDE_CODE_SUBAGENT_MODEL_FORCE").as_deref() == Ok("1"),
+            now: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct Slot {
+    family: String,
+    raw: String,
+    agent_id: Option<String>,
+    t: u64,
+}
+
+fn log(ctx: &HookCtx, msg: &str) {
+    let dir = kit_dir(&ctx.home);
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let p = dir.join("hook.log");
+    if fs::metadata(&p)
+        .map(|m| m.len() > 1_000_000)
+        .unwrap_or(false)
+    {
+        let _ = fs::rename(&p, dir.join("hook.log.1"));
+    }
+    use std::io::Write;
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{} {msg}", ctx.now);
+    }
+}
+
+/// Agents whose SubagentStop came before their PostToolUse bound the id: id -> time.
+type Stopped = BTreeMap<String, u64>;
+
+fn load_state(path: &Path) -> (BTreeMap<String, Slot>, Stopped) {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Default::default();
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return Default::default();
+    };
+    let mut stopped = Stopped::new();
+    if let Some(m) = v.get("stopped").and_then(Value::as_object) {
+        for (id, t) in m {
+            stopped.insert(id.clone(), t.as_u64().unwrap_or(0));
+        }
+    }
+    let mut out = BTreeMap::new();
+    if let Some(m) = v.get("slots").and_then(Value::as_object) {
+        for (id, s) in m {
+            out.insert(
+                id.clone(),
+                Slot {
+                    family: s["family"].as_str().unwrap_or("other").to_string(),
+                    raw: s["raw"].as_str().unwrap_or("").to_string(),
+                    agent_id: s["agent_id"].as_str().map(String::from),
+                    t: s["t"].as_u64().unwrap_or(0),
+                },
+            );
+        }
+    }
+    (out, stopped)
+}
+
+fn save_state(
+    path: &Path,
+    slots: &BTreeMap<String, Slot>,
+    stopped: &Stopped,
+) -> std::io::Result<()> {
+    let m: Map<String, Value> = slots
+        .iter()
+        .map(|(id, s)| {
+            (
+                id.clone(),
+                json!({"family": s.family, "raw": s.raw, "agent_id": s.agent_id, "t": s.t}),
+            )
+        })
+        .collect();
+    let text =
+        serde_json::to_string(&json!({"v": 1, "slots": m, "stopped": stopped})).expect("json");
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    fs::write(&tmp, text)?;
+    set_private(&tmp);
+    fs::rename(&tmp, path)
+}
+
+#[cfg(unix)]
+fn set_private(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o600));
+}
+#[cfg(not(unix))]
+fn set_private(_: &Path) {}
+
+fn is_plain_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p)
+        .map(|m| m.is_dir() && !m.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+/// Run `f` with the state folder locked (waits at most ~300 ms; then gives up: allow).
+fn with_lock<T>(dir: &Path, f: impl FnOnce() -> T) -> Option<T> {
+    let d = fs::File::open(dir).ok()?;
+    for _ in 0..30 {
+        match d.try_lock() {
+            Ok(()) => return Some(f()),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn agent_file_model(ctx: &HookCtx, cwd: Option<&Path>, name: &str) -> Option<String> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(c) = ctx.project_dir.as_deref().or(cwd) {
+        dirs.push(c.join(".claude/agents"));
+    }
+    dirs.push(ctx.home.join(".claude/agents"));
+    for d in dirs {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        let mut files: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "md"))
+            .collect();
+        files.sort();
+        for p in files {
+            if fs::metadata(&p).map(|m| m.len() > 200_000).unwrap_or(true) {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&p) else {
+                continue;
+            };
+            let Ok(fm) = agentcfg::parse(&text) else {
+                continue;
+            };
+            if fm.value("name").as_deref() == Some(name) {
+                return fm.model(&text);
+            }
+        }
+    }
+    None
+}
+
+/// The model a new subagent will run on, as the raw value Claude Code would use.
+fn effective_model(ctx: &HookCtx, v: &Value) -> String {
+    let usable = |s: Option<String>| s.filter(|s| !s.is_empty() && s != "inherit");
+    let env = usable(ctx.env_model.clone());
+    if ctx.env_force {
+        if let Some(e) = &env {
+            return e.clone();
+        }
+    }
+    let input = &v["tool_input"];
+    if let Some(m) = usable(input["model"].as_str().map(String::from)) {
+        return m;
+    }
+    if let Some(name) = input["subagent_type"].as_str() {
+        if name.contains(':') {
+            // a plugin's agent: its model is in the plugin, not found here, and the parent's
+            // model would be wrong: count it in the total only
+            return usable(env).unwrap_or_else(|| "plugin-agent".to_string());
+        }
+        let cwd = v["cwd"].as_str().map(PathBuf::from);
+        if let Some(m) = usable(agent_file_model(ctx, cwd.as_deref(), name)) {
+            return m;
+        }
+    }
+    if let Some(e) = env {
+        return e;
+    }
+    v["model"].as_str().unwrap_or("").to_string()
+}
+
+fn deny(reason: &str) -> String {
+    json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }})
+    .to_string()
+}
+
+fn shorten(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(64).collect()
+}
+
+fn read_limits(ctx: &HookCtx) -> Option<Limits> {
+    let p = limits_path(&ctx.home);
+    // only a regular file: a FIFO would block the hook until Claude Code kills it
+    if fs::metadata(&p).map(|m| !m.is_file()).unwrap_or(false) {
+        log(
+            ctx,
+            &format!("{} is not a regular file; no limit applied", p.display()),
+        );
+        return None;
+    }
+    let text = match fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            log(ctx, &format!("cannot read {}: {e}", p.display()));
+            return None;
+        }
+    };
+    match Limits::parse(&text) {
+        Ok(l) => Some(l),
+        Err(e) => {
+            log(ctx, &format!("{}: {e}; no limit applied", p.display()));
+            None
+        }
+    }
+}
+
+/// Handle one hook event. Returns the text to print on stdout (a deny decision), if any.
+pub fn handle(ctx: &HookCtx, input: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(input).ok()?;
+    let event = v["hook_event_name"].as_str()?;
+    let sid = v["session_id"].as_str().filter(|s| valid_session_id(s))?;
+    let dir = state_dir(&ctx.home);
+    let file = dir.join(format!("{sid}.json"));
+
+    match event {
+        "SessionStart" => {
+            let src = v["source"].as_str().unwrap_or("");
+            if (src == "startup" || src == "resume") && is_plain_dir(&dir) {
+                let _ = fs::remove_file(&file);
+                gc(&dir, ctx.now);
+            }
+            None
+        }
+        "SessionEnd" => {
+            if is_plain_dir(&dir) {
+                let _ = fs::remove_file(&file);
+            }
+            None
+        }
+        "PreToolUse" => {
+            if v["tool_name"].as_str() != Some("Agent") {
+                return None;
+            }
+            let id = v["tool_use_id"].as_str().filter(|s| !s.is_empty())?;
+            let limits = read_limits(ctx)?;
+            let raw = effective_model(ctx, &v);
+            let fam = family(&raw);
+            if fs::create_dir_all(&dir).is_err() || !is_plain_dir(&dir) {
+                log(ctx, "state folder is not usable; allowed");
+                return None;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+            }
+            with_lock(&dir, || {
+                let (mut slots, mut stopped) = load_state(&file);
+                expire(&mut slots, ctx.now, limits.stale());
+                stopped.retain(|_, t| *t <= ctx.now && ctx.now - *t <= 600);
+                let mut by: BTreeMap<&str, u32> = BTreeMap::new();
+                for s in slots.values() {
+                    *by.entry(s.family.as_str()).or_default() += 1;
+                }
+                let total = slots.len() as u32;
+                let mine = by.get(fam).copied().unwrap_or(0);
+                let model_full = limits.models.get(fam).is_some_and(|l| mine >= *l);
+                let total_full = limits.total.is_some_and(|l| total >= l);
+                if model_full || total_full {
+                    let name = if fam == "other" {
+                        shorten(&raw)
+                    } else {
+                        fam.to_string()
+                    };
+                    let mut msg = if model_full {
+                        let l = limits.models[fam];
+                        if l == 0 {
+                            format!("kanban-kit: {name} subagents are not allowed here (limit 0).")
+                        } else {
+                            format!(
+                                "kanban-kit: {mine} of {l} {name} subagent{} already running in this session.",
+                                if mine == 1 { " is" } else {"s are"}
+                            )
+                        }
+                    } else {
+                        format!(
+                            "kanban-kit: {total} of {} subagents (all models) are already running in this session.",
+                            limits.total.unwrap_or(0)
+                        )
+                    };
+                    let rank = |f: &str| match f {
+                        "haiku" => 0,
+                        "sonnet" => 1,
+                        "opus" => 2,
+                        "fable" => 3,
+                        _ => 4,
+                    };
+                    // only cheaper models are suggested: a refusal must not push up the bill
+                    let free: Vec<String> = FAMILIES
+                        .iter()
+                        .filter(|f| rank(f) < rank(fam))
+                        .filter_map(|f| {
+                            let used = by.get(f).copied().unwrap_or(0);
+                            let room = limits.models.get(*f).map(|l| l.saturating_sub(used));
+                            let room_total = limits.total.map(|t| t.saturating_sub(total));
+                            let free = match (room, room_total) {
+                                (Some(a), Some(b)) => Some(a.min(b)),
+                                (a, b) => a.or(b),
+                            };
+                            match free {
+                                Some(0) => None,
+                                Some(n) => Some(format!("\"{f}\" ({n} free)")),
+                                None => Some(format!("\"{f}\"")),
+                            }
+                        })
+                        .collect();
+                    msg.push_str(" Wait for one to finish");
+                    if !total_full && !free.is_empty() {
+                        msg.push_str(&format!(", or spawn with model {}", free.join(", ")));
+                    }
+                    msg.push_str(". Do not retry at once.");
+                    return Some(deny(&msg));
+                }
+                slots.insert(
+                    id.to_string(),
+                    Slot {
+                        family: fam.to_string(),
+                        raw: shorten(&raw),
+                        agent_id: None,
+                        t: ctx.now,
+                    },
+                );
+                if let Err(e) = save_state(&file, &slots, &stopped) {
+                    log(ctx, &format!("cannot write {}: {e}", file.display()));
+                }
+                None
+            })
+            .flatten()
+        }
+        "PostToolUse" | "SubagentStop" | "Stop" | "UserPromptSubmit" => {
+            if !is_plain_dir(&dir) || !file.is_file() {
+                return None;
+            }
+            if event == "PostToolUse" && v["tool_name"].as_str() != Some("Agent") {
+                return None;
+            }
+            with_lock(&dir, || {
+                let (mut slots, mut stopped) = load_state(&file);
+                let before = slots.len();
+                let mut touched = false;
+                match event {
+                    "PostToolUse" => {
+                        let Some(id) = v["tool_use_id"].as_str() else {
+                            return;
+                        };
+                        let resp = &v["tool_response"];
+                        if resp["status"].as_str() == Some("async_launched") {
+                            let agent = resp["agentId"].as_str();
+                            if agent.is_some_and(|a| stopped.remove(a).is_some()) {
+                                // it already stopped before this Post arrived
+                                slots.remove(id);
+                                touched = true;
+                            } else if let (Some(s), Some(a)) = (slots.get_mut(id), agent) {
+                                s.agent_id = Some(a.to_string());
+                                if let Some(m) = resp["resolvedModel"].as_str() {
+                                    s.family = family(m).to_string();
+                                    s.raw = shorten(m);
+                                }
+                                touched = true;
+                            }
+                        } else {
+                            touched = slots.remove(id).is_some();
+                        }
+                    }
+                    "SubagentStop" => {
+                        if let Some(a) = v["agent_id"].as_str() {
+                            slots.retain(|_, s| s.agent_id.as_deref() != Some(a));
+                            touched = slots.len() != before;
+                            if !touched {
+                                // maybe its Post (the bind) has not arrived yet
+                                stopped.insert(a.to_string(), ctx.now);
+                                touched = true;
+                            }
+                        }
+                    }
+                    _ => {
+                        if v.get("agent_id").is_none() {
+                            slots.retain(|_, s| s.agent_id.is_some());
+                            touched = slots.len() != before;
+                        }
+                    }
+                }
+                if touched {
+                    if slots.is_empty() && stopped.is_empty() {
+                        let _ = fs::remove_file(&file);
+                    } else if let Err(e) = save_state(&file, &slots, &stopped) {
+                        log(ctx, &format!("cannot write {}: {e}", file.display()));
+                    }
+                }
+            });
+            None
+        }
+        _ => None,
+    }
+}
+
+fn expire(slots: &mut BTreeMap<String, Slot>, now: u64, stale_minutes: u64) {
+    let max = stale_minutes * 60;
+    // A slot from the future (the clock went back) counts as expired.
+    slots.retain(|_, s| s.t <= now && now - s.t <= max);
+}
+
+/// Delete state files nobody has touched for a day.
+fn gc(dir: &Path, now: u64) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let old = e
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|t| now.saturating_sub(t.as_secs()) > 86_400)
+            .unwrap_or(false);
+        if old && e.path().extension().is_some_and(|x| x == "json") {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Remove every state file the hook made (uninstall). Returns how many.
+pub fn clear_state(home: &Path) -> usize {
+    let dir = state_dir(home);
+    if !is_plain_dir(&dir) {
+        return 0;
+    }
+    let mut n = 0;
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if let Some(stem) = name.strip_suffix(".json") {
+                if valid_session_id(stem) && fs::remove_file(e.path()).is_ok() {
+                    n += 1;
+                }
+            }
+        }
+    }
+    let _ = fs::remove_dir(&dir);
+    n
+}
+
+/// Slots in use per session: (session id, count) for `status`-style displays.
+pub fn running(home: &Path) -> Vec<(String, usize)> {
+    let dir = state_dir(home);
+    let mut out = Vec::new();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if let Some(stem) = name.strip_suffix(".json") {
+                if valid_session_id(stem) {
+                    out.push((stem.to_string(), load_state(&e.path()).0.len()));
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}

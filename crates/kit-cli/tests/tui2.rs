@@ -520,7 +520,7 @@ fn tc60_existing_keys_still_work() {
     let sb = skills_sb();
     let mut app = app_for(&sb, Scope::User);
     app.on_key(key(KeyCode::BackTab));
-    assert_eq!(app.tab, 5);
+    assert_eq!(app.tab, 6); // the Limits tab is last
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.tab, 0);
     tab_to(&mut app, 2);

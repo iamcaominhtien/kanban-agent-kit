@@ -93,6 +93,8 @@ pub struct Doc {
     pub value: Value,
     pub fmt: Fmt,
     pub backup: bool,
+    /// Remove the file when it ends up as an empty object (the kit created it).
+    pub delete_if_empty: bool,
     reformat: bool,
 }
 
@@ -108,13 +110,26 @@ impl Doc {
                     value: Value::Object(Map::new()),
                     fmt: Fmt::DEFAULT,
                     backup,
+                    delete_if_empty: false,
                     reformat,
                 })
             }
             Err(e) => return Err(KitError::io(path, e)),
             Ok(_) => {}
         }
-        let real = fs::canonicalize(path).map_err(|e| KitError::io(path, e))?;
+        let real = fs::canonicalize(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                let target = fs::read_link(path)
+                    .map(|t| t.display().to_string())
+                    .unwrap_or_default();
+                KitError::User(format!(
+                    "{} is a symlink to {target}, which does not exist; create the target or remove the link",
+                    path.display()
+                ))
+            } else {
+                KitError::io(path, e)
+            }
+        })?;
         let md = fs::metadata(&real).map_err(|e| KitError::io(path, e))?;
         if !md.is_file() {
             return Err(KitError::User(format!(
@@ -130,8 +145,20 @@ impl Doc {
                 MAX_BYTES
             )));
         }
-        let s = fs::read_to_string(&real).map_err(|e| KitError::io(path, e))?;
-        if s.trim().is_empty() {
+        let s = fs::read_to_string(&real).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                KitError::User(format!(
+                    "{}: not valid UTF-8; nothing was written",
+                    path.display()
+                ))
+            } else {
+                KitError::io(path, e)
+            }
+        })?;
+        // A UTF-8 byte order mark is kept byte for byte: parsing and patching see the text
+        // after it, and `finish` puts it back.
+        let body = s.strip_prefix('\u{feff}').unwrap_or(&s);
+        if body.trim().is_empty() {
             return Ok(Doc {
                 path: path.to_path_buf(),
                 write_path: real,
@@ -140,10 +167,11 @@ impl Doc {
                 value: Value::Object(Map::new()),
                 fmt: Fmt::DEFAULT,
                 backup,
+                delete_if_empty: false,
                 reformat,
             });
         }
-        let value: Value = serde_json::from_str(&s)
+        let value: Value = serde_json::from_str(body)
             .map_err(|e| KitError::User(format!("{}: invalid JSON: {}", path.display(), e)))?;
         if !value.is_object() {
             return Err(KitError::User(format!(
@@ -151,7 +179,7 @@ impl Doc {
                 path.display()
             )));
         }
-        let fmt = detect_fmt(&s);
+        let fmt = detect_fmt(body);
         Ok(Doc {
             path: path.to_path_buf(),
             write_path: real,
@@ -160,6 +188,7 @@ impl Doc {
             value,
             fmt,
             backup,
+            delete_if_empty: false,
             reformat,
         })
     }
@@ -184,10 +213,25 @@ impl Doc {
                 if self.value == self.orig_value {
                     return Ok(None);
                 }
-                match crate::patch::patch(o, &self.orig_value, &self.value, self.fmt) {
-                    Ok(t) => Ok(if t == *o { None } else { Some(t) }),
-                    Err(e) if self.reformat => {
-                        let _ = e;
+                let (bom, body) = match o.strip_prefix('\u{feff}') {
+                    Some(rest) => ("\u{feff}", rest),
+                    None => ("", o.as_str()),
+                };
+                match crate::patch::patch(body, &self.orig_value, &self.value, self.fmt) {
+                    Ok(t) => {
+                        // A file written with CRLF everywhere gets CRLF in the lines we add.
+                        let crlf = body.contains("\r\n") && !body.replace("\r\n", "").contains('\n');
+                        let t = if crlf {
+                            t.replace("\r\n", "\n").replace('\n', "\r\n")
+                        } else {
+                            t
+                        };
+                        let t = format!("{bom}{t}");
+                        Ok(if t == *o { None } else { Some(t) })
+                    }
+                    // A duplicate key is never "reformatted away": one of the two blocks would
+                    // be dropped without the user knowing which.
+                    Err(e) if self.reformat && !e.to_string().contains("duplicate key") => {
                         Ok(Some(render(&self.value, self.fmt)))
                     }
                     Err(e) => Err(KitError::User(format!(
