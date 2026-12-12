@@ -44,7 +44,7 @@ pub enum Cmd {
     /// How big the start-of-session context is, and what turning pieces on or off would change
     Context(ContextArgs),
     /// Interactive screen (default when run in a terminal)
-    Tui,
+    Tui(TuiArgs),
     /// List the bundles (skills, agents, hooks) kanban-kit can install, and where they are installed
     Bundles,
     /// Install a bundle: its skill and agent files and its hook entries
@@ -61,6 +61,23 @@ pub enum Cmd {
     Limits(LimitsArgs),
     /// Show your CLAUDE.md files (user, project, local) with their size and an estimate of their tokens; read-only
     Memory,
+    /// Work the Kanban board with short commands (needs the board running): `kanban-kit kb help`
+    #[command(disable_help_flag = true)]
+    Kb(KbArgs),
+}
+
+#[derive(Args)]
+pub struct TuiArgs {
+    /// Name of the Kanban MCP server that the K key switches
+    #[arg(long, default_value = "kanban")]
+    pub mcp_name: String,
+}
+
+#[derive(Args)]
+pub struct KbArgs {
+    /// A command and its arguments; see `kanban-kit kb help`
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    pub args: Vec<String>,
 }
 
 #[derive(Args)]
@@ -111,9 +128,9 @@ pub struct SubagentModelArgs {
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 pub enum KanbanMode {
-    /// The skill is on and the MCP server off in this project (installs the skill for you if needed)
+    /// The skill is on in this project (installs it for you if needed); the MCP server is left as it is, or turned off with --mcp-off
     Skill,
-    /// The MCP server is on and the skill off in this project
+    /// The skill is off in this project; the MCP server is turned back on only if kanban-kit turned it off (not if you turned it off, and a server of .mcp.json you never approved is not approved)
     Mcp,
 }
 
@@ -124,6 +141,9 @@ pub struct KanbanArgs {
     /// Name of the Kanban MCP server in Claude Code
     #[arg(long, default_value = "kanban")]
     pub mcp_name: String,
+    /// With `skill`: also turn the MCP server off (its typed tool schemas are then not loaded; `kanban-kit kb tool NAME` shows them)
+    #[arg(long)]
+    pub mcp_off: bool,
 }
 
 #[derive(Args)]
@@ -1045,15 +1065,20 @@ pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
             a.mcp_name
         )));
     }
+    if a.mcp_off && a.mode != KanbanMode::Skill {
+        return Err(KitError::User(
+            "--mcp-off goes with `kanban skill`; to turn the MCP server off by itself use `kanban-kit disable mcp kanban`".into(),
+        ));
+    }
+    let mcp_on = eng
+        .items(Scope::Project)?
+        .iter()
+        .any(|i| i.kind == Kind::Mcp && i.name == a.mcp_name && i.enabled);
+    let by_kit = kit_core::changes::mcp_turned_off_by_kit(&mut docs, &a.mcp_name)?;
     let mut ops: Vec<Op> = Vec::new();
+    let mut mcp_note = String::new();
     match a.mode {
         KanbanMode::Skill => {
-            if !mcp_exists {
-                eprintln!(
-                    "warning: no MCP server named {:?} is configured for this project; only the skill is switched on (pass --mcp-name if the server has another name)",
-                    a.mcp_name
-                );
-            }
             if !installed {
                 ops.push(Op::Install(kit_core::Install {
                     bundle: kit_core::bundles::find(KANBAN_BUNDLE)?,
@@ -1062,15 +1087,66 @@ pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
                     hook_binary: std::path::PathBuf::new(),
                 }));
             }
-            if mcp_exists {
-                ops.push(toggle(Kind::Mcp, &a.mcp_name, false));
-            }
             ops.push(toggle(Kind::Skill, KANBAN_BUNDLE, true));
+            if a.mcp_off {
+                if mcp_exists && !mcp_on {
+                    mcp_note = format!(
+                        "MCP server {:?} is already off: left as it is (`kanban mcp` turns it on only when kanban-kit is the one that turned it off).",
+                        a.mcp_name
+                    );
+                } else if mcp_exists {
+                    ops.push(Op::McpOffByKit(Change {
+                        kind: Kind::Mcp,
+                        name: a.mcp_name.clone(),
+                        enable: false,
+                        target,
+                    }));
+                    mcp_note = format!(
+                        "MCP server {:?} is off: its typed tool schemas are not loaded (about 57,500 characters on board 5.6.0, measured; they were loaded when a tool was first used) and its instructions (about 9,700 characters) are gone from the start of a session; `kanban-kit kb tool NAME` shows a tool's arguments, and ai_run only works in runs the board started. Turn it back on with `kanban-kit kanban mcp`.",
+                        a.mcp_name
+                    );
+                } else {
+                    eprintln!(
+                        "warning: no MCP server named {:?} is configured for this project, so --mcp-off had nothing to turn off (a server that comes from a plugin cannot be listed by kanban-kit; pass --mcp-name if it has another name)",
+                        a.mcp_name
+                    );
+                }
+            } else if mcp_exists {
+                mcp_note = format!(
+                    "MCP server {:?} is {}: left as it is (use --mcp-off to turn it off).",
+                    a.mcp_name,
+                    if mcp_on { "on" } else { "off" }
+                );
+            }
         }
         KanbanMode::Mcp => {
-            ops.push(toggle(Kind::Mcp, &a.mcp_name, true));
             if installed {
                 ops.push(toggle(Kind::Skill, KANBAN_BUNDLE, false));
+            }
+            if mcp_exists && !mcp_on {
+                if by_kit {
+                    ops.push(Op::McpOnByKit(Change {
+                        kind: Kind::Mcp,
+                        name: a.mcp_name.clone(),
+                        enable: true,
+                        target,
+                    }));
+                    mcp_note = format!(
+                        "MCP server {:?}: kanban-kit turned it on again (`kanban-kit list` shows where it stands; a server that another settings file still rejects stays rejected).",
+                        a.mcp_name
+                    );
+                } else {
+                    mcp_note = format!(
+                        "MCP server {:?} was off before kanban-kit touched it, so it is left off: turn it on with `kanban-kit enable mcp {}`.",
+                        a.mcp_name, a.mcp_name
+                    );
+                }
+            } else if mcp_exists {
+                if by_kit {
+                    // It is on: a record that kanban-kit turned it off is stale.
+                    ops.push(Op::McpForgetOff(a.mcp_name.clone()));
+                }
+                mcp_note = format!("MCP server {:?} is on.", a.mcp_name);
             }
         }
     }
@@ -1096,24 +1172,16 @@ pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
     run_ops(cli, &eng, &ops, action, KANBAN_BUNDLE, "")?;
     if !cli.json && !cli.dry_run {
         println!(
-            "Kanban now works through the {} in this project{}.",
+            "Kanban: the kanban-ticket skill is {} in this project.{}",
             if a.mode == KanbanMode::Skill {
-                "kanban-ticket skill"
+                "on"
             } else {
-                "MCP server"
+                "off"
             },
-            if mcp_exists {
-                format!(
-                    " (MCP server {:?} {})",
-                    a.mcp_name,
-                    if a.mode == KanbanMode::Skill {
-                        "off"
-                    } else {
-                        "on"
-                    }
-                )
-            } else {
+            if mcp_note.is_empty() {
                 String::new()
+            } else {
+                format!(" {mcp_note}")
             }
         );
     }

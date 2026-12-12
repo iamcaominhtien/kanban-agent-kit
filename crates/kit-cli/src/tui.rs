@@ -121,6 +121,10 @@ pub struct App {
     table_state: TableState,
     /// Rows visible in the table at the last draw (PageUp/PageDown step).
     page: usize,
+    /// MCP servers whose staged "off" came from `K`: kanban-kit records that it turned them off.
+    kanban_off: std::collections::BTreeSet<(Scope, String)>,
+    /// Name of the Kanban MCP server that `K` switches (from `tui --mcp-name`).
+    pub kanban_mcp: String,
 }
 
 impl App {
@@ -146,6 +150,8 @@ impl App {
             previewed: String::new(),
             table_state: TableState::default(),
             page: 10,
+            kanban_mcp: "kanban".into(),
+            kanban_off: Default::default(),
         }
     }
 
@@ -493,20 +499,20 @@ impl App {
         }
     }
 
-    /// `K`: swap the Kanban MCP server and the `kanban-ticket` skill (both rows at once).
+    /// `K`: step through the three ways to work the board: both the MCP server and the skill on,
+    /// the skill only (the typed schemas are not loaded), the MCP server only.
     fn kanban_switch(&mut self) {
         let s = self.scope;
         let items = self.items(s).clone();
-        let mcp = items
-            .iter()
-            .find(|i| i.kind == Kind::Mcp && i.name == "kanban");
+        let name = self.kanban_mcp.clone();
+        let mcp = items.iter().find(|i| i.kind == Kind::Mcp && i.name == name);
         let skill = items
             .iter()
             .find(|i| i.kind == Kind::Skill && i.name == "kanban-ticket");
         let (Some(m), Some(sk)) = (mcp, skill) else {
-            self.mode = Mode::Message(
-                "needs both the MCP server `kanban` and the skill `kanban-ticket` in this scope: install the skill with `kanban-kit install kanban-ticket --scope user`, and use project scope for the MCP server".into(),
-            );
+            self.mode = Mode::Message(format!(
+                "needs both the MCP server `{name}` and the skill `kanban-ticket` in this scope: install the skill with `kanban-kit install kanban-ticket --scope user`, and use project scope for the MCP server (`kanban-kit tui --mcp-name NAME` if it has another name; a server that comes from a plugin cannot be listed)"
+            ));
             return;
         };
         if m.controllable == "no" || sk.controllable == "no" {
@@ -519,10 +525,21 @@ impl App {
             ));
             return;
         }
-        let skill_mode = self.effective(s, sk) && !self.effective(s, m);
+        let (m_on, sk_on) = (self.effective(s, m), self.effective(s, sk));
+        // both -> skill only -> MCP only -> both
+        let (want_m, want_sk) = match (m_on, sk_on) {
+            (true, true) => (false, true),
+            (false, true) => (true, false),
+            _ => (true, true),
+        };
         let (m, sk) = (m.clone(), sk.clone());
-        self.stage(s, &m, skill_mode); // from skill mode back to MCP: MCP on
-        self.stage(s, &sk, !skill_mode);
+        self.stage(s, &m, want_m);
+        self.stage(s, &sk, want_sk);
+        if !want_m && m_on {
+            self.kanban_off.insert((s, m.name.clone()));
+        } else {
+            self.kanban_off.remove(&(s, m.name.clone()));
+        }
     }
 
     fn changes(&mut self) -> Vec<Change> {
@@ -547,7 +564,30 @@ impl App {
     }
 
     fn ops(&mut self) -> Vec<Op> {
-        let mut ops: Vec<Op> = self.changes().into_iter().map(Op::Toggle).collect();
+        let kanban_off = self.kanban_off.clone();
+        let scope_of = |t: Target| {
+            if t == Target::User {
+                Scope::User
+            } else {
+                Scope::Project
+            }
+        };
+        let mut ops: Vec<Op> = self
+            .changes()
+            .into_iter()
+            .map(|c| {
+                if c.kind == Kind::Mcp
+                    && !c.enable
+                    && kanban_off.contains(&(scope_of(c.target), c.name.clone()))
+                {
+                    Op::McpOffByKit(c)
+                } else if c.kind == Kind::Mcp && c.enable && c.name == self.kanban_mcp {
+                    Op::McpOnByKit(c)
+                } else {
+                    Op::Toggle(c)
+                }
+            })
+            .collect();
         for ((scope, name), e) in &self.agent_edits {
             ops.push(Op::Agent(kit_core::AgentEdit {
                 name: name.clone(),
@@ -880,7 +920,7 @@ impl App {
                          Up / Down / j / k            move\n\
                          PageUp / PageDown, Home / End   page, first / last row\n\
                          space                        toggle the row\n\
-                         K                            Kanban: swap MCP server <-> skill kanban-ticket\n\
+                         K                            Kanban: both, skill only, MCP only\n\
                          u / p                        user / project scope\n\
                          s                            sort: tokens / name\n\
                          /                            filter (Enter keep, Esc clear)\n\
@@ -1409,9 +1449,10 @@ fn terminal_alive() -> bool {
     unsafe { libc::tcgetattr(1, t.as_mut_ptr()) == 0 }
 }
 
-pub fn run(cli: &Cli) -> Result<(), KitError> {
+pub fn run(cli: &Cli, mcp_name: &str) -> Result<(), KitError> {
     let eng = engine(cli)?;
     let mut app = App::new(eng, cli.scope());
+    app.kanban_mcp = mcp_name.to_string();
     app.dry_run = cli.dry_run;
     app.shared = cli.shared;
     let prev_hook = std::panic::take_hook();

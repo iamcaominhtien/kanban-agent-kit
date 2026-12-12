@@ -1,0 +1,549 @@
+{
+  "get_projects": {
+    "props": [
+      "project_id"
+    ],
+    "enums": {}
+  },
+  "list_tickets": {
+    "props": [
+      "detail",
+      "include_wont_do",
+      "limit",
+      "offset",
+      "parent_id",
+      "pending",
+      "priority",
+      "project_id",
+      "q",
+      "reopened",
+      "status",
+      "type"
+    ],
+    "enums": {
+      "status": [
+        "backlog",
+        "done",
+        "in-progress",
+        "review",
+        "testing",
+        "todo",
+        "wont_do"
+      ],
+      "priority": [
+        "critical",
+        "high",
+        "low",
+        "medium"
+      ],
+      "type": [
+        "bug",
+        "chore",
+        "feature",
+        "story",
+        "task"
+      ]
+    }
+  },
+  "get_ticket": {
+    "props": [
+      "activity_limit",
+      "activity_since",
+      "comment_ids",
+      "fields",
+      "ticket_id",
+      "view"
+    ],
+    "enums": {
+      "view": [
+        "comments",
+        "full"
+      ]
+    }
+  },
+  "docs_read": {
+    "props": [
+      "action",
+      "block_id",
+      "board_id",
+      "canvas_id",
+      "compare_to",
+      "diagram_id",
+      "format",
+      "limit",
+      "page_id",
+      "path",
+      "plain",
+      "print",
+      "project_id",
+      "query",
+      "refs",
+      "scope",
+      "section",
+      "sketch_id",
+      "state",
+      "version",
+      "width"
+    ],
+    "enums": {
+      "action": [
+        "block",
+        "canvas",
+        "canvases",
+        "check_links",
+        "comments",
+        "design_guide",
+        "diagram",
+        "diagram_guide",
+        "diagrams",
+        "docs_guide",
+        "export",
+        "get",
+        "guides",
+        "highlights",
+        "list",
+        "picture",
+        "recycle_bin",
+        "role_guide",
+        "search",
+        "sketch",
+        "sketches",
+        "templates",
+        "ticket_guide",
+        "version",
+        "versions"
+      ],
+      "scope": [
+        "all",
+        "book",
+        "children",
+        "page",
+        "space",
+        "tickets"
+      ],
+      "state": [
+        "all",
+        "open",
+        "resolved"
+      ],
+      "format": [
+        "docx",
+        "html",
+        "md",
+        "pdf"
+      ]
+    }
+  },
+  "manage_project": {
+    "props": [
+      "action",
+      "color",
+      "member_id",
+      "name",
+      "prefix",
+      "project_id",
+      "repo_path",
+      "worktree_by_default",
+      "worktree_template"
+    ],
+    "enums": {
+      "action": [
+        "add_member",
+        "create",
+        "remove_member",
+        "update"
+      ]
+    }
+  },
+  "manage_ticket": {
+    "props": [
+      "acceptance_criteria",
+      "action",
+      "add_blocked_by",
+      "add_comment",
+      "assignee",
+      "block_done_if_acs_incomplete",
+      "block_done_if_tcs_incomplete",
+      "block_done_if_tester_incomplete",
+      "clear_fields",
+      "description",
+      "due_date",
+      "estimate",
+      "link_id",
+      "member_id",
+      "note",
+      "page_id",
+      "parent_id",
+      "party",
+      "priority",
+      "project_id",
+      "reason",
+      "reason_type",
+      "relation_type",
+      "reopen_parent",
+      "repo_path",
+      "reset_ac",
+      "reset_tests",
+      "response",
+      "review_requested_from",
+      "start_date",
+      "status",
+      "tags",
+      "target_id",
+      "ticket_id",
+      "title",
+      "type",
+      "unassign",
+      "wave_pin",
+      "wont_do_reason"
+    ],
+    "enums": {
+      "action": [
+        "block",
+        "create",
+        "delete",
+        "link",
+        "link_doc",
+        "pend",
+        "reopen",
+        "resume",
+        "unblock",
+        "unlink",
+        "unlink_doc",
+        "update",
+        "workspace"
+      ],
+      "type": [
+        "bug",
+        "chore",
+        "feature",
+        "story",
+        "task"
+      ],
+      "priority": [
+        "critical",
+        "high",
+        "low",
+        "medium"
+      ],
+      "status": [
+        "backlog",
+        "done",
+        "in-progress",
+        "review",
+        "testing",
+        "todo",
+        "wont_do"
+      ],
+      "reason_type": [
+        "party",
+        "person",
+        "ticket"
+      ],
+      "relation_type": [
+        "caused_by",
+        "causes",
+        "duplicated_by",
+        "duplicates",
+        "relates_to"
+      ],
+      "response": [
+        "card",
+        "full",
+        "id"
+      ]
+    }
+  },
+  "ticket_items": {
+    "props": [
+      "action",
+      "assignee",
+      "author",
+      "description",
+      "expected_result",
+      "item",
+      "item_id",
+      "items",
+      "linked_branch",
+      "linked_test_case",
+      "log_kind",
+      "note",
+      "notes",
+      "path",
+      "pinned",
+      "post",
+      "proof",
+      "response",
+      "role",
+      "status",
+      "text",
+      "ticket_id",
+      "title"
+    ],
+    "enums": {
+      "item": [
+        "attachment",
+        "comment",
+        "criterion",
+        "sub_task",
+        "test_case",
+        "work_log"
+      ],
+      "action": [
+        "add",
+        "delete",
+        "record_run",
+        "restore",
+        "toggle",
+        "update"
+      ],
+      "log_kind": [
+        "blocked",
+        "fix_attempt",
+        "investigation",
+        "resolved",
+        "root_cause"
+      ],
+      "status": [
+        "fail",
+        "pass",
+        "pending",
+        "running"
+      ],
+      "response": [
+        "card",
+        "full",
+        "id"
+      ]
+    }
+  },
+  "ticket_branches": {
+    "props": [
+      "action",
+      "adopt",
+      "ahead_count",
+      "behind_count",
+      "branch",
+      "branch_from",
+      "commit_hash",
+      "create_worktree",
+      "delete_git_branch",
+      "force",
+      "linked_ticket_id",
+      "name",
+      "pr_url",
+      "remove_worktree",
+      "response",
+      "status",
+      "ticket_id",
+      "worktree_path"
+    ],
+    "enums": {
+      "action": [
+        "add",
+        "checkout",
+        "delete",
+        "update"
+      ],
+      "status": [
+        "archived",
+        "baseline",
+        "merged",
+        "open",
+        "stale"
+      ],
+      "response": [
+        "card",
+        "full",
+        "id"
+      ]
+    }
+  },
+  "docs_write": {
+    "props": [
+      "action",
+      "after_id",
+      "alt",
+      "at",
+      "attrs",
+      "author",
+      "base_version",
+      "before_id",
+      "block_id",
+      "board_id",
+      "body",
+      "canvas_id",
+      "cells",
+      "comment_id",
+      "data",
+      "diagram_id",
+      "find",
+      "include_children",
+      "items",
+      "kind",
+      "markdown",
+      "markdown_file",
+      "member_id",
+      "mode",
+      "name",
+      "note",
+      "owner_id",
+      "owner_kind",
+      "page_id",
+      "parent_id",
+      "path",
+      "project_id",
+      "publish",
+      "quote",
+      "section",
+      "settings",
+      "sketch_id",
+      "source_path",
+      "summary",
+      "svg_path",
+      "template",
+      "thread_id",
+      "ticket_id",
+      "title",
+      "version"
+    ],
+    "enums": {
+      "action": [
+        "assign",
+        "canvas_comment",
+        "canvas_create",
+        "canvas_delete",
+        "canvas_restore",
+        "canvas_update",
+        "comment",
+        "create",
+        "delete",
+        "delete_comment",
+        "diagram_create",
+        "diagram_delete",
+        "diagram_restore",
+        "diagram_save",
+        "duplicate",
+        "edit",
+        "edit_comment",
+        "import",
+        "move",
+        "reopen",
+        "reply",
+        "resolve",
+        "restore",
+        "restore_version",
+        "settings",
+        "sketch_create",
+        "sketch_save",
+        "tickets",
+        "update",
+        "upload"
+      ],
+      "owner_kind": [
+        "doc",
+        "idea",
+        "page",
+        "ticket"
+      ],
+      "mode": [
+        "after",
+        "append",
+        "attrs",
+        "before",
+        "delete",
+        "prepend",
+        "replace"
+      ],
+      "kind": [
+        "review",
+        "write"
+      ]
+    }
+  },
+  "ai_schedules": {
+    "props": [
+      "action",
+      "fields",
+      "project_id",
+      "schedule_id",
+      "ticket_id"
+    ],
+    "enums": {
+      "action": [
+        "create",
+        "delete",
+        "get",
+        "list",
+        "pause",
+        "preview",
+        "resume",
+        "run_now",
+        "update"
+      ]
+    }
+  },
+  "knowledge": {
+    "props": [
+      "action",
+      "doc_id",
+      "kind",
+      "note_id",
+      "project_id",
+      "query",
+      "scope",
+      "start",
+      "text",
+      "ticket_id"
+    ],
+    "enums": {
+      "action": [
+        "forget",
+        "index",
+        "memory",
+        "read",
+        "remember",
+        "search"
+      ],
+      "scope": [
+        "project",
+        "role",
+        "ticket"
+      ],
+      "kind": [
+        "feedback",
+        "learned"
+      ]
+    }
+  },
+  "board_wait": {
+    "props": [
+      "project_id",
+      "since",
+      "timeout_s"
+    ],
+    "enums": {}
+  },
+  "ai_run": {
+    "props": [
+      "action",
+      "message_id",
+      "options",
+      "question",
+      "report",
+      "text",
+      "to"
+    ],
+    "enums": {
+      "action": [
+        "ask",
+        "history",
+        "message",
+        "reply",
+        "report",
+        "runs",
+        "team"
+      ]
+    }
+  }
+}

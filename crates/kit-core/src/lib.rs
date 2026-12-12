@@ -11,6 +11,7 @@ pub mod estimate;
 pub mod install;
 pub mod items;
 pub mod jsondoc;
+pub mod kb;
 pub mod limits;
 pub mod memory;
 pub mod names;

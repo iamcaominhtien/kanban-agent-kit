@@ -1,9 +1,11 @@
 {
   "name": "kanban-ticket",
-  "version": "1.0.0",
-  "description": "Work Kanban board tickets with one short command per step (REST, compact output) instead of the Kanban MCP tools",
+  "version": "2.0.0",
+  "description": "Work the Kanban board with short `kanban-kit kb` commands (tickets, items, docs, batches) instead of the Kanban MCP tools",
   "files": [
-    {"dest": "skills", "path": "kanban-ticket/SKILL.md"},
-    {"dest": "skills", "path": "kanban-ticket/kb.py", "mode": "0755"}
+    {
+      "dest": "skills",
+      "path": "kanban-ticket/SKILL.md"
+    }
   ]
 }

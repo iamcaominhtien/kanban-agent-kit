@@ -1,0 +1,753 @@
+//! The lists inside a ticket: comments, work log, criteria, sub-tasks, test cases.
+//!
+//! One grammar: `NOUN KEY add TEXT..`, `NOUN KEY N done|open`, `NOUN KEY N rm [--is TEXT]`,
+//! `NOUN KEY N edit TEXT`. `N` is the number `show` prints. Test cases are addressed by their code
+//! (`TC-5`). The board has no edit for criteria and sub-tasks, and no repeat check for anything.
+
+use super::args::Args;
+use super::ctx::{key, norm, one_text, texts, Cx};
+use super::{Outcome, Who};
+use crate::error::{KitError, Result};
+use serde_json::{json, Map, Value};
+use std::io::Read;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Noun {
+    Comment,
+    Log,
+    Ac,
+    Task,
+    Test,
+}
+
+impl Noun {
+    pub fn from_word(w: &str) -> Option<Noun> {
+        Some(match w {
+            "comment" => Noun::Comment,
+            "log" => Noun::Log,
+            "ac" => Noun::Ac,
+            "task" => Noun::Task,
+            "test" => Noun::Test,
+            _ => return None,
+        })
+    }
+    fn item(self) -> &'static str {
+        match self {
+            Noun::Comment => "comment",
+            Noun::Log => "work_log",
+            Noun::Ac => "criterion",
+            Noun::Task => "sub_task",
+            Noun::Test => "test_case",
+        }
+    }
+    fn list_key(self) -> &'static str {
+        match self {
+            Noun::Comment => "comments",
+            Noun::Log => "work_log",
+            Noun::Ac => "acceptance_criteria",
+            Noun::Task => "sub_tasks",
+            Noun::Test => "test_cases",
+        }
+    }
+    fn text_key(self) -> &'static str {
+        match self {
+            Noun::Log => "note",
+            Noun::Test => "title",
+            _ => "text",
+        }
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Noun::Comment => "comment",
+            Noun::Log => "log",
+            Noun::Ac => "ac",
+            Noun::Task => "task",
+            Noun::Test => "test",
+        }
+    }
+}
+
+pub const LOG_KINDS: [&str; 5] = [
+    "investigation",
+    "fix_attempt",
+    "root_cause",
+    "blocked",
+    "resolved",
+];
+pub const ROLES: [&str; 6] = ["PM", "Developer", "BA", "Tester", "Designer", "Other"];
+
+/// The values the item commands accept as flags.
+const FLAGS: &[&str] = &[
+    "as", "role", "kind", "pin", "is", "file", "json", "full", "yes", "again", "dry-run", "proof",
+    "steps", "expected", "status", "notes", "title",
+];
+
+/// Where the items of a ticket are, as the board gives them.
+pub fn items_of(cx: &Cx, key: &str, noun: Noun) -> Result<Vec<Value>> {
+    let v = cx.call_json(
+        "get_ticket",
+        json!({"ticket_id": key, "fields": [noun.list_key()]}),
+    )?;
+    Ok(v.get(noun.list_key())
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default())
+}
+
+fn text_of(noun: Noun, it: &Value) -> String {
+    it.get(noun.text_key())
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn short(s: &str) -> String {
+    let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 60 {
+        format!("{}...", one.chars().take(60).collect::<String>())
+    } else {
+        one
+    }
+}
+
+/// Take item `n` (1-based) of a ticket's list, checking `--is` against its text from the same read.
+fn pick(cx: &Cx, key: &str, noun: Noun, n: usize, a: &Args) -> Result<Value> {
+    let list = items_of(cx, key, noun)?;
+    let it = list.get(n.wrapping_sub(1)).cloned().ok_or_else(|| {
+        KitError::User(format!(
+            "{key} has {} {}, there is no number {n}: `kb show {key}` prints the numbers",
+            list.len(),
+            noun.word()
+        ))
+    })?;
+    if let Some(want) = a.get("is") {
+        let have = text_of(noun, &it);
+        if !norm(&have).starts_with(&norm(want)) {
+            return Err(KitError::Conflict(format!(
+                "{} {n} of {key} is now \"{}\", not \"{want}\": the list changed, run `kb show {key}` again",
+                noun.word(),
+                short(&have)
+            )));
+        }
+    }
+    Ok(it)
+}
+
+fn id_of(it: &Value) -> Result<String> {
+    it.get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| KitError::Io("the board gave an item without an id".into()))
+}
+
+/// The first `ok ...` line of a write, as the kit's one-line answer, and the value a batch line keeps.
+fn value_of(line: &str) -> Option<String> {
+    let t: Vec<&str> = line.split_whitespace().collect();
+    if t.first() != Some(&"ok") {
+        return None;
+    }
+    t.iter()
+        .find(|w| w.starts_with("TC-"))
+        .or_else(|| t.get(4))
+        .or_else(|| t.get(1))
+        .map(|s| s.to_string())
+}
+
+/// Run the answer of a write: one line, or the rows of an `items` answer.
+fn written(text: &str) -> Outcome {
+    let line = text.trim().to_string();
+    Outcome {
+        value: value_of(&line),
+        lines: vec![line],
+        failed: None,
+    }
+}
+
+/// The rows of an `items` answer: every row on its own line, failures named, exit 3 when any.
+fn rows(text: &str) -> Result<Outcome> {
+    let v: Value = serde_json::from_str(text.trim()).map_err(|_| {
+        KitError::Io(format!(
+            "the board's answer was not JSON: {}",
+            super::render::cut(text, 120)
+        ))
+    })?;
+    let mut lines = Vec::new();
+    let mut first: Option<String> = None;
+    for r in v
+        .get("results")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+    {
+        let i = r.get("index").and_then(Value::as_u64).unwrap_or(0) + 1;
+        if r.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let t = r
+                .get("result")
+                .and_then(Value::as_str)
+                .unwrap_or("ok")
+                .to_string();
+            if first.is_none() {
+                first = value_of(&t);
+            }
+            lines.push(t);
+        } else {
+            lines.push(format!(
+                "FAILED item {i}: {}",
+                r.get("error").and_then(Value::as_str).unwrap_or("?")
+            ));
+        }
+    }
+    let failed = v.get("failed").and_then(Value::as_u64).unwrap_or(0);
+    let done = v.get("done").and_then(Value::as_u64).unwrap_or(0);
+    Ok(Outcome {
+        lines,
+        value: first,
+        failed: (failed > 0).then(|| {
+            (
+                3,
+                format!(
+                    "{failed} of {} items failed; the others were written",
+                    failed + done
+                ),
+            )
+        }),
+    })
+}
+
+fn author_args(noun: Noun, a: &Args, who: &Who) -> Result<Map<String, Value>> {
+    let mut m = Map::new();
+    match noun {
+        Noun::Comment => {
+            m.insert("author".into(), json!(who.author));
+            if let Some(r) = a.get("role") {
+                m.insert("role".into(), json!(r));
+            }
+        }
+        Noun::Log => {
+            m.insert("author".into(), json!(who.author));
+            let role = a.get("role").unwrap_or("Developer");
+            if !ROLES.contains(&role) {
+                return Err(KitError::User(format!(
+                    "--role for a work log is one of: {} (case matters)",
+                    ROLES.join(", ")
+                )));
+            }
+            m.insert("role".into(), json!(role));
+            if let Some(k) = a.get("kind") {
+                if !LOG_KINDS.contains(&k) {
+                    return Err(KitError::User(format!(
+                        "--kind is one of: {}",
+                        LOG_KINDS.join(", ")
+                    )));
+                }
+                m.insert("log_kind".into(), json!(k));
+            }
+            if a.has("pin") {
+                m.insert("pinned".into(), json!(true));
+            }
+        }
+        _ => {}
+    }
+    if a.has("role") && !matches!(noun, Noun::Log | Noun::Test | Noun::Comment) {
+        return Err(KitError::User(format!(
+            "--role does not apply to a {} (it is for a work log, a comment and `test TC-n run`); leave it out",
+            noun.word()
+        )));
+    }
+    Ok(m)
+}
+
+fn require_known(a: &Args) -> Result<()> {
+    if let Some(f) = a.unknown(FLAGS) {
+        return Err(KitError::User(format!(
+            "unknown flag --{f} for this command (flags: {})",
+            FLAGS.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// `NOUN KEY VERB ...` and the old forms.
+pub fn run(cx: &Cx, noun: Noun, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
+    require_known(a)?;
+    let who = Who::from(a)?;
+    let k = key(a.pos.get(1))?;
+    let verb_pos = 2;
+    let third = a.pos.get(verb_pos).map(String::as_str);
+    // The id that `add` printed works where N does.
+    let id_verb = a.pos.get(3).map(String::as_str);
+    if let (Some(w), Some(verb)) = (third, id_verb) {
+        let uuidish = w.len() == 36
+            && w.chars().filter(|c| *c == '-').count() == 4
+            && w.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+        if uuidish && matches!(verb, "done" | "open" | "rm" | "edit") && noun != Noun::Test {
+            let list = items_of(cx, &k, noun)?;
+            let n = list
+                .iter()
+                .position(|it| it.get("id").and_then(Value::as_str) == Some(w))
+                .ok_or_else(|| {
+                    KitError::User(format!(
+                        "{k} has no {} with id {w}: `kb show {k}` prints the numbers",
+                        noun.word()
+                    ))
+                })?;
+            return numbered(cx, noun, &k, n + 1, verb, a, &who, stdin);
+        }
+    }
+    // `N done|open|rm|edit` or `add` or (old form) the text itself.
+    if let Some(n) = third.and_then(|w| w.parse::<usize>().ok()) {
+        let verb = a.pos.get(3).map(String::as_str).unwrap_or("");
+        return numbered(cx, noun, &k, n, verb, a, &who, stdin);
+    }
+    if noun == Noun::Test {
+        if let Some(code) = third.filter(|w| w.to_ascii_uppercase().starts_with("TC-")) {
+            let verb = a.pos.get(3).map(String::as_str).unwrap_or("");
+            return test_code(cx, &k, &code.to_ascii_uppercase(), verb, a, &who, stdin);
+        }
+    }
+    match third {
+        Some("add") => add(cx, noun, &k, a, &who, 3, stdin),
+        Some(w) if matches!(w, "edit" | "rm" | "done" | "open" | "run") => {
+            Err(KitError::User(format!(
+            "{} {w} needs the item's number: `kb {} {k} N {w}` (`kb show {k}` prints the numbers)",
+            noun.word(),
+            noun.word()
+        )))
+        }
+        Some(_) => {
+            // `log KEY "text"`, the old form. A mistyped number or verb is not a text to add.
+            let words: Vec<&str> = a.pos.iter().skip(2).map(String::as_str).collect();
+            let verbs = ["add", "edit", "rm", "done", "open", "run"];
+            let numberish = |w: &str| {
+                let t = w.strip_prefix('-').unwrap_or(w);
+                !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
+            };
+            let uuidish = |w: &str| {
+                w.len() == 36
+                    && w.chars().filter(|c| *c == '-').count() == 4
+                    && w.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+            };
+            if words.first().is_some_and(|w| numberish(w) || uuidish(w))
+                || words.len() > 1
+                || words.iter().any(|w| verbs.contains(w))
+            {
+                return Err(KitError::User(format!(
+                    "{} {k} {}: that looks like a mistyped command, not a text (several texts, a number or an id need their verb). The forms are `kb {} {k} add TEXT` and `kb {} {k} N done|open|rm|edit` (N is the number `kb show {k}` prints); put a text that really contains these words in quotes",
+                    noun.word(),
+                    words.join(" "),
+                    noun.word(),
+                    noun.word()
+                )));
+            }
+            add(cx, noun, &k, a, &who, 2, stdin)
+        }
+        None => Err(KitError::User(format!(
+            "{} {k} needs a verb: add TEXT | N done|open|rm|edit{}",
+            noun.word(),
+            if noun == Noun::Test {
+                " | TC-n run pass|fail"
+            } else {
+                ""
+            }
+        ))),
+    }
+}
+
+fn base(noun: Noun, k: &str, action: &str) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("ticket_id".into(), json!(k));
+    m.insert("item".into(), json!(noun.item()));
+    m.insert("action".into(), json!(action));
+    m.insert("response".into(), json!("id"));
+    m
+}
+
+fn add(
+    cx: &Cx,
+    noun: Noun,
+    k: &str,
+    a: &Args,
+    who: &Who,
+    from: usize,
+    stdin: &mut dyn Read,
+) -> Result<Outcome> {
+    let mut ts = texts(a, from, stdin)?;
+    if ts.is_empty() || ts.iter().any(|t| t.trim().is_empty()) {
+        return Err(KitError::User(format!(
+            "{} add needs a text (or --file F, or - for standard input)",
+            noun.word()
+        )));
+    }
+    if matches!(noun, Noun::Comment | Noun::Log) && ts.len() > 1 {
+        return Err(KitError::User(format!(
+            "{} add takes one text: put it in quotes, or use --file F (a repeated {} is never merged)",
+            noun.word(),
+            noun.word()
+        )));
+    }
+    let extra = author_args(noun, a, who)?;
+    // A criterion, sub-task or test title that is already there is not added twice.
+    let mut skipped = Vec::new();
+    if matches!(noun, Noun::Ac | Noun::Task | Noun::Test) && !a.has("again") {
+        let mut seen: Vec<String> = Vec::new();
+        ts.retain(|t| {
+            let n = norm(t);
+            if seen.contains(&n) {
+                skipped.push(format!(
+                    "same text twice in this call: {} \"{}\" added once (add --again to add both)",
+                    noun.word(),
+                    short(t)
+                ));
+                false
+            } else {
+                seen.push(n);
+                true
+            }
+        });
+        // A dry run does not read the board (the ticket may be a placeholder of a batch).
+        let have: Vec<String> = if a.has("dry-run") {
+            Vec::new()
+        } else {
+            items_of(cx, k, noun)?
+                .iter()
+                .map(|i| norm(&text_of(noun, i)))
+                .collect()
+        };
+        ts.retain(|t| {
+            if have.contains(&norm(t)) {
+                skipped.push(format!(
+                    "already there: {} \"{}\" (add --again to add it anyway)",
+                    noun.word(),
+                    short(t)
+                ));
+                false
+            } else {
+                true
+            }
+        });
+    }
+    if ts.is_empty() {
+        return Ok(Outcome {
+            lines: skipped,
+            value: None,
+            failed: None,
+        });
+    }
+    let mut lines = skipped;
+    let mut value = None;
+    let mut failed = None;
+    for chunk in ts.chunks(25) {
+        let mut m = base(noun, k, "add");
+        if chunk.len() == 1 && ts.len() == 1 {
+            m.insert(noun.text_key().into(), json!(chunk[0]));
+            for (key, v) in &extra {
+                m.insert(key.clone(), v.clone());
+            }
+            if noun == Noun::Test {
+                test_fields(&mut m, a);
+            }
+            if a.has("dry-run") {
+                lines.push(format!("would call ticket_items {}", Value::Object(m)));
+                continue;
+            }
+            let o = written(&cx.call("ticket_items", Value::Object(m))?);
+            lines.extend(o.lines);
+            value = value.or(o.value);
+        } else {
+            let items: Vec<Value> = chunk
+                .iter()
+                .map(|t| {
+                    let mut it = Map::new();
+                    it.insert(noun.text_key().into(), json!(t));
+                    for (key, v) in &extra {
+                        it.insert(key.clone(), v.clone());
+                    }
+                    if noun == Noun::Test {
+                        test_fields(&mut it, a);
+                    }
+                    Value::Object(it)
+                })
+                .collect();
+            m.insert("items".into(), Value::Array(items));
+            if a.has("dry-run") {
+                lines.push(format!("would call ticket_items {}", Value::Object(m)));
+                continue;
+            }
+            let o = rows(&cx.call("ticket_items", Value::Object(m))?)?;
+            lines.extend(o.lines);
+            value = value.or(o.value);
+            if o.failed.is_some() {
+                failed = o.failed;
+            }
+        }
+    }
+    Ok(Outcome {
+        lines,
+        value,
+        failed,
+    })
+}
+
+fn test_fields(m: &mut Map<String, Value>, a: &Args) {
+    if let Some(s) = a.get("steps") {
+        m.insert("description".into(), json!(s));
+    }
+    if let Some(s) = a.get("expected") {
+        m.insert("expected_result".into(), json!(s));
+    }
+    if let Some(s) = a.get("notes") {
+        m.insert("notes".into(), json!(s));
+    }
+    if let Some(s) = a.get("proof") {
+        m.insert("proof".into(), json!(s));
+    }
+    if let Some(s) = a.get("status") {
+        m.insert("status".into(), json!(s));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numbered(
+    cx: &Cx,
+    noun: Noun,
+    k: &str,
+    n: usize,
+    verb: &str,
+    a: &Args,
+    who: &Who,
+    stdin: &mut dyn Read,
+) -> Result<Outcome> {
+    if noun == Noun::Test {
+        return Err(KitError::User(format!(
+            "test cases are addressed by code: `kb test {k} TC-{n} {verb}`"
+        )));
+    }
+    if n == 0 {
+        return Err(KitError::User("numbers start at 1".into()));
+    }
+    match verb {
+        "done" | "open" => {
+            if !matches!(noun, Noun::Ac | Noun::Task) {
+                return Err(KitError::User(format!(
+                    "only criteria and sub-tasks are done or open, not {}s",
+                    noun.word()
+                )));
+            }
+            let it = pick(cx, k, noun, n, a)?;
+            let want = verb == "done";
+            if it.get("done").and_then(Value::as_bool).unwrap_or(false) == want {
+                return Ok(Outcome::text(format!(
+                    "no change: {} {n} of {k} is already {verb}",
+                    noun.word()
+                )));
+            }
+            let mut m = base(noun, k, "toggle");
+            m.insert("item_id".into(), json!(id_of(&it)?));
+            if a.has("dry-run") {
+                return Ok(Outcome::text(format!(
+                    "would call ticket_items {}",
+                    Value::Object(m)
+                )));
+            }
+            let label = format!(" ({} {n}: \"{}\")", noun.word(), short(&text_of(noun, &it)));
+            let named = |mut o: Outcome| {
+                if let Some(l) = o.lines.first_mut() {
+                    l.push_str(&label);
+                }
+                o
+            };
+            let first = named(written(&cx.call("ticket_items", Value::Object(m.clone()))?));
+            // The board only flips the state: if someone else flipped it at the same time, look and flip back once.
+            let now = items_of(cx, k, noun)?;
+            let state = now
+                .iter()
+                .find(|x| x.get("id") == it.get("id"))
+                .and_then(|x| x.get("done"))
+                .and_then(Value::as_bool);
+            if state == Some(!want) {
+                return Ok(named(written(&cx.call("ticket_items", Value::Object(m))?)));
+            }
+            Ok(first)
+        }
+        "rm" => {
+            let it = pick(cx, k, noun, n, a)?;
+            if noun == Noun::Log && !a.has("yes") {
+                return Err(KitError::User(
+                    "removing a work log entry is permanent: add --yes".into(),
+                ));
+            }
+            let mut m = base(noun, k, "delete");
+            m.insert("item_id".into(), json!(id_of(&it)?));
+            if a.has("dry-run") {
+                return Ok(Outcome::text(format!(
+                    "would call ticket_items {}",
+                    Value::Object(m)
+                )));
+            }
+            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+        }
+        "edit" => {
+            if matches!(noun, Noun::Ac | Noun::Task) {
+                return Err(KitError::User(format!(
+                    "the board cannot edit a {}: `kb {} {k} {n} rm` and `kb {} {k} add \"new text\"` (the new one goes last and starts open)",
+                    noun.word(),
+                    noun.word(),
+                    noun.word()
+                )));
+            }
+            let text = one_text(a, 4, &format!("{} edit", noun.word()), stdin)?;
+            let it = pick(cx, k, noun, n, a)?;
+            let mut m = base(noun, k, "update");
+            m.insert("item_id".into(), json!(id_of(&it)?));
+            m.insert(noun.text_key().into(), json!(text));
+            if noun == Noun::Log {
+                if let Some(kd) = a.get("kind") {
+                    if !LOG_KINDS.contains(&kd) {
+                        return Err(KitError::User(format!(
+                            "--kind is one of: {}",
+                            LOG_KINDS.join(", ")
+                        )));
+                    }
+                    m.insert("log_kind".into(), json!(kd));
+                }
+            }
+            if a.has("dry-run") {
+                return Ok(Outcome::text(format!(
+                    "would call ticket_items {}",
+                    Value::Object(m)
+                )));
+            }
+            let _ = who;
+            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+        }
+        "" => Err(KitError::User(format!(
+            "{} {k} {n} needs a verb: done|open|rm|edit TEXT",
+            noun.word()
+        ))),
+        other => Err(KitError::User(format!(
+            "unknown verb {other:?} after the number: done, open, rm or edit"
+        ))),
+    }
+}
+
+fn test_code(
+    cx: &Cx,
+    k: &str,
+    code: &str,
+    verb: &str,
+    a: &Args,
+    who: &Who,
+    _stdin: &mut dyn Read,
+) -> Result<Outcome> {
+    // The board answers `ok` for a code that does not exist and changes nothing: look first.
+    if matches!(verb, "run" | "edit" | "rm") {
+        let have = items_of(cx, k, Noun::Test)?;
+        if !have
+            .iter()
+            .any(|t| t.get("code").and_then(Value::as_str) == Some(code))
+        {
+            return Err(KitError::User(format!(
+                "{k} has no test case {code}: it has {}",
+                if have.is_empty() {
+                    "none".to_string()
+                } else {
+                    have.iter()
+                        .filter_map(|t| t.get("code").and_then(Value::as_str))
+                        .take(8)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            )));
+        }
+    }
+    match verb {
+        "run" => {
+            let st = a.pos.get(4).map(String::as_str).unwrap_or("");
+            if st != "pass" && st != "fail" {
+                return Err(KitError::User(format!(
+                    "`kb test {k} {code} run` needs pass or fail"
+                )));
+            }
+            let role = a.get("role").unwrap_or("executor");
+            if role != "executor" && role != "tester" {
+                return Err(KitError::User(
+                    "--role for a test run is executor or tester".into(),
+                ));
+            }
+            let mut m = base(Noun::Test, k, "record_run");
+            m.insert("item_id".into(), json!(code));
+            m.insert("status".into(), json!(st));
+            m.insert("role".into(), json!(role));
+            m.insert("author".into(), json!(who.author));
+            if let Some(p) = a.get("proof") {
+                m.insert("proof".into(), json!(p));
+            }
+            if a.has("dry-run") {
+                return Ok(Outcome::text(format!(
+                    "would call ticket_items {}",
+                    Value::Object(m)
+                )));
+            }
+            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+        }
+        "edit" => {
+            let mut m = base(Noun::Test, k, "update");
+            m.insert("item_id".into(), json!(code));
+            test_fields(&mut m, a);
+            if let Some(t) = a.get("title") {
+                m.insert("title".into(), json!(t));
+            }
+            if m.len() == 5 {
+                return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected".into()));
+            }
+            if a.has("dry-run") {
+                return Ok(Outcome::text(format!(
+                    "would call ticket_items {}",
+                    Value::Object(m)
+                )));
+            }
+            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+        }
+        "rm" => {
+            let mut m = base(Noun::Test, k, "delete");
+            m.insert("item_id".into(), json!(code));
+            if a.has("dry-run") {
+                return Ok(Outcome::text(format!(
+                    "would call ticket_items {}",
+                    Value::Object(m)
+                )));
+            }
+            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+        }
+        _ => Err(KitError::User(format!(
+            "test {k} {code} needs a verb: run pass|fail | edit | rm"
+        ))),
+    }
+}
+
+/// The old names: `ac-add KEY TEXT`, `task-add`, `test-add`, `test-run KEY TC-n pass|fail`.
+pub fn alias(word: &str, a: &Args) -> Option<Args> {
+    let (noun, rest) = match word {
+        "ac-add" => ("ac", vec!["add"]),
+        "task-add" => ("task", vec!["add"]),
+        "test-add" => ("test", vec!["add"]),
+        "test-run" => ("test", vec![]),
+        _ => return None,
+    };
+    let mut b = a.clone();
+    let key = b.pos.get(1).cloned().unwrap_or_default();
+    let tail: Vec<String> = b.pos.iter().skip(2).cloned().collect();
+    let mut pos = vec![noun.to_string(), key];
+    if word == "test-run" {
+        // test-run KEY TC-n pass|fail  ->  test KEY TC-n run pass|fail
+        let code = tail.first().cloned().unwrap_or_default();
+        pos.push(code);
+        pos.push("run".into());
+        pos.extend(tail.into_iter().skip(1));
+    } else {
+        pos.extend(rest.iter().map(|s| s.to_string()));
+        pos.extend(tail);
+    }
+    b.pos = pos;
+    Some(b)
+}

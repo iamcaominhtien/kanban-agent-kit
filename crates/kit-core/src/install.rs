@@ -259,6 +259,12 @@ pub struct Uninstall {
 #[derive(Clone, Debug)]
 pub enum Op {
     Toggle(Change),
+    /// Turn an MCP server off and record that the kit did (`kanban skill --mcp-off`).
+    McpOffByKit(Change),
+    /// Turn an MCP server back on that the kit turned off (`kanban mcp`).
+    McpOnByKit(Change),
+    /// Drop the record "the kit turned this MCP server off" (the server is on).
+    McpForgetOff(String),
     Install(Install),
     Uninstall(Uninstall),
     Agent(crate::agents::AgentEdit),

@@ -606,13 +606,90 @@ fn remove(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
 fn mcp(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     only_project(ch)?;
     if mcp_json_servers(docs.env).contains(&ch.name) {
-        return mcp_json_server(docs, ch, notes);
+        mcp_json_server(docs, ch, notes)?;
+    } else {
+        mcp_in_claude_json(docs, ch, notes)?;
     }
-    mcp_in_claude_json(docs, ch, notes)
+    if ch.enable {
+        // Whoever turns the server on, the record "kanban-kit turned it off" is stale.
+        let (file, rule) = mcp_off_record(docs.env, &ch.name);
+        disown(docs, &file, &rule)?;
+    }
+    Ok(())
+}
+
+/// Turn an MCP server off and remember that kanban-kit did it (unless it was already off), and
+/// whether a server of `.mcp.json` was approved, so that `kanban mcp` turns on only what
+/// kanban-kit turned off and approves nothing the user never approved.
+pub fn mcp_off_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    let approved = if mcp_json_servers(docs.env).contains(&ch.name) {
+        let target = target_path(docs.env, ch.target);
+        let doc = docs.get(&target, true)?;
+        has(&doc.value, &[], "enabledMcpjsonServers", &ch.name)
+    } else {
+        false
+    };
+    let before = notes.len();
+    apply(docs, ch, notes)?;
+    if !notes[before..].iter().any(|n| n.starts_with("no change")) {
+        let (file, rule) = mcp_off_record(docs.env, &ch.name);
+        own(docs, &file, &rule, Some(json!({"approved": approved})))?;
+    }
+    Ok(())
+}
+
+/// Turn a server on that kanban-kit turned off: undo exactly what the record says (a server of
+/// `.mcp.json` that was not approved before is not approved now), then drop the record. Without a
+/// record it is a plain turn-on.
+pub fn mcp_on_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    only_project(ch)?;
+    let (file, rule) = mcp_off_record(docs.env, &ch.name);
+    let prev = owned_prev(docs, &file, &rule)?;
+    if mcp_json_servers(docs.env).contains(&ch.name) {
+        let approve = prev
+            .as_ref()
+            .and_then(|p| p.get("approved"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        mcp_json_server_with(docs, ch, notes, approve)?;
+    } else {
+        mcp_in_claude_json(docs, ch, notes)?;
+    }
+    disown(docs, &file, &rule)
+}
+
+/// The server is on: whatever kanban-kit recorded about turning it off is stale.
+pub fn mcp_forget_off(docs: &mut Docs, name: &str) -> Result<()> {
+    let (file, rule) = mcp_off_record(docs.env, name);
+    disown(docs, &file, &rule)
+}
+
+fn mcp_off_record(env: &Env, name: &str) -> (PathBuf, String) {
+    (
+        env.claude_json(),
+        format!("mcp-off:{}:{name}", env.project_key()),
+    )
+}
+
+/// Did kanban-kit turn this MCP server off in the current project (and it was on before)?
+pub fn mcp_turned_off_by_kit(docs: &mut Docs, name: &str) -> Result<bool> {
+    let (file, rule) = mcp_off_record(docs.env, name);
+    owned(docs, &file, &rule)
 }
 
 /// A server defined in .mcp.json: switched with the approval lists of a settings file.
 fn mcp_json_server(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    mcp_json_server_with(docs, ch, notes, true)
+}
+
+/// `approve` false: turning on only lifts a rejection and never adds the server to the approved
+/// list (a server the user never approved stays unapproved).
+fn mcp_json_server_with(
+    docs: &mut Docs,
+    ch: &Change,
+    notes: &mut Vec<String>,
+    approve: bool,
+) -> Result<()> {
     let target = target_path(docs.env, ch.target);
     let (d, e) = ("disabledMcpjsonServers", "enabledMcpjsonServers");
     let doc = docs.get(&target, true)?;
@@ -622,7 +699,7 @@ fn mcp_json_server(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Res
             remove(&mut doc.value, &[], d, &ch.name)?;
             changed = true;
         }
-        if !has(&doc.value, &[], e, &ch.name) {
+        if approve && !has(&doc.value, &[], e, &ch.name) {
             push(&mut doc.value, &[], e, &ch.name)?;
             changed = true;
         }

@@ -17,6 +17,13 @@ python3 -m unittest discover -s tools -p 'test_*.py'           # the release too
 
 Run all four before a commit; CI runs the same on Linux and macOS.
 
+The `kb` tests in `crates/kit-cli/tests/kb_real.rs` start an isolated board server (the
+`kanban-server` the desktop app installs, or `KANBAN_TEST_SERVER=<path>`); without one they skip,
+which is what CI does, so run them by hand before a commit that touches `crates/kit-core/src/kb`
+(`KB_REQUIRE_SERVER=1 cargo test -p kit-cli --test kb_real` fails when the server is missing).
+With `KB_TEST_DATABASE_URL=postgresql://USER@127.0.0.1:5432/kb_iso_test` every board gets its own
+database `kb_iso_test_<pid>_<port>` (needs `psql`), dropped afterwards.
+
 ## Rules that protect the user's machine
 
 - **Tests never touch the real `~/.claude*`.** Every test builds a sandbox HOME and project

@@ -31,14 +31,20 @@ cargo run -p kit-cli -- tui                       # the same, as an interactive 
 
 The `npx kanban-kit init` command below is still the plan, not built.
 
-### Kanban through a skill instead of the MCP server
+### Kanban through `kanban-kit kb` instead of the MCP tools
 
-The Kanban MCP server answers every write with the whole ticket (about 4,000 to 11,000 characters each (median 4,343 for a status update, up to 10,985 for adding a sub-task), measured on real sessions: `docs/research/07-measurements.md`). The built-in `kanban-ticket` bundle is a short skill with a small script (`kb.py`, Python standard library only) that talks to the board's REST API and prints a few lines per step. It needs the board app running.
+`kanban-kit kb` talks to the board's own MCP-over-HTTP door (`http://127.0.0.1:<port>/mcp/`, the one the MCP server uses), so it needs only the board app running: no Python, no stdio bridge, and no API secret (it guards the REST writes, not this door; checked against the server binary the app runs, not against the app itself). It reaches all 13 tools of board 5.6.0 and prints one short line per step instead of a JSON object. Named commands cover tickets, comments, work log, criteria, sub-tasks, test cases, relations, projects, members, branches and Docs pages (read, create, edit one section or block, comments, versions, search); `diagram`, `sketch`, `canvas`, `upload`, `attach`, `schedule` and `knowledge` cover the drawings, files, AI schedules and knowledge base; `kb call TOOL '{json}'` reaches anything else (page settings, the guides) and `kb tool NAME` shows a tool's arguments. `kb batch FILE` runs many commands in one go: one after another, with a value from one line (`X = new ...`) used by the next (`$X`), and `---parallel` groups that run at once.
+
+What it saves: the MCP server loads its instructions (9,712 characters on 5.6.0) at the start of every session and its tool schemas (57,545 characters for all 13 tools) when a tool is first used. The `kanban-ticket` skill is about 2,000 characters. A single MCP write answers in about 500 to 1,800 characters on 5.6.0 (917 for a ticket create and 1,792 for a sub-task add in the samples of `docs/research/07-measurements.md`; one short line with `response: id`; older boards sent 4,000 to 11,000), so the answer size is no longer the main difference. A trial with haiku on five small tasks (10 runs each way, `docs/research/09-kanban-kb-trial.md`) finished all of them both ways; the skill used about 28% fewer input tokens per run, summed over the turns (143,000 against 199,000 on average, mostly cache reads); the cost that `claude` reported was the same, $0.0053 per run on average, and that figure was not checked against a price list.
 
 ```bash
-kanban-kit kanban skill     # install the skill (user scope, once), MCP server off and skill on in this project
-kanban-kit kanban mcp       # back: MCP server on, skill off in this project
+kanban-kit kanban skill             # install the skill (user scope, once) and turn it on here; the MCP server is left as it is
+kanban-kit kanban skill --mcp-off   # also turn the MCP server off here (it is remembered that kanban-kit did it)
+kanban-kit kanban mcp               # skill off here; the MCP server back on only if kanban-kit turned it off
+kanban-kit kb doctor                # which port, which board version, whether the tool list is the one this version knows
 ```
+
+Changed from v0.2.0: `kanban skill` used to turn the MCP server off; now it does that only with `--mcp-off`, because a server the user still needs should not vanish. The skill no longer uses `kb.py` or the REST API.
 
 ### Commands
 
@@ -53,7 +59,8 @@ kanban-kit kanban mcp       # back: MCP server on, skill off in this project
 | `subagent-model MODEL [--force]` | Set `CLAUDE_CODE_SUBAGENT_MODEL` (every subagent uses it unless the agent file or the call says otherwise); `--force` also sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` so it wins over both. `unset` removes only what the kit set; a value you wrote is never overwritten. TUI Agents tab: `F` |
 | `limits` | Show or set how many subagents may run at once in one session: `--opus 2 --sonnet 4 --haiku 8 --total 6`, `none` = no limit, `0` = not allowed, `--recommended`, `--off`. Needs the hook: `kanban-kit install limit-agents --scope user`. Counted per session, never across sessions; over the limit a spawn is refused at once with a message that says what to do; if the hook itself fails the spawn is allowed. TUI: the Limits tab |
 | `memory` | Show your CLAUDE.md files (user, project, `.claude/`, local) and `AGENTS.md` with lines and estimated tokens; warns over 200 lines. Read-only: kanban-kit never writes these files (a test checks it) |
-| `kanban skill` / `kanban mcp` | Work the Kanban board through the `kanban-ticket` skill (short commands: the results of a standard 8-step ticket workflow came to 2,346 instead of about 55,000 characters, a 96% cut in result text; tokens were not measured) or through the Kanban MCP server, in this project: `skill` installs the skill for you (user scope, once), turns the MCP server off here and the skill on; `mcp` does the reverse. `--mcp-name` names the server (default `kanban`). In the TUI, `K` stages the same swap |
+| `kanban skill` / `kanban mcp` | Work the Kanban board through the `kanban-ticket` skill (it calls `kanban-kit kb`) or through the Kanban MCP server, in this project. `skill` installs the skill for you (user scope, once) and turns it on; the MCP server stays as it is unless you add `--mcp-off`, which also turns it off and says what you lose (typed tool schemas; `kb tool NAME` shows them). `mcp` turns the skill off and turns the MCP server on only if kanban-kit had turned it off (one that you turned off yourself stays off, and it says so; a server of `.mcp.json` that you never approved is not approved; if you turn the server on and off again by hand between two runs, kanban-kit cannot tell). `--mcp-name` names the server (default `kanban`; a server that comes from a plugin cannot be listed, so it is not switched). In the TUI, `K` steps through both on, skill only, MCP only (`kanban-kit tui --mcp-name NAME`) |
+| `kb` | Work the board with short commands: `kanban-kit kb help` lists them. Needs the board app running; exit 0 done, 2 the call was wrong, 3 the board refused it, 1 the board is not reachable |
 | `tui` | Tabs, space to toggle, `u`/`p` scope, `s` sort, `/` filter, `?` help, `w` to review the diff, `y` to write; the header shows the start context now and after your pending toggles |
 
 Flags: `--scope user\|project` (default project), `--shared` (project: the committed `.claude/settings.json`), `--dry-run`, `--json`, `--reformat`.
@@ -62,7 +69,7 @@ Flags: `--scope user\|project` (default project), `--shared` (project: the commi
 
 | Bundle | What it is | Why |
 | --- | --- | --- |
-| `kanban-ticket` | A short skill and a script for the Kanban board's REST API | Each MCP write answers with the whole ticket; the script prints a few lines |
+| `kanban-ticket` | A short skill (about 2,000 characters) that calls `kanban-kit kb` | The MCP server's instructions and tool schemas are loaded into context |
 | `lean-agents` | Three subagents (`kk-explorer`, `kk-test-runner`, `kk-reviewer`): no model or tool list pinned, a deny list only | Work that floods the main context runs in a clean one and comes back as a short report |
 | `limit-agents` | Seven hooks that cap parallel subagents per session and per model (`kanban-kit limits`) | The main agent does not know your plan budget; a hook enforces it. Over the limit, the spawn is refused at once with what to do (only cheaper models are suggested). A built-in agent is counted by the parent's model, a plugin's agent in the total only: the hook cannot know their real model |
 

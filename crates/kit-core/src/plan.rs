@@ -184,6 +184,9 @@ impl Engine {
         for op in ops {
             match op {
                 Op::Toggle(c) => changes::apply(&mut docs, c, &mut notes)?,
+                Op::McpOffByKit(c) => changes::mcp_off_by_kit(&mut docs, c, &mut notes)?,
+                Op::McpOnByKit(c) => changes::mcp_on_by_kit(&mut docs, c, &mut notes)?,
+                Op::McpForgetOff(n) => changes::mcp_forget_off(&mut docs, n)?,
                 Op::Install(i) => install::install(&mut docs, i, &mut notes)?,
                 Op::Uninstall(u) => install::uninstall(&mut docs, u, &mut notes, &mut kept)?,
                 Op::Agent(a) => crate::agents::edit(&mut docs, a, &mut notes)?,

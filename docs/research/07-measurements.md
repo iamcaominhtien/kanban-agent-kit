@@ -92,3 +92,7 @@ number = input + cache-creation + cache-read tokens of the result's `usage`.
   That 47,027 was not reproduced in five later runs, so it is treated as noise.
 - The skill adds 23 tokens at start (only its description is loaded); the agents add about 80 each.
   The skill's body (1,442 chars) is read only when the skill is used.
+
+## Correction for board 5.6.0 (KAK-6)
+
+The sizes in sections 1 and 5 were measured on sessions before board 5.6.0. Measured later in the same work (a single session, small samples; the version is inferred from the shape of the answer, a short ticket plus the item): a single MCP write answers in 500 to 900 characters (work log 822 median of 8, comment 769 of 2, tick 527 to 870, create 917, add sub-task 1,792 of 1); batches of 25 test-case runs answer about 30,000 characters because each case echoes its whole history. `response: id` gives one line (about 70 characters, checked on an isolated server). The server's instructions are 9,712 characters (were 4,124); the 13 tool schemas total 57,545 characters, of which manage_ticket 10,154, ticket_items 7,063, get_ticket 2,554. The 55,000 to 2,346 comparison above no longer describes the installed version.
