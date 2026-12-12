@@ -50,6 +50,8 @@ Flags: `--scope user\|project` (default project), `--shared` (project: the commi
 | project | `<main checkout>/.claude/settings.local.json` (git-ignored); `--shared` uses `.claude/settings.json` |
 | MCP servers (project only) | `projects[<repo>].disabledMcpServers` in `~/.claude.json`; servers from `.mcp.json` use `disabledMcpjsonServers` in the settings file |
 
+A project change only affects that project: it is an override of the user setting (local over shared over user). For a plugin the override exists only while it differs from the user setting: switching it back to what the user setting says removes the entry, so the project follows the user setting again. Deny rules (agents, built-in tools, desktop tools) cannot be undone from a lower scope: if the user setting denies one, `enable` at project scope tells you to remove it there.
+
 Full key map and its limits: `docs/research/05-claude-code-config-map.md`.
 
 ### Safety

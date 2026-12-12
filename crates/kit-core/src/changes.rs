@@ -153,16 +153,58 @@ fn state(enable: bool) -> &'static str {
     }
 }
 
+/// A plugin at user scope is simply set. At a project scope an entry exists only when it
+/// differs from what the lower scopes explicitly say (user < shared < local):
+/// switching a plugin back to what the user setting gives removes the override instead of
+/// pinning it, so the project keeps following the user setting afterwards.
 fn plugin(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     let tp = target_path(docs.env, ch.target);
-    let doc = docs.get(&tp, true)?;
-    let cur = get_path(&doc.value, &["enabledPlugins", &ch.name]).and_then(Value::as_bool);
-    if cur == Some(ch.enable) {
+    let cur = {
+        let doc = docs.get(&tp, true)?;
+        get_path(&doc.value, &["enabledPlugins", &ch.name]).and_then(Value::as_bool)
+    };
+    let mut inherited: Option<bool> = None;
+    for t in [Target::User, Target::Shared] {
+        if rank(t) >= rank(ch.target) {
+            continue;
+        }
+        let p = target_path(docs.env, t);
+        let d = docs.get(&p, true)?;
+        if let Some(v) = get_path(&d.value, &["enabledPlugins", &ch.name]).and_then(Value::as_bool)
+        {
+            inherited = Some(v);
+        }
+    }
+    let has_lower = ch.target != Target::User;
+    if cur == Some(ch.enable) || (has_lower && cur.is_none() && inherited == Some(ch.enable)) {
         notes.push(format!(
             "no change: plugin {} is already {} in {}",
             ch.name,
             state(ch.enable),
-            tp.display()
+            if cur.is_some() {
+                tp.display().to_string()
+            } else {
+                "the settings it inherits".to_string()
+            }
+        ));
+        return Ok(());
+    }
+    let doc = docs.get(&tp, true)?;
+    if has_lower && inherited == Some(ch.enable) {
+        // the entry (the opposite of what is wanted) only overrides the lower scope: drop it
+        let m = ensure_obj(&mut doc.value, &["enabledPlugins"])?;
+        m.shift_remove(&ch.name);
+        if m.is_empty() {
+            doc.value
+                .as_object_mut()
+                .expect("object")
+                .shift_remove("enabledPlugins");
+        }
+        notes.push(format!(
+            "removed the override of {} in {}: it now follows the lower scope ({})",
+            ch.name,
+            tp.display(),
+            state(ch.enable)
         ));
         return Ok(());
     }

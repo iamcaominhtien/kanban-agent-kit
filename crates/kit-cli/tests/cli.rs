@@ -932,3 +932,84 @@ fn tc35_readonly_dir_and_symlink() {
         .is_symlink());
     assert!(sb.read(&real).contains("\"flow@flow\": false"));
 }
+
+fn plugin_on(sb: &Sb, name: &str) -> bool {
+    let j = sb.json(&["list", "--scope", "project", "--json"]);
+    j.as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == name)
+        .unwrap_or_else(|| panic!("no plugin {name}"))["enabled"]
+        .as_bool()
+        .unwrap()
+}
+
+#[test]
+fn tc85_project_plugin_override_is_dropped_when_it_matches_the_user_setting() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.user_settings(),
+        "{\n  \"enabledPlugins\": {\n    \"demo@m\": true\n  }\n}\n",
+    );
+    // off in this project only: an override in the local file, the user file untouched
+    let user_before = sb.read(&sb.user_settings());
+    sb.ok(&["disable", "plugin", "demo@m", "--scope", "project"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&sb.read(&sb.local_settings())).unwrap(),
+        json!({"enabledPlugins": {"demo@m": false}})
+    );
+    assert_eq!(sb.read(&sb.user_settings()), user_before);
+    assert!(!plugin_on(&sb, "demo@m"));
+    // back on: the override is removed, not pinned to true
+    let out = sb.ok(&["enable", "plugin", "demo@m", "--scope", "project"]);
+    assert!(
+        out.contains("removed the override") && out.contains("follows"),
+        "{out}"
+    );
+    let v: Value = serde_json::from_str(&sb.read(&sb.local_settings())).unwrap();
+    assert_eq!(v, json!({}), "no enabledPlugins left behind");
+    assert!(plugin_on(&sb, "demo@m"));
+    // so a later switch-off at user level now reaches this project too
+    sb.ok(&["disable", "plugin", "demo@m", "--scope", "user"]);
+    assert!(!plugin_on(&sb, "demo@m"));
+    // asking for what is already inherited changes nothing
+    let before = sb.read(&sb.local_settings());
+    let out = sb.ok(&["disable", "plugin", "demo@m", "--scope", "project"]);
+    assert!(out.contains("no change"), "{out}");
+    assert_eq!(sb.read(&sb.local_settings()), before);
+}
+
+#[test]
+fn tc86_project_override_over_an_explicit_off_and_over_the_shared_file() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.user_settings(),
+        "{\n  \"enabledPlugins\": {\n    \"demo@m\": false\n  }\n}\n",
+    );
+    // on in this project only
+    sb.ok(&["enable", "plugin", "demo@m", "--scope", "project"]);
+    let v: Value = serde_json::from_str(&sb.read(&sb.local_settings())).unwrap();
+    assert_eq!(v, json!({"enabledPlugins": {"demo@m": true}}));
+    assert!(plugin_on(&sb, "demo@m"));
+    // off again: the override is dropped, the user setting (off) applies
+    sb.ok(&["disable", "plugin", "demo@m", "--scope", "project"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&sb.read(&sb.local_settings())).unwrap(),
+        json!({})
+    );
+    assert!(!plugin_on(&sb, "demo@m"));
+    // the committed file says on; the local file overrides it and drops the override again
+    sb.write(
+        &sb.proj().join(".claude/settings.json"),
+        "{\n  \"enabledPlugins\": {\"demo@m\": true}\n}\n",
+    );
+    assert!(plugin_on(&sb, "demo@m"));
+    sb.ok(&["disable", "plugin", "demo@m", "--scope", "project"]);
+    assert!(!plugin_on(&sb, "demo@m"));
+    sb.ok(&["enable", "plugin", "demo@m", "--scope", "project"]);
+    assert!(plugin_on(&sb, "demo@m"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&sb.read(&sb.local_settings())).unwrap(),
+        json!({})
+    );
+}
