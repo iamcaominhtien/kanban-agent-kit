@@ -13,6 +13,7 @@ mod misc;
 mod more;
 pub mod render;
 mod tickets;
+mod usage;
 
 use crate::error::{KitError, Result};
 use args::Args;

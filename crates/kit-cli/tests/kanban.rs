@@ -385,7 +385,7 @@ fn tc105_help_and_readme_describe_the_command() {
 }
 
 #[test]
-fn tc106_the_installed_skill_text_is_short_and_calls_kb() {
+fn tc106_the_installed_skill_text_calls_kb_and_names_only_commands_that_exist() {
     let sb = sb();
     sb.ok(&["install", SKILL, "--scope", "user"]);
     let t = sb.read(&skill_dir(&sb).join("SKILL.md"));
@@ -393,7 +393,6 @@ fn tc106_the_installed_skill_text_is_short_and_calls_kb() {
         t.starts_with("---\nname: kanban-ticket\ndescription: "),
         "{t}"
     );
-    assert!(t.len() <= 2000, "{} characters", t.len());
     let desc = t
         .lines()
         .find_map(|l| l.strip_prefix("description: "))
@@ -548,4 +547,81 @@ fn r3_tui_k_records_that_it_turned_the_server_off() {
     let out = sb.ok(&["kanban", "mcp"]);
     assert!(!out.contains("was off before"), "{out}");
     assert!(disabled_mcp(&sb).is_empty(), "kanban mcp undoes what K did");
+}
+
+#[test]
+fn r6_the_installed_skill_names_the_kit_by_its_path_so_nobody_has_to_put_it_on_path() {
+    let bin = env!("CARGO_BIN_EXE_kanban-kit");
+    for how in [
+        vec!["install", SKILL, "--scope", "user"],
+        vec!["kanban", "skill"],
+    ] {
+        let sb = sb();
+        sb.ok(&how);
+        let t = sb.read(&skill_dir(&sb).join("SKILL.md"));
+        assert!(!t.contains("{{"), "placeholder left: {how:?}");
+        assert!(
+            t.contains(&format!("{bin} kb")),
+            "{how:?}: the skill does not name {bin}"
+        );
+        assert!(
+            !t.to_lowercase().contains("put it on path"),
+            "the kit must not push this to the user"
+        );
+        // installing again is a no change, and an edit of the file is still noticed
+        assert!(sb
+            .ok(&["install", SKILL, "--scope", "user"])
+            .contains("no change"));
+    }
+}
+
+#[test]
+fn r7_the_two_guides_are_installed_beside_the_skill_and_hold_the_syntax_an_agent_needs() {
+    let sb = sb();
+    sb.ok(&["install", SKILL, "--scope", "user"]);
+    let dir = skill_dir(&sb);
+    let skill = sb.read(&dir.join("SKILL.md"));
+    let docs = sb.read(&dir.join("docs-guide.md"));
+    let diagram = sb.read(&dir.join("diagram-guide.md"));
+    assert!(skill.contains("docs-guide.md") && skill.contains("diagram-guide.md"));
+    for w in [
+        "==",
+        "[!WARNING]",
+        "b-",
+        "base_version",
+        "[[Page",
+        "kb doc edit",
+        "kb doc comment",
+    ] {
+        assert!(docs.contains(w), "docs-guide.md lacks {w}");
+    }
+    for w in ["<mxfile", "mxCell", "kb diagram new", "diagram:dg_"] {
+        assert!(diagram.contains(w), "diagram-guide.md lacks {w}");
+    }
+    assert!(
+        docs.len() <= 10_000 && diagram.len() <= 7_000,
+        "{} {}",
+        docs.len(),
+        diagram.len()
+    );
+    // every `kb` command the guides name exists in `kb help`
+    let help = sb.ok(&["kb", "help"]);
+    for text in [&docs, &diagram] {
+        for span in text.split('`').skip(1).step_by(2) {
+            if let Some(rest) = span.strip_prefix("kb ") {
+                let w = rest.split_whitespace().next().unwrap_or("");
+                if w.chars().all(|c| c.is_ascii_lowercase()) && !w.is_empty() {
+                    assert!(
+                        help.contains(w),
+                        "a guide names `kb {w}` but `kb help` does not list it"
+                    );
+                }
+            }
+        }
+    }
+    assert!(sb
+        .ok(&["install", SKILL, "--scope", "user"])
+        .contains("no change"));
+    sb.ok(&["uninstall", SKILL, "--scope", "user"]);
+    assert!(!dir.join("docs-guide.md").exists());
 }

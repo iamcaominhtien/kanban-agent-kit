@@ -695,6 +695,24 @@ fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::
     Ok(found)
 }
 
+/// The kit a skill names: `--hook-command`, else `kanban-kit` on PATH, else this very binary.
+fn skill_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::PathBuf, KitError> {
+    if let Some(p) = given {
+        return std::path::absolute(p).map_err(|e| KitError::Io(format!("{}: {e}", p.display())));
+    }
+    let on_path = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|d| d.join("kanban-kit"))
+        .find(|c| c.is_file() && is_executable(c));
+    match on_path {
+        Some(p) => Ok(p),
+        None => std::env::current_exe()
+            .and_then(|p| p.canonicalize())
+            .map_err(|e| KitError::Io(format!("cannot find the kanban-kit binary: {e}"))),
+    }
+}
+
 /// The binary must answer the hook command with exit 0 and no output: an older kanban-kit
 /// has no `hook` command, exits 2, and exit 2 from a hook blocks the user's tool calls.
 fn verify_hook_binary(bin: &std::path::Path) -> Result<(), KitError> {
@@ -723,7 +741,13 @@ pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
         target,
         "run kanban-kit inside a project or use --scope user",
     )?;
-    let hook_binary = if bundle.hooks.is_empty() {
+    let names_kit = bundle
+        .files
+        .iter()
+        .any(|f| f.content.contains(kit_core::install::KIT_PLACEHOLDER));
+    let hook_binary = if bundle.hooks.is_empty() && names_kit {
+        skill_binary(&a.hook_command)?
+    } else if bundle.hooks.is_empty() {
         std::path::PathBuf::new()
     } else {
         let b = resolve_hook_binary(&a.hook_command)?;
@@ -1084,7 +1108,7 @@ pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
                     bundle: kit_core::bundles::find(KANBAN_BUNDLE)?,
                     target: Target::User,
                     adopt: false,
-                    hook_binary: std::path::PathBuf::new(),
+                    hook_binary: skill_binary(&None)?,
                 }));
             }
             ops.push(toggle(Kind::Skill, KANBAN_BUNDLE, true));

@@ -19,10 +19,24 @@ pub struct Embedded {
 pub const EMBEDDED: &[Embedded] = &[
     Embedded {
         json: include_str!("../../../bundles/kanban-ticket/bundle.json"),
-        files: &[(
-            "skills/kanban-ticket/SKILL.md",
-            include_str!("../../../bundles/kanban-ticket/files/skills/kanban-ticket/SKILL.md"),
-        )],
+        files: &[
+            (
+                "skills/kanban-ticket/SKILL.md",
+                include_str!("../../../bundles/kanban-ticket/files/skills/kanban-ticket/SKILL.md"),
+            ),
+            (
+                "skills/kanban-ticket/docs-guide.md",
+                include_str!(
+                    "../../../bundles/kanban-ticket/files/skills/kanban-ticket/docs-guide.md"
+                ),
+            ),
+            (
+                "skills/kanban-ticket/diagram-guide.md",
+                include_str!(
+                    "../../../bundles/kanban-ticket/files/skills/kanban-ticket/diagram-guide.md"
+                ),
+            ),
+        ],
     },
     Embedded {
         json: include_str!("../../../bundles/lean-agents/bundle.json"),

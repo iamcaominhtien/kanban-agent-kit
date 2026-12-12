@@ -1832,3 +1832,96 @@ fn r5_doc_comment_takes_body_as_well_as_text() {
     ]);
     assert!(b.ok(&["doc", "comments", &page]).contains("via body"));
 }
+
+#[test]
+fn r5_help_for_a_word_shows_the_usage_with_its_flags_and_an_example() {
+    let b = iso!();
+    let d = b.ok(&["help", "doc"]);
+    for w in [
+        "doc new",
+        "doc edit",
+        "--section",
+        "--quote",
+        "--mode",
+        "docs_guide",
+    ] {
+        assert!(d.contains(w), "`help doc` lacks {w}: {d}");
+    }
+    let g = b.ok(&["help", "drawing"]);
+    assert!(
+        g.contains("diagram new") && g.contains("--title") && g.contains("diagram_guide"),
+        "{g}"
+    );
+    let a = b.ok(&["doc", "edit", "--help"]);
+    assert!(a.contains("--mode"), "{a}");
+    for w in [
+        "new",
+        "edit",
+        "ac",
+        "test",
+        "batch",
+        "upload",
+        "schedule",
+        "knowledge",
+        "list",
+        "rel",
+    ] {
+        let t = b.ok(&["help", w]);
+        assert!(
+            t.contains(&format!("kb {w}")) || t.contains(&format!(" {w} ")),
+            "help {w}: {t}"
+        );
+        assert!(
+            t.contains("Example") || t.contains("e.g."),
+            "help {w} has no example: {t}"
+        );
+    }
+}
+
+#[test]
+fn r5_the_examples_in_the_usage_help_run() {
+    let b = iso!();
+    setup(&b);
+    b.ok(&[
+        "doc",
+        "new",
+        "TST",
+        "Login design",
+        "--text",
+        "## Goals\n\nx\n\n## Risks\n\ny\n",
+    ]);
+    b.ok(&[
+        "doc",
+        "edit",
+        "Login design",
+        "--project",
+        "TST",
+        "--section",
+        "Risks",
+        "--mode",
+        "append",
+        "--text",
+        "- rate limiting",
+    ]);
+    assert!(b
+        .ok(&["doc", "Login design", "--project", "TST"])
+        .contains("rate limiting"));
+    b.ok(&[
+        "new",
+        "TST",
+        "Redesign login",
+        "--priority",
+        "high",
+        "--ac",
+        "form validates",
+        "--ac",
+        "error shown",
+    ]);
+    b.ok(&["list", "TST", "--status", "backlog", "--q", "login"]);
+    b.ok(&["rel", "TST-2", "block", "TST-1"]);
+    let f = b.dir.path().join("e.kb");
+    std::fs::write(&f, "T = new TST \"Fix login\" --ac \"form validates\"\nlog $T add \"started\"\nac $T 1 done\nfinish $T\n").unwrap();
+    let o = b.ok(&["batch", &f.to_string_lossy()]);
+    assert!(o.contains("batch: 4 line(s) run"), "{o}");
+    b.ok(&["knowledge", "search", "login", "--project", "TST"]);
+}

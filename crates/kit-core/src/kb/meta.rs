@@ -53,6 +53,9 @@ pub fn help_for(word: Option<&str>) -> String {
         return HELP.to_string();
     };
     let w = w.to_ascii_lowercase();
+    if let Some(u) = super::usage::for_word(&w) {
+        return format!("{u}\n(`kanban-kit kb help` lists every command.)");
+    }
     let lines: Vec<&str> = HELP
         .lines()
         .enumerate()

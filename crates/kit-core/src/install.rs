@@ -586,8 +586,42 @@ fn same_hook(r: &Value, h: &WantHook) -> bool {
         && r["handler"] == h.handler
 }
 
+/// In a bundle's files, this stands for the absolute path of the kanban-kit binary (a skill that
+/// runs kanban-kit names it, so the user never has to put it on PATH).
+pub const KIT_PLACEHOLDER: &str = "{{KANBAN_KIT}}";
+
+/// The path as a shell word: plain when it is made of safe characters, else in single quotes.
+fn shell_word(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy().into_owned();
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+:@".contains(c))
+    {
+        s
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
 pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<()> {
-    let b = &i.bundle;
+    let mut bundle = i.bundle.clone();
+    if bundle
+        .files
+        .iter()
+        .any(|f| f.content.contains(KIT_PLACEHOLDER))
+    {
+        if i.hook_binary.as_os_str().is_empty() {
+            return Err(KitError::User(format!(
+                "bundle {} names the kanban-kit binary and none was given",
+                bundle.name
+            )));
+        }
+        let word = shell_word(&i.hook_binary);
+        for f in &mut bundle.files {
+            f.content = f.content.replace(KIT_PLACEHOLDER, &word);
+        }
+    }
+    let b = &bundle;
     b.validate()?;
     let t = i.target;
     // Load the manifest first so that overwriting it keeps a backup of the old one.
