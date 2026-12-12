@@ -1,0 +1,91 @@
+# kanban-agent-kit
+
+`kanban-kit`: a Rust CLI and TUI that shows what Claude Code loads at the start of a session
+and switches plugins, MCP servers, skills, agents, desktop-app tools and built-in tools, at
+user or project scope. Workspace: `crates/kit-core` (config model, safe writes, estimator) and
+`crates/kit-cli` (CLI, TUI, binary `kanban-kit`). Research notes: `docs/research/`.
+
+## Commands
+
+```bash
+cargo build                                                    # target/debug/kanban-kit
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+python3 -m unittest discover -s tools -p 'test_*.py'           # the release tool
+```
+
+Run all four before a commit; CI runs the same on Linux and macOS.
+
+## Rules that protect the user's machine
+
+- **Tests never touch the real `~/.claude*`.** Every test builds a sandbox HOME and project
+  (`crates/kit-cli/tests/common/mod.rs`). When you run `kanban-kit` by hand to try a write,
+  set `HOME` to a temp dir and run it in a temp project; `context`, `list` and `status` only
+  read, so they may use the real HOME.
+- A write to a settings file is a minimal edit that keeps every other byte (`patch.rs`), is
+  atomic, keeps a backup and records the rules the tool owns in the manifest, which is written
+  last. Do not replace it with a re-serialise of the JSON.
+- `~/.claude.json` is rewritten by Claude Code itself: touch only the keys the tool owns.
+- Do not work around a failing headless `claude -p` (billing, auth): tell the user.
+  `claude -p --model haiku < /dev/null` is the cheap way to measure a real first request.
+
+## Working on a change
+
+1. Work on a branch (a worktree branch is fine), never on `main`.
+2. **Finish what you start.** Fix the defects you know of before reporting; do not hand the
+   user a "not done" list and ask whether to fix it. A question is for a real choice of
+   approach or an action that is hard to undo (push, merge, delete), not for work that is
+   already in scope. Say plainly what is unverified.
+3. A change to behaviour comes with a test that fails without it. A bug found in review gets a
+   regression test first.
+4. Measure before claiming a number. The start-context figures come from the transcript's own
+   request records (`docs/research/06-first-request-breakdown.py`); cross-check a surprising
+   figure with a second run before writing it down (an unchecked 12k "kanban" number was wrong).
+5. For a larger feature: tester agent writes test cases first, you build and self-test, a
+   different (cheaper) agent re-checks each case independently, then a stronger model reviews
+   the whole. Record test cases, results and a work log on the ticket.
+
+## Tickets
+
+The board project is "Kanban Agent Kit", prefix `KAK`. Use the ticket you were given; do not
+open new tickets unless asked. Keep status honest: in-progress while working, review when
+the work and its tests are done, and do not close it for the user. Log what you tried and
+what was wrong, including your own mistakes.
+
+## Commits and pull requests
+
+- Commits and PR titles: [Conventional Commits](https://www.conventionalcommits.org/), English,
+  imperative, no final period: `feat(tui): a tab for built-in tools`, `fix: ...`, `docs: ...`.
+- Pull requests are **squash-merged**: the PR title is the commit and sets the version, and the
+  merged commit is the release.
+
+| Title | Next version |
+| --- | --- |
+| `feat` | minor (0.1.0 -> 0.2.0) |
+| `fix`, `perf` | patch (0.1.0 -> 0.1.1) |
+| `feat!`, `fix!`, or `BREAKING CHANGE:` in the description | major (minor while 0.x) |
+| `docs`, `test`, `ci`, `build`, `refactor`, `style`, `chore` | no release of its own |
+
+- A PR that releases (`feat`, `fix`, `perf`, breaking) carries its version: after opening it,
+  run `python3 tools/release.py bump --pr <number>`, commit it as `chore(release): vX.Y.Z` and
+  push. Run it again after changing the title or the **Release notes** section of the
+  description. `bump` writes `Cargo.toml`, the two workspace entries of `Cargo.lock` and the
+  `CHANGELOG.md` section; `pr.yml` fails until they match the title.
+- The description follows `.github/pull_request_template.md`: Summary, **Release notes** (for
+  users; it becomes the changelog and the GitHub release), Testing.
+- Merging to `main` makes `release.yml` build the Linux and macOS binaries and publish
+  `vX.Y.Z`. Never tag by hand, never edit the version files without `bump`, and do not merge a
+  PR unless the user says so. Details: `CONTRIBUTING.md`.
+- Commit messages and PR descriptions end with the attribution lines the session gives.
+- `gh pr edit` can fail on a GitHub Projects (classic) warning; the REST call
+  `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f title=... -F body=@file` works.
+
+## Code
+
+- Names and errors are for the user first: an error says what to do next, exit code 2 is a
+  user mistake, 3 a conflict, 1 an I/O failure.
+- `--json` output shapes are an interface: adding a key is a minor change, renaming or
+  removing one is breaking.
+- Count tests with `cargo test --workspace 2>&1 | grep -c '^test .* \.\.\. ok'` (a plain
+  `grep '^test .* ok'` also matches the `test result:` lines).
