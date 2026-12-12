@@ -216,7 +216,7 @@ fn call(cx: &Cx, m: Map<String, Value>, a: &Args, what: &str) -> Result<Outcome>
 }
 
 fn body(a: &Args, from: usize, what: &str, stdin: &mut dyn Read) -> Result<String> {
-    if let Some(t) = a.get("text") {
+    if let Some(t) = a.get("text").or_else(|| a.get("body")) {
         return Ok(t.to_string());
     }
     one_text(a, from, what, stdin)
@@ -445,7 +445,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             call(cx, obj(&[("action", json!("restore_version")), ("page_id", json!(id)), ("version", json!(n))]), a, "restored")
         }
         "comment" => {
-            known.extend(["quote", "text", "file"]);
+            known.extend(["quote", "text", "body", "file"]);
             check(a, &known)?;
             let id = page_id(cx, a, a.pos.get(2))?;
             let mut m = obj(&[("action", json!("comment")), ("page_id", json!(id)), ("body", json!(body(a, 3, "doc comment", stdin)?))]);
@@ -455,7 +455,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             call(cx, m, a, "commented")
         }
         "reply" => {
-            known.extend(["text", "file"]);
+            known.extend(["text", "body", "file"]);
             check(a, &known)?;
             let t = a.pos.get(2).ok_or_else(|| KitError::User("doc reply THREAD TEXT".into()))?;
             call(cx, obj(&[("action", json!("reply")), ("thread_id", json!(t)), ("body", json!(body(a, 3, "doc reply", stdin)?))]), a, "replied")

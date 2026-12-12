@@ -1793,3 +1793,42 @@ fn r4_help_can_be_cut_to_one_noun() {
     );
     assert!(all.contains("--is"), "{all}");
 }
+
+#[test]
+fn r5_help_flag_prints_help_for_the_command_instead_of_an_error() {
+    let b = iso!();
+    for args in [
+        vec!["doc", "new", "--help"],
+        vec!["diagram", "new", "-h"],
+        vec!["ac", "--help"],
+    ] {
+        let (c, o, e) = b.kb(&args);
+        assert_eq!(c, 0, "{args:?}: {o}{e}");
+        assert!(o.contains(args[0]), "{args:?}: {o}");
+    }
+}
+
+#[test]
+fn r5_doc_comment_takes_body_as_well_as_text() {
+    let b = iso!();
+    setup(&b);
+    let o = b.ok(&[
+        "doc",
+        "new",
+        "TST",
+        "P",
+        "--text",
+        "## A\n\nsome words here\n",
+    ]);
+    let page = o.split_whitespace().nth(3).unwrap().to_string();
+    b.ok(&[
+        "doc",
+        "comment",
+        &page,
+        "--quote",
+        "some words",
+        "--body",
+        "via body",
+    ]);
+    assert!(b.ok(&["doc", "comments", &page]).contains("via body"));
+}

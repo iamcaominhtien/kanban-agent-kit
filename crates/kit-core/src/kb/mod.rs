@@ -320,6 +320,16 @@ fn take_timeout(argv: &[String]) -> Result<(Vec<String>, Option<u64>)> {
 
 /// The entry point of the CLI: finds the board, runs, prints.
 pub fn run(argv: &[String], stdin: &mut dyn Read, out: &mut dyn Write) -> Result<()> {
+    // `kb doc new --help`, `kb ac -h`: the help of that command, never an error.
+    if argv.iter().any(|w| w == "--help" || w == "-h") {
+        let word = argv
+            .iter()
+            .find(|w| !w.starts_with('-'))
+            .map(String::as_str);
+        let text = meta::help_for(word);
+        writeln!(out, "{}", render::clean(&text)).map_err(|e| KitError::Io(e.to_string()))?;
+        return Ok(());
+    }
     let (argv_taken, timeout) = take_timeout(argv)?;
     let argv: &[String] = &argv_taken;
     let first = argv
