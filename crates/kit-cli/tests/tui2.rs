@@ -1,0 +1,570 @@
+//! TC-52..TC-60: the redesigned TUI (header estimate, table, colours, sort, filter, scrolling).
+mod common;
+use common::*;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kit_cli::tui::{Action, App};
+use kit_core::{Engine, Env, Scope};
+use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
+use ratatui::style::{Color, Modifier};
+use ratatui::Terminal;
+
+fn key(c: KeyCode) -> KeyEvent {
+    KeyEvent::new(c, KeyModifiers::NONE)
+}
+fn press(app: &mut App, keys: &str) {
+    for c in keys.chars() {
+        app.on_key(key(KeyCode::Char(c)));
+    }
+}
+fn app_for(sb: &Sb, scope: Scope) -> App {
+    App::new(Engine::new(Env::new(sb.home(), &sb.proj())), scope)
+}
+fn render(app: &mut App, w: u16, h: u16) -> Buffer {
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+    t.draw(|f| app.draw(f)).unwrap();
+    t.backend().buffer().clone()
+}
+fn rows(b: &Buffer) -> Vec<String> {
+    let w = b.area.width as usize;
+    b.content()
+        .chunks(w)
+        .map(|r| {
+            r.iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+fn text(b: &Buffer) -> String {
+    rows(b).join("\n")
+}
+fn row_of(b: &Buffer, needle: &str) -> (u16, String) {
+    let r = rows(b);
+    let i = r
+        .iter()
+        .position(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no row with {needle}\n{}", text(b)));
+    (i as u16, r[i].clone())
+}
+fn reversed_rows(b: &Buffer) -> Vec<u16> {
+    // rows 0..4 hold the tab bar, whose selected tab is reversed too
+    (4..b.area.height)
+        .filter(|y| (0..b.area.width).any(|x| b[(x, *y)].modifier.contains(Modifier::REVERSED)))
+        .collect()
+}
+fn tab_to(app: &mut App, tab: usize) {
+    while app.tab != tab {
+        app.on_key(key(KeyCode::Tab));
+    }
+}
+
+fn skills_sb() -> Sb {
+    let sb = Sb::new();
+    sb.skill("alpha", 318);
+    sb.skill("beta", 636);
+    sb.write(
+        &sb.user_settings(),
+        "{\n  \"skillOverrides\": {\n    \"beta\": \"off\"\n  }\n}\n",
+    );
+    sb.session("s1.jsonl", &[a(90_000)]);
+    sb
+}
+
+#[test]
+fn tc52_header_shows_now_and_after_and_updates_live() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    let t = text(&render(&mut app, 120, 30));
+    assert!(
+        t.contains("Start context: now ~90000 (45.0% of 200k, 9.0% of 1M)")
+            && t.contains("estimate"),
+        "{t}"
+    );
+    tab_to(&mut app, 2); // Skills: beta (200, off) first, then alpha (100, on)
+    let hdr = |app: &mut App| rows(&render(app, 120, 30))[3].clone();
+    press(&mut app, " "); // beta on
+    assert!(hdr(&mut app).contains("after ~90200"), "{}", hdr(&mut app));
+    app.on_key(key(KeyCode::Down));
+    press(&mut app, " "); // alpha off
+    assert!(hdr(&mut app).contains("after ~90100"), "{}", hdr(&mut app));
+    press(&mut app, " "); // alpha back on
+    assert!(hdr(&mut app).contains("after ~90200"));
+    app.on_key(key(KeyCode::Up));
+    press(&mut app, " "); // beta back off
+    assert!(
+        !hdr(&mut app).contains("after"),
+        "no pending change: no after figure"
+    );
+}
+
+#[test]
+fn tc53_table_is_aligned_and_right_aligned() {
+    let sb = Sb::new();
+    sb.skill("a", 16); // ~5 tokens
+    sb.skill("much-longer-skill-name", 382); // ~120
+    sb.skill("big", 15_264); // ~4800
+    sb.write(
+        &sb.home().join(".claude/skills/zero/SKILL.md"),
+        "---\nname: zero\n---\n",
+    );
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    let b = render(&mut app, 120, 30);
+    let (hy, header) = row_of(&b, "Tokens");
+    assert!(header.contains("Name") && header.contains("Kind") && header.contains("Source"));
+    let mut ends = Vec::new();
+    for (name, tok) in [
+        ("a ", "5"),
+        ("much-longer-skill-name", "120"),
+        ("big", "4800"),
+        ("zero", "0"),
+    ] {
+        let (y, line) = row_of(&b, name);
+        assert!(y > hy);
+        assert!(
+            !line.contains("/Users") && !line.contains("/var/") && !line.contains("/private"),
+            "short source only: {line}"
+        );
+        // x of the last digit of the token number (searched after the Kind column)
+        let kind_at = line.find("skill").unwrap() + "skill".len();
+        let rel = line[kind_at..].find(&format!("{tok} ")).unwrap();
+        let x = line[..kind_at + rel + tok.len()].chars().count() as u16;
+        ends.push(x);
+    }
+    assert!(
+        ends.windows(2).all(|w| w[0] == w[1]),
+        "tokens column right-aligned: {ends:?}"
+    );
+    // all rows start their box and name in the same cells
+    let name_x: Vec<usize> = ["a ", "big", "zero"]
+        .iter()
+        .map(|n| row_of(&b, n).1.find(n).unwrap())
+        .collect();
+    assert!(name_x.windows(2).all(|w| w[0] == w[1]), "{name_x:?}");
+}
+
+#[test]
+fn tc53_long_names_get_an_ellipsis_and_do_not_push_columns() {
+    let sb = Sb::new();
+    sb.skill("an-extremely-long-skill-name-that-cannot-possibly-fit-in-the-name-column-of-an-80-column-terminal", 200);
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    let b = render(&mut app, 80, 24);
+    let (y, line) = row_of(&b, "an-extremely");
+    assert!(line.contains('\u{2026}'), "{line}");
+    assert!(
+        line.chars().count() <= 80 && b[(79, y)].symbol() == "\u{2502}",
+        "right border stays in place: {line}"
+    );
+}
+
+#[test]
+fn tc54_colours_and_modifiers() {
+    let sb = Sb::new();
+    sb.skill("on-skill", 100);
+    sb.skill("off-skill", 100);
+    sb.write(
+        &sb.user_settings(),
+        "{\n  \"skillOverrides\": {\n    \"off-skill\": \"off\"\n  }\n}\n",
+    );
+    sb.write(
+        &sb.home().join("Library/Application Support/Claude/x.json"),
+        "{}",
+    );
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    app.on_key(key(KeyCode::Down)); // cursor on the second row so the first is not selected
+    let b = render(&mut app, 120, 30);
+    let (ya, _) = row_of(&b, "off-skill");
+    let (yb, _) = row_of(&b, "on-skill");
+    // rows are sorted by tokens then name: off-skill, on-skill; cursor on on-skill
+    assert!(ya < yb);
+    let box_fg = |y: u16| b[(1, y)].fg;
+    assert_eq!(box_fg(ya), Color::DarkGray, "disabled box is dim");
+    assert_eq!(
+        reversed_rows(&b),
+        vec![yb],
+        "only the selected row is reversed"
+    );
+    assert!(
+        (0..b.area.width)
+            .filter(|x| *x > 0 && *x < b.area.width - 1)
+            .all(|x| b[(x, yb)].modifier.contains(Modifier::REVERSED)),
+        "every cell of the selected row"
+    );
+    app.on_key(key(KeyCode::Up));
+    let b = render(&mut app, 120, 30);
+    let (yon, _) = row_of(&b, "on-skill");
+    assert_eq!(b[(1, yon)].fg, Color::Green, "enabled box is green");
+    // pending marker: yellow and bold
+    press(&mut app, " ");
+    app.on_key(key(KeyCode::Down)); // the cursor row carries no colours
+    let b = render(&mut app, 120, 30);
+    let (y, line) = row_of(&b, "off-skill");
+    let x = line.chars().position(|c| c == '*').unwrap() as u16;
+    assert_eq!(
+        (b[(x, y)].fg, b[(x, y)].modifier.contains(Modifier::BOLD)),
+        (Color::Yellow, true)
+    );
+    // experimental tag on a desktop tool
+    tab_to(&mut app, 4);
+    app.on_key(key(KeyCode::Down));
+    let b = render(&mut app, 120, 30);
+    let (y, line) = row_of(&b, "experimental");
+    let x = line.find("[experimental]").unwrap() as u16;
+    assert_eq!(b[(x + 1, y)].fg, Color::Yellow);
+    // an error shows as a red row
+    let sb2 = Sb::new();
+    sb2.write(&sb2.user_settings(), "{ not json");
+    let mut app2 = app_for(&sb2, Scope::User);
+    let b = render(&mut app2, 120, 30);
+    let (y, line) = row_of(&b, "invalid JSON");
+    let x = line.find("invalid").unwrap() as u16;
+    assert_eq!(b[(x, y)].fg, Color::Red);
+    // no fixed background: everything but the selected row has the default one
+    assert!(b.content().iter().all(|c| c.bg == Color::Reset));
+}
+
+fn named_skills(sb: &Sb, items: &[(&str, usize)]) {
+    for (n, l) in items {
+        sb.skill(n, *l);
+    }
+}
+
+#[test]
+fn tc55_sort_cycles_and_the_cursor_follows_the_item() {
+    let sb = Sb::new();
+    // listing line length -> tokens: 318 = 100, 954 = 300, 159 = 50
+    named_skills(
+        &sb,
+        &[("zeta", 318), ("alpha", 954), ("mid", 954), ("beta", 159)],
+    );
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    let order = |b: &Buffer| -> Vec<String> {
+        let r = rows(b);
+        ["alpha", "mid", "zeta", "beta"]
+            .iter()
+            .map(|n| {
+                (
+                    r.iter()
+                        .position(|l| {
+                            l.contains(&format!(" {n} ")) || l.contains(&format!(" {n}  "))
+                        })
+                        .unwrap(),
+                    n.to_string(),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_values()
+            .collect()
+    };
+    assert_eq!(
+        order(&render(&mut app, 120, 30)),
+        ["alpha", "mid", "zeta", "beta"]
+    );
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    let sel = |b: &Buffer| rows(b)[reversed_rows(b)[0] as usize].clone();
+    assert!(sel(&render(&mut app, 120, 30)).contains("beta"));
+    press(&mut app, "s");
+    let b = render(&mut app, 120, 30);
+    assert_eq!(
+        order(&b),
+        ["alpha", "mid", "zeta", "beta"]
+            .map(String::from)
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            .checked_sub(0)
+            .map(|_| vec![
+                "alpha".to_string(),
+                "beta".into(),
+                "mid".into(),
+                "zeta".into()
+            ])
+            .unwrap()
+    );
+    assert!(
+        text(&b).contains("sort: name") && sel(&b).contains("beta"),
+        "cursor stays on beta"
+    );
+    press(&mut app, "s");
+    let b = render(&mut app, 120, 30);
+    assert!(text(&b).contains("sort: tokens") && sel(&b).contains("beta"));
+}
+
+#[test]
+fn tc56_filter_prompt() {
+    let sb = Sb::new();
+    for n in [
+        "alpha", "alphabet", "beta", "gamma", "delta", "e1", "e2", "e3", "e4", "e5", "e6", "e7",
+    ] {
+        sb.skill(n, 100);
+    }
+    sb.write(
+        &sb.proj().join(".claude/skills/proj-only/SKILL.md"),
+        "---\nname: proj-only\ndescription: d\n---\n",
+    );
+    let mut app = app_for(&sb, Scope::Project);
+    tab_to(&mut app, 2);
+    let total = text(&render(&mut app, 120, 30));
+    assert!(total.contains("/13") || total.contains("13"), "{total}");
+    press(&mut app, "/alp");
+    let t = text(&render(&mut app, 120, 30));
+    assert!(t.contains("/alp_"), "{t}");
+    app.on_key(key(KeyCode::Enter));
+    let t = text(&render(&mut app, 120, 30));
+    assert!(
+        t.contains("alpha") && t.contains("alphabet") && !t.contains("gamma") && t.contains("2/13"),
+        "{t}"
+    );
+    press(&mut app, "/");
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Backspace));
+    }
+    press(&mut app, "PROJ-");
+    app.on_key(key(KeyCode::Enter));
+    let t = text(&render(&mut app, 120, 30));
+    assert!(
+        t.contains("proj-only") && t.contains("1/13"),
+        "case-insensitive: {t}"
+    );
+    press(&mut app, "/");
+    press(&mut app, "q"); // keys in the prompt are text
+    app.on_key(key(KeyCode::Esc));
+    let t = text(&render(&mut app, 120, 30));
+    assert!(
+        t.contains("alpha") && t.contains("gamma") && t.contains("row 1/13"),
+        "Esc clears the filter: {t}"
+    );
+    // zero matches
+    press(&mut app, "/zzz");
+    app.on_key(key(KeyCode::Enter));
+    let t = text(&render(&mut app, 120, 30));
+    assert!(t.contains("0/13") && t.contains("Start context"), "{t}");
+    // pending toggles in hidden rows still count in the header
+    app.on_key(key(KeyCode::Esc));
+    press(&mut app, " ");
+    press(&mut app, "/gam");
+    app.on_key(key(KeyCode::Enter));
+    assert!(text(&render(&mut app, 120, 30)).contains("pending: 1"));
+}
+
+#[test]
+fn tc57_scrolling_100_items_in_30_rows() {
+    let sb = Sb::new();
+    for i in 0..100 {
+        sb.skill(&format!("item{i:03}"), 100 + i * 7);
+    }
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    let check = |app: &mut App| -> Buffer {
+        let b = render(app, 100, 30);
+        let rv = reversed_rows(&b);
+        assert!(!rv.is_empty(), "the selected row is visible\n{}", text(&b));
+        let t = text(&b);
+        assert!(
+            t.contains("Start context")
+                && t.contains("Name")
+                && t.contains("Listed pieces on")
+                && t.contains("row "),
+            "{t}"
+        );
+        b
+    };
+    for _ in 0..99 {
+        app.on_key(key(KeyCode::Down));
+        check(&mut app);
+    }
+    app.on_key(key(KeyCode::Down)); // no wrap at the end
+    assert!(text(&check(&mut app)).contains("row 100/100"));
+    for _ in 0..99 {
+        app.on_key(key(KeyCode::Up));
+        check(&mut app);
+    }
+    app.on_key(key(KeyCode::Up));
+    assert!(text(&check(&mut app)).contains("row 1/100"));
+    app.on_key(key(KeyCode::End));
+    assert!(text(&check(&mut app)).contains("row 100/100"));
+    app.on_key(key(KeyCode::Home));
+    assert!(text(&check(&mut app)).contains("row 1/100"));
+    app.on_key(key(KeyCode::PageDown));
+    let t = text(&check(&mut app));
+    let pos = |t: &str| -> usize {
+        let i = t.find("row ").unwrap() + 4;
+        t[i..].split('/').next().unwrap().parse().unwrap()
+    };
+    let page = pos(&t) - 1;
+    assert!(
+        (18..=20).contains(&page),
+        "one page is the visible table rows, got {page}"
+    );
+    app.on_key(key(KeyCode::PageUp));
+    assert_eq!(pos(&text(&check(&mut app))), 1);
+    for _ in 0..50 {
+        app.on_key(key(KeyCode::PageDown));
+    }
+    assert_eq!(pos(&text(&check(&mut app))), 100);
+}
+
+#[test]
+fn tc58_robust_with_no_rows_filters_and_tiny_terminals() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    let t = text(&render(&mut app, 80, 24));
+    assert!(
+        t.contains("no items") && t.contains("Start context") && t.contains("25100"),
+        "{t}"
+    );
+    for k in [
+        KeyCode::Down,
+        KeyCode::Up,
+        KeyCode::PageDown,
+        KeyCode::PageUp,
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::Tab,
+        KeyCode::BackTab,
+        KeyCode::Enter,
+        KeyCode::Esc,
+        KeyCode::Backspace,
+    ] {
+        app.on_key(key(k));
+        render(&mut app, 80, 24);
+    }
+    for c in " upwynsq/?".chars() {
+        let act = app.on_key(key(KeyCode::Char(c)));
+        if act == Action::Quit {
+            break;
+        }
+        render(&mut app, 80, 24);
+    }
+    let mut app = app_for(&sb, Scope::User);
+    press(&mut app, "y");
+    assert!(text(&render(&mut app, 80, 24)).contains("nothing to write"));
+    // a filter hiding the selected row
+    let sb = Sb::new();
+    for i in 0..20 {
+        sb.skill(&format!("item{i:02}"), 100);
+    }
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    for _ in 0..15 {
+        app.on_key(key(KeyCode::Down));
+    }
+    press(&mut app, "/item0");
+    app.on_key(key(KeyCode::Enter));
+    let b = render(&mut app, 80, 24);
+    assert!(
+        !reversed_rows(&b).is_empty(),
+        "selection moved to a valid row"
+    );
+    press(&mut app, "/zzz");
+    app.on_key(key(KeyCode::Enter));
+    press(&mut app, " ");
+    app.on_key(key(KeyCode::Down));
+    render(&mut app, 80, 24);
+    app.on_key(key(KeyCode::Esc));
+    assert!(!reversed_rows(&render(&mut app, 80, 24)).is_empty());
+    for (w, h) in [(120, 30), (20, 5), (1, 1), (3, 2), (0, 0), (120, 30)] {
+        render(&mut app, w, h);
+    }
+}
+
+#[test]
+fn tc59_narrow_terminals_keep_the_estimate_and_help_lists_every_key() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    press(&mut app, " ");
+    for w in [120u16, 80, 60] {
+        let b = render(&mut app, w, 24);
+        let r = rows(&b);
+        assert!(r.iter().all(|l| l.chars().count() <= w as usize));
+        let t = text(&b);
+        assert!(
+            t.contains("now ~") && t.contains("after ~") || t.contains("~90200"),
+            "{w}: {t}"
+        );
+        assert!(t.contains("estimate") || t.contains("est."), "{w}: {t}");
+        if w <= 80 {
+            let last = r.iter().rev().find(|l| !l.trim().is_empty()).unwrap();
+            assert!(
+                last.chars().count() <= w as usize
+                    && !last.ends_with("fil")
+                    && !last.ends_with("re"),
+                "help line cut mid-word: {last}"
+            );
+        }
+    }
+    press(&mut app, "?");
+    let t = text(&render(&mut app, 120, 30));
+    for k in [
+        "Tab", "space", "PageUp", "Home", "Ctrl+C", "sort", "filter", "Colours",
+    ] {
+        assert!(t.contains(k), "help lists {k}\n{t}");
+    }
+    let sel_before = app.sel[2];
+    press(&mut app, "?");
+    assert!(text(&render(&mut app, 120, 30)).contains("Skills") && app.sel[2] == sel_before);
+}
+
+#[test]
+fn tc60_existing_keys_still_work() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    app.on_key(key(KeyCode::BackTab));
+    assert_eq!(app.tab, 5);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.tab, 0);
+    tab_to(&mut app, 2);
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 1);
+    press(&mut app, "pu");
+    assert_eq!(app.scope, Scope::User);
+    press(&mut app, "w");
+    press(&mut app, "n");
+    assert_eq!(app.pending_count(), 1);
+    press(&mut app, "wy");
+    assert_eq!(app.pending_count(), 0);
+    app.on_key(key(KeyCode::Char('x'))); // dismiss the "saved" message
+    assert_eq!(app.on_key(key(KeyCode::Char('q'))), Action::Quit);
+    assert_eq!(
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        Action::Interrupt
+    );
+}
+
+#[test]
+fn tc59_help_never_cuts_a_word_at_80_columns() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    press(&mut app, "?");
+    let t = text(&render(&mut app, 80, 24));
+    for w in ["scope", "filter", "estimates", "Colours"] {
+        assert!(t.contains(w), "{w} must be whole\n{t}");
+    }
+    assert!(
+        !t.contains("project sco\u{2502}") && !t.contains("sco\n"),
+        "{t}"
+    );
+}
+
+#[test]
+fn tc72_help_leaves_no_header_cells_behind() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    t.draw(|f| app.draw(f)).unwrap();
+    press(&mut app, "?");
+    t.draw(|f| app.draw(f)).unwrap();
+    let r = rows(t.backend().buffer());
+    let first = r.iter().find(|l| l.contains("switch tab")).unwrap();
+    assert!(!first.contains("switch tabs"), "{first}");
+}

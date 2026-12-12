@@ -1,0 +1,999 @@
+use crate::cli::{engine, Cli};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use kit_core::context::{self, Calibration, WhatIf, WINDOWS};
+use kit_core::{Change, Engine, Item, Kind, KitError, Scope, Target};
+use ratatui::backend::CrosstermBackend;
+use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{
+    Block, Borders, Cell, Clear, Paragraph, Row, Table, TableState, Tabs, Wrap,
+};
+use ratatui::{Frame, Terminal};
+use std::collections::BTreeMap;
+
+pub const TABS: [&str; 6] = [
+    "Plugins",
+    "MCP",
+    "Skills",
+    "Agents",
+    "Desktop tools",
+    "Built-in tools",
+];
+
+fn tab_kinds(tab: usize) -> &'static [Kind] {
+    match tab {
+        0 => &[Kind::Plugin],
+        1 => &[Kind::Mcp, Kind::Connector],
+        2 => &[Kind::Skill],
+        3 => &[Kind::Agent],
+        4 => &[Kind::Desktop],
+        _ => &[Kind::Tool],
+    }
+}
+
+/// Last two path components, so the file name stays visible in a narrow terminal.
+fn short(src: &str) -> String {
+    if src == "(not enabled in any file)" {
+        return "not set".to_string();
+    }
+    if !src.starts_with('/') {
+        return src.to_string();
+    }
+    let parts: Vec<&str> = src.rsplit('/').take(2).collect();
+    format!("{}/{}", parts[1], parts[0])
+}
+
+fn source_mark(s: &str) -> &'static str {
+    match s {
+        "measured" => "m",
+        "frontmatter" => "f",
+        "research" => "r",
+        _ => "?",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mode {
+    List,
+    Preview(String),
+    ConfirmQuit,
+    Message(String),
+    /// Typing a filter; Enter applies it, Esc clears it.
+    Filter(String),
+    Help,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Tokens,
+    Name,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    None,
+    Quit,
+    /// Ctrl+C: leave without writing, exit code 130.
+    Interrupt,
+}
+
+pub struct App {
+    pub engine: Engine,
+    pub scope: Scope,
+    pub tab: usize,
+    pub sel: [usize; 6],
+    pub mode: Mode,
+    pub sort: Sort,
+    pub filter: String,
+    /// Desired state per (scope, kind, name); only entries that differ from disk are kept.
+    pub pending: BTreeMap<(Scope, Kind, String), bool>,
+    cache: BTreeMap<Scope, Vec<Item>>,
+    cal: Calibration,
+    pub error: Option<String>,
+    /// Show the diff but never write (from --dry-run).
+    pub dry_run: bool,
+    /// With project scope, write the committed .claude/settings.json (from --shared).
+    pub shared: bool,
+    previewed: String,
+    table_state: TableState,
+    /// Rows visible in the table at the last draw (PageUp/PageDown step).
+    page: usize,
+}
+
+impl App {
+    pub fn new(engine: Engine, scope: Scope) -> App {
+        let cal = Calibration::load(&engine.env);
+        App {
+            engine,
+            scope,
+            tab: 0,
+            sel: [0; 6],
+            mode: Mode::List,
+            sort: Sort::Tokens,
+            filter: String::new(),
+            pending: BTreeMap::new(),
+            cache: BTreeMap::new(),
+            cal,
+            error: None,
+            dry_run: false,
+            shared: false,
+            previewed: String::new(),
+            table_state: TableState::default(),
+            page: 10,
+        }
+    }
+
+    fn items(&mut self, scope: Scope) -> &Vec<Item> {
+        if !self.cache.contains_key(&scope) {
+            match kit_core::items::load_with(&self.engine, scope, &self.cal) {
+                Ok(v) => {
+                    self.cache.insert(scope, v);
+                }
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    self.cache.insert(scope, Vec::new());
+                }
+            }
+        }
+        &self.cache[&scope]
+    }
+
+    /// Rows of the current tab after the filter and the sort.
+    pub fn visible(&mut self) -> Vec<Item> {
+        let kinds = tab_kinds(self.tab);
+        let s = self.scope;
+        let f = self.filter.to_lowercase();
+        let mut v: Vec<Item> = self
+            .items(s)
+            .iter()
+            .filter(|i| kinds.contains(&i.kind))
+            .filter(|i| {
+                f.is_empty()
+                    || i.name.to_lowercase().contains(&f)
+                    || i.source.to_lowercase().contains(&f)
+            })
+            .cloned()
+            .collect();
+        match self.sort {
+            Sort::Tokens => v.sort_by(|a, b| {
+                b.est_tokens
+                    .cmp(&a.est_tokens)
+                    .then_with(|| a.name.cmp(&b.name))
+            }),
+            Sort::Name => v.sort_by(|a, b| a.name.cmp(&b.name)),
+        }
+        v
+    }
+
+    fn total_in_tab(&mut self) -> usize {
+        let kinds = tab_kinds(self.tab);
+        let s = self.scope;
+        self.items(s)
+            .iter()
+            .filter(|i| kinds.contains(&i.kind))
+            .count()
+    }
+
+    pub fn effective(&self, scope: Scope, i: &Item) -> bool {
+        *self
+            .pending
+            .get(&(scope, i.kind, i.name.clone()))
+            .unwrap_or(&i.enabled)
+    }
+
+    pub fn total_tokens(&mut self) -> u64 {
+        let s = self.scope;
+        let items = self.items(s).clone();
+        items
+            .iter()
+            .filter(|i| self.effective(s, i))
+            .map(|i| i.est_tokens)
+            .sum()
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// (now, after) start-of-session context for the current scope.
+    pub fn context_now_after(&mut self) -> (context::Snapshot, Option<context::Snapshot>, String) {
+        let s = self.scope;
+        let items = self.items(s).clone();
+        let (now, method) = context::baseline(
+            &items,
+            &self.cal,
+            context::desktop_app_present(&self.engine.env),
+        );
+        let what: Vec<WhatIf> = self
+            .pending
+            .iter()
+            .filter(|((sc, _, _), _)| *sc == s)
+            .map(|((_, k, n), e)| WhatIf {
+                kind: *k,
+                name: n.clone(),
+                enable: *e,
+            })
+            .collect();
+        let d = context::delta(&items, &what).unwrap_or(0);
+        let after =
+            (!what.is_empty()).then(|| context::snapshot((now as i64 + d).max(0) as u64, &WINDOWS));
+        (context::snapshot(now, &WINDOWS), after, method)
+    }
+
+    fn clamp(&mut self) {
+        let n = self.visible().len();
+        self.sel[self.tab] = if n == 0 {
+            0
+        } else {
+            self.sel[self.tab].min(n - 1)
+        };
+    }
+
+    fn toggle(&mut self) {
+        let vis = self.visible();
+        let Some(item) = vis.get(self.sel[self.tab]) else {
+            return;
+        };
+        if item.controllable == "no" {
+            self.mode = Mode::Message(format!(
+                "{} cannot be changed at this scope: {}",
+                item.name,
+                item.note.clone().unwrap_or_default()
+            ));
+            return;
+        }
+        let key = (self.scope, item.kind, item.name.clone());
+        let now = self.effective(self.scope, item);
+        if now != item.enabled {
+            self.pending.remove(&key);
+        } else {
+            self.pending.insert(key, !now);
+        }
+    }
+
+    fn changes(&mut self) -> Vec<Change> {
+        let pend: Vec<_> = self.pending.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        pend.into_iter()
+            .map(|((scope, kind, name), enable)| {
+                let target = if scope == Scope::User {
+                    Target::User
+                } else if self.shared {
+                    Target::Shared
+                } else {
+                    Target::Local
+                };
+                Change {
+                    kind,
+                    name,
+                    enable,
+                    target,
+                }
+            })
+            .collect()
+    }
+
+    fn plan_text(plan: &kit_core::Plan) -> String {
+        let mut s = String::new();
+        for n in &plan.notes {
+            s.push_str(n);
+            s.push('\n');
+        }
+        for f in &plan.files {
+            s.push_str(&f.diff);
+            s.push('\n');
+        }
+        if plan.files.is_empty() {
+            s.push_str("no file would change\n");
+        }
+        s
+    }
+
+    fn preview(&mut self) {
+        let changes = self.changes();
+        if changes.is_empty() {
+            self.mode = Mode::Message("nothing to apply".into());
+            return;
+        }
+        match self.engine.plan(&changes) {
+            Ok(plan) => {
+                let text = Self::plan_text(&plan);
+                self.previewed = text.clone();
+                self.mode = Mode::Preview(text);
+            }
+            Err(e) => self.mode = Mode::Message(format!("error: {e}")),
+        }
+    }
+
+    /// Write exactly what was previewed. If the files changed since, show the new
+    /// diff first instead of writing something the user never saw.
+    fn confirm(&mut self) {
+        let changes = self.changes();
+        let plan = match self.engine.plan(&changes) {
+            Ok(p) => p,
+            Err(e) => {
+                self.mode = Mode::Message(format!("error: {e}"));
+                return;
+            }
+        };
+        let text = Self::plan_text(&plan);
+        if text != self.previewed {
+            self.previewed = text.clone();
+            self.mode = Mode::Preview(format!(
+                "The files changed since the last preview. Review this diff and press y again.\n\n{text}"
+            ));
+            return;
+        }
+        if self.dry_run {
+            self.mode = Mode::Message("dry run: nothing was written".into());
+            return;
+        }
+        match self.engine.commit(&plan) {
+            Ok(written) => {
+                let backups: Vec<String> = written
+                    .iter()
+                    .filter_map(|w| w.backup.as_ref())
+                    .map(|b| b.display().to_string())
+                    .collect();
+                self.pending.clear();
+                self.cache.clear();
+                self.mode = Mode::Message(format!(
+                    "saved {} file(s). backups: {}",
+                    written.len(),
+                    if backups.is_empty() {
+                        "none".into()
+                    } else {
+                        backups.join(", ")
+                    }
+                ));
+            }
+            Err(e) => self.mode = Mode::Message(format!("error: {e}")),
+        }
+    }
+
+    pub fn on_key(&mut self, k: KeyEvent) -> Action {
+        if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+            return Action::Interrupt; // never writes
+        }
+        match self.mode.clone() {
+            Mode::Message(_) | Mode::Help => self.mode = Mode::List,
+            Mode::Preview(_) => match k.code {
+                KeyCode::Char('y') => self.confirm(),
+                KeyCode::Char('n') | KeyCode::Esc => self.mode = Mode::List,
+                _ => {}
+            },
+            Mode::ConfirmQuit => match k.code {
+                KeyCode::Char('y') => return Action::Quit,
+                _ => self.mode = Mode::List,
+            },
+            Mode::Filter(mut buf) => {
+                match k.code {
+                    KeyCode::Enter => {
+                        self.filter = buf;
+                        self.mode = Mode::List;
+                    }
+                    KeyCode::Esc => {
+                        self.filter.clear();
+                        self.mode = Mode::List;
+                    }
+                    KeyCode::Backspace => {
+                        buf.pop();
+                        self.filter = buf.clone();
+                        self.mode = Mode::Filter(buf);
+                    }
+                    KeyCode::Char(c) => {
+                        buf.push(c);
+                        self.filter = buf.clone();
+                        self.mode = Mode::Filter(buf);
+                    }
+                    _ => {}
+                }
+                self.clamp();
+            }
+            Mode::List => {
+                let n = self.visible().len();
+                let tab = self.tab;
+                match k.code {
+                    KeyCode::Char('q') | KeyCode::Esc => {
+                        if !self.filter.is_empty() && k.code == KeyCode::Esc {
+                            self.filter.clear();
+                        } else if self.pending.is_empty() {
+                            return Action::Quit;
+                        } else {
+                            self.mode = Mode::ConfirmQuit;
+                        }
+                    }
+                    KeyCode::Tab | KeyCode::Right => self.tab = (self.tab + 1) % TABS.len(),
+                    KeyCode::BackTab | KeyCode::Left => {
+                        self.tab = (self.tab + TABS.len() - 1) % TABS.len()
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        self.sel[tab] = (self.sel[tab] + 1).min(n.saturating_sub(1))
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        self.sel[tab] = self.sel[tab].saturating_sub(1)
+                    }
+                    KeyCode::PageDown => {
+                        self.sel[tab] = (self.sel[tab] + self.page).min(n.saturating_sub(1))
+                    }
+                    KeyCode::PageUp => self.sel[tab] = self.sel[tab].saturating_sub(self.page),
+                    KeyCode::Home => self.sel[tab] = 0,
+                    KeyCode::End => self.sel[tab] = n.saturating_sub(1),
+                    KeyCode::Char(' ') => self.toggle(),
+                    KeyCode::Char('u') => self.scope = Scope::User,
+                    KeyCode::Char('p') => self.scope = Scope::Project,
+                    KeyCode::Char('s') => {
+                        // The cursor stays on the same item after the re-sort.
+                        let keep = self
+                            .visible()
+                            .get(self.sel[tab])
+                            .map(|i| (i.kind, i.name.clone()));
+                        self.sort = if self.sort == Sort::Tokens {
+                            Sort::Name
+                        } else {
+                            Sort::Tokens
+                        };
+                        if let Some((k, n)) = keep {
+                            if let Some(pos) = self
+                                .visible()
+                                .iter()
+                                .position(|i| i.kind == k && i.name == n)
+                            {
+                                self.sel[tab] = pos;
+                            }
+                        }
+                    }
+                    KeyCode::Char('y') => {
+                        if self.pending.is_empty() {
+                            self.mode = Mode::Message("nothing to write".into());
+                        }
+                    }
+                    KeyCode::Char('/') => self.mode = Mode::Filter(self.filter.clone()),
+                    KeyCode::Char('?') => self.mode = Mode::Help,
+                    KeyCode::Char('w') | KeyCode::Enter => self.preview(),
+                    _ => {}
+                }
+                self.clamp();
+            }
+        }
+        Action::None
+    }
+
+    pub fn draw(&mut self, f: &mut Frame) {
+        let area = f.area();
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3),
+                Constraint::Length(2),
+                Constraint::Min(3),
+                Constraint::Length(3),
+            ])
+            .split(area);
+        self.draw_tabs(f, rows[0]);
+        self.draw_context(f, rows[1]);
+        // Full-screen modes draw over what the header left in the same cells.
+        match self.mode {
+            Mode::Help => f.render_widget(
+                Clear,
+                Rect {
+                    x: area.x,
+                    y: rows[1].y,
+                    width: area.width,
+                    height: rows[1].height + rows[2].height + rows[3].height,
+                },
+            ),
+            Mode::List | Mode::Filter(_) => {}
+            _ => f.render_widget(Clear, rows[2]),
+        }
+        match self.mode.clone() {
+            Mode::Preview(text) => {
+                let p = Paragraph::new(diff_lines(&text))
+                    .wrap(Wrap { trim: false })
+                    .block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .title(" Diff preview: y = write, n/Esc = back "),
+                    );
+                f.render_widget(p, rows[2]);
+            }
+            Mode::Message(m) => {
+                f.render_widget(
+                    Paragraph::new(m).wrap(Wrap { trim: false }).block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .title(" Message (any key) "),
+                    ),
+                    rows[2],
+                );
+            }
+            Mode::ConfirmQuit => {
+                f.render_widget(
+                    Paragraph::new("You have unsaved changes. Discard them and quit? y = discard, any other key = keep editing")
+                        .style(Style::default().fg(Color::Yellow))
+                        .block(Block::default().borders(Borders::ALL).title(" Unsaved changes ")),
+                    rows[2],
+                );
+            }
+            Mode::Help => {
+                let t = "Tab / Shift+Tab / Left / Right   switch tab\n\
+                         Up / Down / j / k            move\n\
+                         PageUp / PageDown            one page\n\
+                         Home / End                   first / last row\n\
+                         space                        toggle the row\n\
+                         u / p                        user / project scope\n\
+                         s                            sort: tokens / name\n\
+                         /                            filter (Enter keep, Esc clear)\n\
+                         w or Enter                   review the diff, then y or n\n\
+                         q or Esc                     quit (asks if unsaved)\n\
+                         Ctrl+C                       quit at once, never writes\n\
+                         ?                            this help\n\n\
+                         Colours: green [x] on, grey off, yellow experimental,\n\
+                         yellow bold * pending, red error, reversed row = cursor.\n\
+                         Tokens: m measured, f listing line, r research, ? unknown.\n\
+                         All numbers are estimates (characters / 3.18).";
+                f.render_widget(
+                    Paragraph::new(t).wrap(Wrap { trim: false }).block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .title(" Keys (any key to close) "),
+                    ),
+                    // the help takes everything under the tab bar
+                    Rect {
+                        x: area.x,
+                        y: rows[1].y,
+                        width: area.width,
+                        height: rows[1].height + rows[2].height + rows[3].height,
+                    },
+                );
+            }
+            Mode::List | Mode::Filter(_) => self.draw_table(f, rows[2]),
+        }
+        self.draw_footer(f, rows[3]);
+    }
+
+    fn draw_tabs(&mut self, f: &mut Frame, area: Rect) {
+        let title = format!(
+            " kanban-kit  Scope: {}  pending: {} ",
+            self.scope.as_str(),
+            self.pending_count()
+        );
+        let tabs = Tabs::new(TABS.iter().map(|t| Line::from(*t)).collect::<Vec<_>>())
+            .select(self.tab)
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+            )
+            .block(Block::default().borders(Borders::ALL).title(title));
+        f.render_widget(tabs, area);
+    }
+
+    fn draw_context(&mut self, f: &mut Frame, area: Rect) {
+        let (now, after, method) = self.context_now_after();
+        let w = area.width as usize;
+        let full = |s: &context::Snapshot| {
+            format!(
+                "{:.1}% of 200k, {:.1}% of 1M",
+                s.pct["200000"], s.pct["1000000"]
+            )
+        };
+        let brief =
+            |s: &context::Snapshot| format!("{:.1}%, {:.1}%", s.pct["200000"], s.pct["1000000"]);
+        let tiny =
+            |s: &context::Snapshot| format!("{:.1}%/{:.1}%", s.pct["200000"], s.pct["1000000"]);
+        // Wider terminals get the long form; narrower ones fall back so now, after
+        // and the word "estimate" always fit on the first line.
+        let (head, delta_text) = match &after {
+            Some(a) => {
+                let d = a.tokens as i64 - now.tokens as i64;
+                let sign = if d >= 0 { "+" } else { "-" };
+                let dt = format!("{sign}{}", d.unsigned_abs());
+                let variants = [
+                    (
+                        format!("Start context: now ~{} ({})", now.tokens, full(&now)),
+                        format!("  ->  after ~{} ({}) {dt}", a.tokens, brief(a)),
+                    ),
+                    (
+                        format!("Start context: now ~{} ({})", now.tokens, brief(&now)),
+                        format!(" -> after ~{} ({}) {dt}", a.tokens, brief(a)),
+                    ),
+                    (
+                        format!("Context now ~{} ({})", now.tokens, tiny(&now)),
+                        format!(" -> ~{} ({}) {dt} est.", a.tokens, tiny(a)),
+                    ),
+                ];
+                variants
+                    .iter()
+                    .find(|(h, t)| h.chars().count() + t.chars().count() <= w)
+                    .cloned()
+                    .unwrap_or_else(|| variants[2].clone())
+            }
+            None => {
+                let variants = [
+                    (
+                        format!("Start context: now ~{} ({})", now.tokens, full(&now)),
+                        String::new(),
+                    ),
+                    (
+                        format!("Start context: now ~{} ({})", now.tokens, brief(&now)),
+                        String::new(),
+                    ),
+                    (
+                        format!("Context now ~{} ({}) est.", now.tokens, tiny(&now)),
+                        String::new(),
+                    ),
+                ];
+                variants
+                    .iter()
+                    .find(|(h, _)| h.chars().count() <= w)
+                    .cloned()
+                    .unwrap_or_else(|| variants[2].clone())
+            }
+        };
+        let mut l1 = vec![Span::styled(
+            head,
+            Style::default().add_modifier(Modifier::BOLD),
+        )];
+        if let Some(a) = &after {
+            let color = if a.tokens <= now.tokens {
+                Color::Green
+            } else {
+                Color::Red
+            };
+            l1.push(Span::styled(
+                delta_text,
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ));
+        }
+        let how = if method == "measured" {
+            "measured from your recent sessions"
+        } else {
+            "model: no transcripts found"
+        };
+        let l2 = Line::styled(
+            format!("(estimate; {how})"),
+            Style::default().fg(Color::DarkGray),
+        );
+        f.render_widget(Paragraph::new(vec![Line::from(l1), l2]), area);
+    }
+
+    fn draw_table(&mut self, f: &mut Frame, area: Rect) {
+        let vis = self.visible();
+        let total = self.total_in_tab();
+        let scope = self.scope;
+        let wide = area.width >= 110;
+        let (kind_w, tok_w, src_w): (u16, u16, u16) = if wide {
+            (22, 9, 28)
+        } else if area.width >= 70 {
+            (13, 9, 20)
+        } else {
+            (9, 8, 0)
+        };
+        let fixed = 3 + kind_w + tok_w + src_w;
+        let spacing = if src_w > 0 { 4 } else { 3 };
+        let name_w = area.width.saturating_sub(2 + fixed + spacing).max(8) as usize;
+        let page = (area.height.saturating_sub(3)) as usize; // 2 borders + the header row
+        self.page = page.max(1);
+        let selected = self.sel[self.tab].min(vis.len().saturating_sub(1));
+        let mut rows: Vec<Row> = Vec::new();
+        if self.error.is_some() {
+            // The message itself is drawn across the row after the table (see below).
+            rows.push(Row::new(vec![Cell::from("")]));
+        }
+        let err_rows = rows.len();
+        for (idx, i) in vis.iter().enumerate() {
+            let is_sel = idx == selected;
+            let plain = Style::default();
+            let eff = self.effective(scope, i);
+            let pend = eff != i.enabled;
+            let (box_, box_style) = if eff {
+                ("[x]", Style::default().fg(Color::Green))
+            } else {
+                ("[ ]", Style::default().fg(Color::DarkGray))
+            };
+            let base = if eff {
+                Style::default()
+            } else {
+                Style::default().fg(Color::DarkGray)
+            };
+            let name = if pend {
+                format!("{} *", i.name)
+            } else {
+                i.name.clone()
+            };
+            let name = truncate(&name, name_w);
+            let name_style = if pend {
+                base.fg(Color::Yellow).add_modifier(Modifier::BOLD)
+            } else {
+                base
+            };
+            let kind_text = match (i.controllable.as_str(), wide) {
+                ("experimental", true) => format!("{} [experimental]", kind_label(i.kind)),
+                ("experimental", false) => format!("{} [exp]", kind_label(i.kind)),
+                ("no", _) => format!("{} [ro]", kind_label(i.kind)),
+                _ => kind_label(i.kind).to_string(),
+            };
+            let kind_style = if i.controllable == "yes" {
+                base
+            } else {
+                Style::default().fg(Color::Yellow)
+            };
+            // The selected row is drawn reversed as a whole, so its cells carry no colours.
+            let st = |x: Style| if is_sel { plain } else { x };
+            let src_style = st(Style::default().fg(Color::DarkGray));
+            let mut cells = vec![
+                Cell::from(box_).style(st(box_style)),
+                Cell::from(name).style(st(name_style)),
+                Cell::from(kind_text).style(st(kind_style)),
+                Cell::from(
+                    Line::from(format!("{} {}", i.est_tokens, source_mark(&i.est_source)))
+                        .alignment(Alignment::Right),
+                )
+                .style(st(base)),
+            ];
+            if src_w > 0 {
+                cells.push(Cell::from(short_fit(&i.source, src_w as usize)).style(src_style));
+            }
+            rows.push(Row::new(cells));
+        }
+        if vis.is_empty() && err_rows == 0 {
+            let msg = if self.filter.is_empty() {
+                "no items"
+            } else {
+                "no items match the filter"
+            };
+            rows.push(Row::new(vec![
+                Cell::from(""),
+                Cell::from(msg).style(Style::default().fg(Color::DarkGray)),
+            ]));
+        }
+        let title = match (&self.mode, self.error.as_ref()) {
+            (_, Some(_)) => Line::styled(
+                format!(" {} ", TABS[self.tab]),
+                Style::default().fg(Color::Red),
+            ),
+            (Mode::Filter(b), _) => Line::styled(
+                format!(" /{b}_  ({}/{total} match) ", vis.len()),
+                Style::default().fg(Color::Yellow),
+            ),
+            _ => {
+                let sort = if self.sort == Sort::Tokens {
+                    "tokens"
+                } else {
+                    "name"
+                };
+                let pos = if vis.is_empty() { 0 } else { selected + 1 };
+                let flt = if self.filter.is_empty() {
+                    format!("row {pos}/{total}")
+                } else {
+                    format!("{}/{total} match \"{}\", row {pos}", vis.len(), self.filter)
+                };
+                Line::from(format!(" {}  {flt}  sort: {sort} ", TABS[self.tab]))
+            }
+        };
+        let mut widths = vec![
+            Constraint::Length(3),
+            Constraint::Min(8),
+            Constraint::Length(kind_w),
+            Constraint::Length(tok_w),
+        ];
+        let mut head = vec!["", "Name", "Kind", "Tokens"];
+        if src_w > 0 {
+            widths.push(Constraint::Length(src_w));
+            head.push("Source");
+        }
+        let header = Row::new(head).style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        );
+        let table = Table::new(rows, widths)
+            .header(header)
+            .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
+            .block(Block::default().borders(Borders::ALL).title(title));
+        if vis.is_empty() {
+            self.table_state.select(None);
+        } else {
+            self.table_state.select(Some(err_rows + selected));
+        }
+        f.render_stateful_widget(table, area, &mut self.table_state);
+        if let (Some(e), true) = (&self.error, area.height >= 4 && area.width > 4) {
+            let msg = truncate(&format!("! {}", shorten_paths(e)), area.width as usize - 2);
+            let r = Rect {
+                x: area.x + 1,
+                y: area.y + 2,
+                width: area.width - 2,
+                height: 1,
+            };
+            f.render_widget(
+                Paragraph::new(msg)
+                    .style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+                r,
+            );
+        }
+    }
+
+    fn draw_footer(&mut self, f: &mut Frame, area: Rect) {
+        let total = self.total_tokens();
+        let w = area.width as usize;
+        let keys = [
+            "Tab switch  space toggle  u/p scope  s sort  / filter  w review & apply  ? help  q quit",
+            "space toggle  / filter  w apply  ? help  q quit",
+            "space toggle  ? help  q quit",
+            "? help",
+        ]
+        .into_iter()
+        .find(|k| k.len() <= w)
+        .unwrap_or("? help");
+        let text = vec![
+            Line::from(vec![
+                Span::styled(
+                    match self.cal.fixed() {
+                        Some(x) => format!(
+                            "Listed pieces on: ~{total} tokens (estimate)   Not switchable: ~{} (system prompt, environment)",
+                            x.total()
+                        ),
+                        None => format!("Listed pieces on: ~{total} tokens (estimate)"),
+                    },
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    if w >= 100 {
+                        "   m=measured f=frontmatter r=research ?=unknown"
+                    } else {
+                        ""
+                    },
+                    Style::default().fg(Color::DarkGray),
+                ),
+            ]),
+            Line::styled(keys, Style::default().fg(Color::DarkGray)),
+        ];
+        f.render_widget(
+            Paragraph::new(text).block(Block::default().borders(Borders::TOP)),
+            area,
+        );
+    }
+}
+
+/// Short source text that fits `w` columns: two path components, else the file name.
+fn short_fit(src: &str, w: usize) -> String {
+    let s = short(src);
+    if s.chars().count() <= w {
+        return s;
+    }
+    let file = s.rsplit('/').next().unwrap_or(&s).to_string();
+    truncate(&file, w)
+}
+
+/// Replace absolute paths in an error message by their short form.
+fn shorten_paths(msg: &str) -> String {
+    msg.split(' ')
+        .map(|w| match w.strip_prefix('/') {
+            Some(_) => {
+                let (path, tail) = match w.strip_suffix(':') {
+                    Some(p) => (p, ":"),
+                    None => (w, ""),
+                };
+                format!("{}{tail}", short(path))
+            }
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Cut to `max` display columns, ending in an ellipsis when something was cut.
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let keep = max.saturating_sub(1);
+    let mut t: String = s.chars().take(keep).collect();
+    t.push('\u{2026}');
+    t
+}
+
+fn kind_label(k: Kind) -> &'static str {
+    match k {
+        Kind::Desktop => "desktop",
+        other => other.as_str(),
+    }
+}
+
+/// Colour a unified diff: added green, removed red, hunk headers cyan.
+fn diff_lines(text: &str) -> Vec<Line<'static>> {
+    text.lines()
+        .map(|l| {
+            let style = if l.starts_with("+++") || l.starts_with("---") {
+                Style::default().add_modifier(Modifier::BOLD)
+            } else if l.starts_with('+') {
+                Style::default().fg(Color::Green)
+            } else if l.starts_with('-') {
+                Style::default().fg(Color::Red)
+            } else if l.starts_with("@@") {
+                Style::default().fg(Color::Cyan)
+            } else if l.starts_with("warning") {
+                Style::default().fg(Color::Yellow)
+            } else {
+                Style::default()
+            };
+            Line::styled(l.to_string(), style)
+        })
+        .collect()
+}
+
+static TERMINATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn on_terminate(_: libc::c_int) {
+    TERMINATE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn run(cli: &Cli) -> Result<(), KitError> {
+    let eng = engine(cli)?;
+    let mut app = App::new(eng, cli.scope());
+    app.dry_run = cli.dry_run;
+    app.shared = cli.shared;
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = disable_raw_mode();
+        let _ = crossterm::execute!(std::io::stdout(), LeaveAlternateScreen);
+        prev_hook(info);
+    }));
+    // SIGTERM / SIGHUP end the loop like Ctrl+C so the terminal is always restored.
+    unsafe {
+        libc::signal(
+            libc::SIGTERM,
+            on_terminate as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGHUP,
+            on_terminate as *const () as libc::sighandler_t,
+        );
+    }
+    enable_raw_mode().map_err(|e| KitError::Io(e.to_string()))?;
+    let mut out = std::io::stdout();
+    if let Err(e) = crossterm::execute!(out, EnterAlternateScreen) {
+        let _ = disable_raw_mode();
+        return Err(KitError::Io(e.to_string()));
+    }
+    let res = (|| -> std::io::Result<bool> {
+        let mut term = Terminal::new(CrosstermBackend::new(std::io::stdout()))?;
+        let mut dirty = true;
+        loop {
+            if dirty {
+                term.draw(|f| app.draw(f))?;
+                dirty = false;
+            }
+            if TERMINATE.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(true);
+            }
+            if !event::poll(std::time::Duration::from_millis(100))? {
+                continue;
+            }
+            match event::read()? {
+                Event::Key(k) if k.kind == KeyEventKind::Press => {
+                    match app.on_key(k) {
+                        Action::Quit => return Ok(false),
+                        Action::Interrupt => return Ok(true),
+                        Action::None => {}
+                    }
+                    dirty = true;
+                }
+                Event::Resize(..) => dirty = true,
+                _ => {}
+            }
+        }
+    })();
+    // Always restore the terminal, even when the loop failed.
+    let _ = disable_raw_mode();
+    let _ = crossterm::execute!(std::io::stdout(), LeaveAlternateScreen);
+    match res {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(KitError::Interrupted),
+        Err(e) => Err(KitError::Io(e.to_string())),
+    }
+}

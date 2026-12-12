@@ -1,0 +1,735 @@
+use crate::desktop;
+use crate::error::{KitError, Result};
+use crate::jsondoc::{ensure_arr, ensure_obj, get_path, str_list};
+use crate::names;
+use crate::paths::Env;
+use crate::plan::Docs;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+pub const ALL_CONNECTORS: &str = "all connectors";
+/// Built-in MCP servers that are off until enabled (enabledMcpServers).
+pub const DEFAULT_OFF_MCP: &[&str] = &["computer-use"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Plugin,
+    Mcp,
+    Skill,
+    Agent,
+    Connector,
+    #[serde(rename = "desktop_tool")]
+    Desktop,
+    /// A Claude Code built-in tool (Artifact, Workflow, ...): `permissions.deny` removes
+    /// it from the request, measured with `claude -p` (docs/research/06).
+    Tool,
+}
+
+impl Kind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Kind::Plugin => "plugin",
+            Kind::Mcp => "mcp",
+            Kind::Skill => "skill",
+            Kind::Agent => "agent",
+            Kind::Connector => "connector",
+            Kind::Desktop => "desktop",
+            Kind::Tool => "tool",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Target {
+    /// ~/.claude/settings.json
+    User,
+    /// <main checkout>/.claude/settings.local.json
+    Local,
+    /// <toplevel>/.claude/settings.json (committed, shared with the team)
+    Shared,
+}
+
+#[derive(Clone, Debug)]
+pub struct Change {
+    pub kind: Kind,
+    pub name: String,
+    pub enable: bool,
+    pub target: Target,
+}
+
+pub fn target_path(env: &Env, t: Target) -> PathBuf {
+    match t {
+        Target::User => env.user_settings(),
+        Target::Local => env.local_settings(),
+        Target::Shared => env.shared_settings(),
+    }
+}
+
+/// Settings files whose deny rules apply to a change at this target.
+fn rule_files(env: &Env, t: Target) -> Vec<PathBuf> {
+    match t {
+        Target::User => vec![env.user_settings()],
+        _ => vec![
+            env.user_settings(),
+            env.shared_settings(),
+            env.local_settings(),
+        ],
+    }
+}
+
+pub fn apply(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    if !(ch.kind == Kind::Connector && ch.name == ALL_CONNECTORS) {
+        names::validate(ch.kind, &ch.name)?;
+    }
+    if ch.target == Target::Shared {
+        notes.push(
+            "warning: this writes the committed .claude/settings.json and affects your whole team"
+                .into(),
+        );
+    }
+    match ch.kind {
+        Kind::Plugin => plugin(docs, ch, notes),
+        Kind::Skill => skill(docs, ch, notes),
+        Kind::Agent => {
+            let rules = vec![format!("Agent({})", ch.name), format!("Task({})", ch.name)];
+            toggle_deny(docs, ch, &rules, notes)
+        }
+        Kind::Desktop => {
+            let Some(tool) = desktop::find(&ch.name) else {
+                return Err(KitError::User(format!(
+                    "unknown desktop tool {:?}",
+                    ch.name
+                )));
+            };
+            if !tool.lever {
+                return Err(KitError::User(format!(
+                    "{}: {}. No settings file can switch it off, so kanban-kit does not write anything",
+                    tool.name, tool.note
+                )));
+            }
+            notes.push(desktop::EXPERIMENTAL.into());
+            let rules = vec![format!("mcp__{}", ch.name)];
+            toggle_deny(docs, ch, &rules, notes)
+        }
+        Kind::Tool => {
+            if ch.name.starts_with("mcp__") || ch.name.contains('(') {
+                return Err(KitError::User(format!(
+                    "{:?} is not a built-in tool name (MCP servers and agents have their own kinds)",
+                    ch.name
+                )));
+            }
+            if CORE_TOOLS.contains(&ch.name.as_str()) && !ch.enable {
+                notes.push(format!(
+                    "warning: {} is a core tool; Claude Code cannot do most work without it",
+                    ch.name
+                ));
+            }
+            toggle_deny(docs, ch, std::slice::from_ref(&ch.name), notes)
+        }
+        Kind::Connector if ch.name == ALL_CONNECTORS => all_connectors(docs, ch, notes),
+        Kind::Connector => mcp_in_claude_json(docs, ch, notes),
+        Kind::Mcp => mcp(docs, ch, notes),
+    }
+}
+
+/// Tools Claude Code needs for almost every task; turning them off is allowed but warned.
+pub const CORE_TOOLS: [&str; 7] = [
+    "Read",
+    "Edit",
+    "Write",
+    "Bash",
+    "Skill",
+    "ToolSearch",
+    "Agent",
+];
+
+fn state(enable: bool) -> &'static str {
+    if enable {
+        "enabled"
+    } else {
+        "disabled"
+    }
+}
+
+/// A plugin at user scope is simply set. At a project scope an entry exists only when it
+/// differs from what the lower scopes explicitly say (user < shared < local):
+/// switching a plugin back to what the user setting gives removes the override instead of
+/// pinning it, so the project keeps following the user setting afterwards.
+fn plugin(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    let tp = target_path(docs.env, ch.target);
+    let cur = {
+        let doc = docs.get(&tp, true)?;
+        get_path(&doc.value, &["enabledPlugins", &ch.name]).and_then(Value::as_bool)
+    };
+    let mut inherited: Option<bool> = None;
+    for t in [Target::User, Target::Shared] {
+        if rank(t) >= rank(ch.target) {
+            continue;
+        }
+        let p = target_path(docs.env, t);
+        let d = docs.get(&p, true)?;
+        if let Some(v) = get_path(&d.value, &["enabledPlugins", &ch.name]).and_then(Value::as_bool)
+        {
+            inherited = Some(v);
+        }
+    }
+    let has_lower = ch.target != Target::User;
+    if cur == Some(ch.enable) || (has_lower && cur.is_none() && inherited == Some(ch.enable)) {
+        notes.push(format!(
+            "no change: plugin {} is already {} in {}",
+            ch.name,
+            state(ch.enable),
+            if cur.is_some() {
+                tp.display().to_string()
+            } else {
+                "the settings it inherits".to_string()
+            }
+        ));
+        return Ok(());
+    }
+    let doc = docs.get(&tp, true)?;
+    if has_lower && inherited == Some(ch.enable) {
+        // the entry (the opposite of what is wanted) only overrides the lower scope: drop it
+        let m = ensure_obj(&mut doc.value, &["enabledPlugins"])?;
+        m.shift_remove(&ch.name);
+        if m.is_empty() {
+            doc.value
+                .as_object_mut()
+                .expect("object")
+                .shift_remove("enabledPlugins");
+        }
+        notes.push(format!(
+            "removed the override of {} in {}: it now follows the lower scope ({})",
+            ch.name,
+            tp.display(),
+            state(ch.enable)
+        ));
+        return Ok(());
+    }
+    ensure_obj(&mut doc.value, &["enabledPlugins"])?
+        .insert(ch.name.clone(), Value::Bool(ch.enable));
+    Ok(())
+}
+
+/// Files in precedence order, lowest first (user < shared < local).
+fn rank(t: Target) -> u8 {
+    match t {
+        Target::User => 0,
+        Target::Shared => 1,
+        Target::Local => 2,
+    }
+}
+
+/// Is there a user or project skill whose frontmatter `name` is this?
+fn is_local_skill(env: &Env, name: &str) -> bool {
+    [env.user_skills(), env.project_skills()].iter().any(|dir| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                crate::estimate::frontmatter_name(&e.path().join("SKILL.md")).as_deref()
+                    == Some(name)
+            })
+    })
+}
+
+/// The folder name of the local skill whose frontmatter `name` is this.
+fn skill_folder(env: &Env, name: &str) -> Option<String> {
+    [env.user_skills(), env.project_skills()]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .find(|e| {
+            crate::estimate::frontmatter_name(&e.path().join("SKILL.md")).as_deref() == Some(name)
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+}
+
+fn skill(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    if ch.name.contains(':') && !is_local_skill(docs.env, &ch.name) {
+        return Err(KitError::User(format!(
+            "{} is a plugin skill; skillOverrides does not apply to plugin skills, toggle the plugin instead",
+            ch.name
+        )));
+    }
+    let tp = target_path(docs.env, ch.target);
+    let rule = format!("skillOverrides.{}", ch.name);
+    let cur = {
+        let doc = docs.get(&tp, true)?;
+        get_path(&doc.value, &["skillOverrides", &ch.name])
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    if cur.is_none() {
+        disown(docs, &tp, &rule)?; // stale record of a value that is gone
+    }
+    // An override keyed by the folder name (not the frontmatter name) counts too.
+    let mut alias_cleared = false;
+    if ch.enable {
+        if let Some(folder) = skill_folder(docs.env, &ch.name).filter(|f| *f != ch.name) {
+            let doc = docs.get(&tp, true)?;
+            let off = get_path(&doc.value, &["skillOverrides", &folder]).and_then(Value::as_str)
+                == Some("off");
+            if off {
+                let m = ensure_obj(&mut doc.value, &["skillOverrides"])?;
+                m.shift_remove(&folder);
+                if m.is_empty() {
+                    doc.value
+                        .as_object_mut()
+                        .expect("object")
+                        .shift_remove("skillOverrides");
+                }
+                alias_cleared = true;
+            }
+        }
+    }
+    if ch.enable {
+        if cur.as_deref() == Some("off") {
+            let prev = owned_prev(docs, &tp, &rule)?;
+            let doc = docs.get(&tp, true)?;
+            let m = ensure_obj(&mut doc.value, &["skillOverrides"])?;
+            match prev {
+                Some(p) => {
+                    m.insert(ch.name.clone(), p);
+                }
+                None => {
+                    m.shift_remove(&ch.name);
+                }
+            }
+            if m.is_empty() {
+                doc.value
+                    .as_object_mut()
+                    .expect("object")
+                    .shift_remove("skillOverrides");
+            }
+            disown(docs, &tp, &rule)?;
+            return Ok(());
+        }
+        // Not off here; is it off at a lower-precedence scope?
+        let mut off_at: Option<PathBuf> = None;
+        for t in [Target::User, Target::Shared] {
+            if rank(t) >= rank(ch.target) {
+                continue;
+            }
+            let p = target_path(docs.env, t);
+            let d = docs.get(&p, true)?;
+            if get_path(&d.value, &["skillOverrides", &ch.name]).and_then(Value::as_str)
+                == Some("off")
+            {
+                off_at = Some(p);
+            }
+        }
+        match off_at {
+            Some(p) => {
+                let doc = docs.get(&tp, true)?;
+                ensure_obj(&mut doc.value, &["skillOverrides"])?
+                    .insert(ch.name.clone(), json!("on"));
+                notes.push(format!(
+                    "{} is off in {}; wrote \"on\" here to override it",
+                    ch.name,
+                    p.display()
+                ));
+            }
+            None if alias_cleared => {}
+            None => notes.push(format!(
+                "no change: skill {} is already enabled in {}",
+                ch.name,
+                tp.display()
+            )),
+        }
+    } else {
+        if cur.as_deref() == Some("off") {
+            notes.push(format!(
+                "no change: skill {} is already disabled in {}",
+                ch.name,
+                tp.display()
+            ));
+            return Ok(());
+        }
+        let prev = cur.map(Value::String);
+        let doc = docs.get(&tp, true)?;
+        ensure_obj(&mut doc.value, &["skillOverrides"])?.insert(ch.name.clone(), json!("off"));
+        if prev.is_some() {
+            own(docs, &tp, &rule, prev)?; // remember the user's value so enable can restore it
+        }
+    }
+    Ok(())
+}
+
+// ---- ownership of rules the tool added (sidecar manifest) -----------------
+
+fn manifest_entry(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Value>> {
+    let mp = docs.env.manifest();
+    let d = docs.get(&mp, false)?;
+    let f = file.to_string_lossy().into_owned();
+    Ok(d.value
+        .get("owned")
+        .and_then(Value::as_array)
+        .and_then(|a| {
+            a.iter()
+                .find(|e| e["file"] == f.as_str() && e["rule"] == rule)
+                .cloned()
+        }))
+}
+
+fn owned(docs: &mut Docs, file: &Path, rule: &str) -> Result<bool> {
+    Ok(manifest_entry(docs, file, rule)?.is_some())
+}
+
+/// The value the user had before the tool changed it, when one was recorded.
+fn owned_prev(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Value>> {
+    Ok(manifest_entry(docs, file, rule)?.and_then(|e| e.get("prev").cloned()))
+}
+
+fn own(docs: &mut Docs, file: &Path, rule: &str, prev: Option<Value>) -> Result<()> {
+    if owned(docs, file, rule)? {
+        return Ok(());
+    }
+    let mp = docs.env.manifest();
+    let d = docs.get(&mp, false)?;
+    let mut e = json!({"file": file.to_string_lossy(), "rule": rule});
+    if let Some(p) = prev {
+        e["prev"] = p;
+    }
+    ensure_arr(&mut d.value, &[], "owned")?.push(e);
+    Ok(())
+}
+
+fn disown(docs: &mut Docs, file: &Path, rule: &str) -> Result<()> {
+    if !owned(docs, file, rule)? {
+        return Ok(()); // nothing recorded: do not create a manifest just to empty it
+    }
+    let mp = docs.env.manifest();
+    let d = docs.get(&mp, false)?;
+    let f = file.to_string_lossy().into_owned();
+    ensure_arr(&mut d.value, &[], "owned")?
+        .retain(|e| !(e["file"] == f.as_str() && e["rule"] == rule));
+    Ok(())
+}
+
+fn not_owned(rule: &str, path: &Path) -> KitError {
+    KitError::User(format!(
+        "{rule} in {} is not recorded as added by kanban-kit (you or another tool added it); remove it by hand",
+        path.display()
+    ))
+}
+
+fn toggle_deny(
+    docs: &mut Docs,
+    ch: &Change,
+    rules: &[String],
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let target = target_path(docs.env, ch.target);
+    let files = rule_files(docs.env, ch.target);
+    // A recorded rule that is no longer in the file was removed by hand: forget it,
+    // so a rule the user adds later is never mistaken for ours.
+    let in_target = {
+        let d = docs.get(&target, true)?;
+        str_list(&d.value, &["permissions"], "deny")
+    };
+    for r in rules {
+        if !in_target.contains(r) {
+            disown(docs, &target, r)?;
+        }
+    }
+    let mut present: Vec<(PathBuf, String)> = Vec::new();
+    for p in &files {
+        let d = docs.get(p, true)?;
+        let list = str_list(&d.value, &["permissions"], "deny");
+        for r in rules {
+            if list.contains(r) {
+                present.push((p.clone(), r.clone()));
+            }
+        }
+    }
+    if !ch.enable {
+        if let Some((p, r)) = present.first() {
+            notes.push(format!(
+                "no change: {} is already disabled ({r} in {})",
+                ch.name,
+                p.display()
+            ));
+            return Ok(());
+        }
+        let d = docs.get(&target, true)?;
+        ensure_arr(&mut d.value, &["permissions"], "deny")?.push(json!(rules[0]));
+        own(docs, &target, &rules[0], None)?;
+        return Ok(());
+    }
+    if present.is_empty() {
+        notes.push(format!("no change: {} is already enabled", ch.name));
+        return Ok(());
+    }
+    let mut removed = false;
+    for (p, r) in present.iter().filter(|(p, _)| *p == target) {
+        if !owned(docs, &target, r)? {
+            return Err(not_owned(r, p));
+        }
+        let d = docs.get(&target, true)?;
+        let arr = ensure_arr(&mut d.value, &["permissions"], "deny")?;
+        // Remove ONE occurrence: an identical copy the user added stays.
+        if let Some(i) = arr.iter().position(|x| x.as_str() == Some(r)) {
+            arr.remove(i);
+        }
+        let copies_left = arr.iter().filter(|x| x.as_str() == Some(r)).count();
+        let perms = ensure_obj(&mut d.value, &["permissions"])?;
+        if perms
+            .get("deny")
+            .and_then(Value::as_array)
+            .map(|a| a.is_empty())
+            .unwrap_or(false)
+        {
+            perms.shift_remove("deny");
+        }
+        if perms.is_empty() {
+            d.value
+                .as_object_mut()
+                .expect("object")
+                .shift_remove("permissions");
+        }
+        disown(docs, &target, r)?;
+        removed = true;
+        if copies_left > 0 {
+            notes.push(format!(
+                "{} is still disabled: another identical {r} (not added by kanban-kit) remains in {}",
+                ch.name,
+                p.display()
+            ));
+        }
+    }
+    if let Some((p, r)) = present.iter().find(|(p, _)| *p != target) {
+        if removed {
+            notes.push(format!(
+                "{} is still disabled: {r} is also in {}",
+                ch.name,
+                p.display()
+            ));
+        } else {
+            return Err(KitError::User(format!(
+                "denied at {}; a deny rule cannot be overridden from another scope, edit that file instead",
+                p.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn all_connectors(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    let target = target_path(docs.env, ch.target);
+    let rule = "disableClaudeAiConnectors";
+    let cur_v = {
+        let d = docs.get(&target, true)?;
+        d.value.get(rule).cloned()
+    };
+    let cur = cur_v.as_ref().and_then(Value::as_bool).unwrap_or(false);
+    if cur_v != Some(Value::Bool(true)) {
+        disown(docs, &target, rule)?;
+    }
+    if !ch.enable {
+        if cur {
+            notes.push(format!(
+                "no change: connectors are already disabled in {}",
+                target.display()
+            ));
+            return Ok(());
+        }
+        let d = docs.get(&target, true)?;
+        d.value
+            .as_object_mut()
+            .expect("object")
+            .insert(rule.into(), Value::Bool(true));
+        own(docs, &target, rule, cur_v)?; // keeps an explicit `false` to restore
+    } else {
+        if !cur {
+            notes.push("no change: connectors are already enabled".into());
+            return Ok(());
+        }
+        if !owned(docs, &target, rule)? {
+            return Err(not_owned(rule, &target));
+        }
+        let prev = owned_prev(docs, &target, rule)?;
+        let d = docs.get(&target, true)?;
+        let m = d.value.as_object_mut().expect("object");
+        match prev {
+            Some(p) => {
+                m.insert(rule.into(), p);
+            }
+            None => {
+                m.shift_remove(rule);
+            }
+        }
+        disown(docs, &target, rule)?;
+    }
+    Ok(())
+}
+
+// ---- MCP ------------------------------------------------------------------
+
+fn only_project(ch: &Change) -> Result<()> {
+    if ch.target == Target::User {
+        return Err(KitError::User(
+            "MCP servers can only be switched per project (Claude Code has no user-wide switch); use --scope project".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn mcp_json_servers(env: &Env) -> Vec<String> {
+    crate::estimate::read_bounded(&env.mcp_json(), 4 * 1024 * 1024)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| {
+            v.get("mcpServers")
+                .and_then(Value::as_object)
+                .map(|m| m.keys().cloned().collect())
+        })
+        .unwrap_or_default()
+}
+
+fn has(v: &Value, p: &[&str], key: &str, name: &str) -> bool {
+    str_list(v, p, key).iter().any(|x| x == name)
+}
+
+fn push(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
+    ensure_arr(v, p, key)?.push(json!(name));
+    Ok(())
+}
+
+fn remove(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
+    ensure_arr(v, p, key)?.retain(|x| x.as_str() != Some(name));
+    Ok(())
+}
+
+fn mcp(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    only_project(ch)?;
+    if mcp_json_servers(docs.env).contains(&ch.name) {
+        return mcp_json_server(docs, ch, notes);
+    }
+    mcp_in_claude_json(docs, ch, notes)
+}
+
+/// A server defined in .mcp.json: switched with the approval lists of a settings file.
+fn mcp_json_server(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    let target = target_path(docs.env, ch.target);
+    let (d, e) = ("disabledMcpjsonServers", "enabledMcpjsonServers");
+    let doc = docs.get(&target, true)?;
+    let mut changed = false;
+    if ch.enable {
+        if has(&doc.value, &[], d, &ch.name) {
+            remove(&mut doc.value, &[], d, &ch.name)?;
+            changed = true;
+        }
+        if !has(&doc.value, &[], e, &ch.name) {
+            push(&mut doc.value, &[], e, &ch.name)?;
+            changed = true;
+        }
+        let others: Vec<PathBuf> = rule_files(docs.env, ch.target)
+            .into_iter()
+            .filter(|p| *p != target)
+            .collect();
+        for p in others {
+            let od = docs.get(&p, true)?;
+            if has(&od.value, &[], d, &ch.name) {
+                notes.push(format!(
+                    "{} is still rejected: it is in disabledMcpjsonServers of {}",
+                    ch.name,
+                    p.display()
+                ));
+            }
+        }
+    } else {
+        if !has(&doc.value, &[], d, &ch.name) {
+            push(&mut doc.value, &[], d, &ch.name)?;
+            changed = true;
+        }
+        if has(&doc.value, &[], e, &ch.name) {
+            remove(&mut doc.value, &[], e, &ch.name)?;
+            changed = true;
+        }
+    }
+    if !changed {
+        notes.push(format!(
+            "no change: mcp {} is already {}",
+            ch.name,
+            state(ch.enable)
+        ));
+    }
+    Ok(())
+}
+
+pub fn find_project_key(v: &Value, pk: &str) -> Option<String> {
+    let projects = v.get("projects")?.as_object()?;
+    projects
+        .keys()
+        .find(|k| {
+            k.as_str() == pk
+                || Path::new(k.as_str())
+                    .canonicalize()
+                    .ok()
+                    .map(|c| c.to_string_lossy() == pk)
+                    .unwrap_or(false)
+        })
+        .cloned()
+}
+
+/// MCP servers and claude.ai connectors: lists inside projects[<path>] of ~/.claude.json.
+fn mcp_in_claude_json(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    only_project(ch)?;
+    let cj = docs.env.claude_json();
+    if !cj.exists() {
+        return Err(KitError::User(format!(
+            "{} not found; start Claude Code once so it creates it",
+            cj.display()
+        )));
+    }
+    let pk = docs.env.project_key();
+    let doc = docs.get(&cj, true)?;
+    let key = find_project_key(&doc.value, &pk);
+    let default_off = DEFAULT_OFF_MCP.contains(&ch.name.as_str());
+    if key.is_none() && ch.enable && !default_off {
+        notes.push(format!(
+            "no change: {} has no entry for this project, so nothing is disabled",
+            cj.display()
+        ));
+        return Ok(());
+    }
+    if key.is_none() {
+        notes.push(format!(
+            "warning: {} has no entry for {pk}; a new one is added. Which key Claude Code uses for a worktree or a symlinked path is not verified, so check with `claude mcp list`",
+            cj.display()
+        ));
+    }
+    let key = key.unwrap_or(pk);
+    let p = ["projects", key.as_str()];
+    let mut changed = false;
+    if default_off {
+        if ch.enable {
+            if !has(&doc.value, &p, "enabledMcpServers", &ch.name) {
+                push(&mut doc.value, &p, "enabledMcpServers", &ch.name)?;
+                changed = true;
+            }
+        } else if has(&doc.value, &p, "enabledMcpServers", &ch.name) {
+            remove(&mut doc.value, &p, "enabledMcpServers", &ch.name)?;
+            changed = true;
+        }
+    } else if ch.enable {
+        if has(&doc.value, &p, "disabledMcpServers", &ch.name) {
+            remove(&mut doc.value, &p, "disabledMcpServers", &ch.name)?;
+            changed = true;
+        }
+    } else if !has(&doc.value, &p, "disabledMcpServers", &ch.name) {
+        push(&mut doc.value, &p, "disabledMcpServers", &ch.name)?;
+        changed = true;
+    }
+    if !changed {
+        notes.push(format!(
+            "no change: {} is already {}",
+            ch.name,
+            state(ch.enable)
+        ));
+    }
+    Ok(())
+}

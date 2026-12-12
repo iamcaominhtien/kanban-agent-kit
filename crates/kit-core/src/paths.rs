@@ -1,0 +1,104 @@
+use crate::error::{KitError, Result};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Where everything lives. HOME and cwd are injected so tests can sandbox.
+#[derive(Clone, Debug)]
+pub struct Env {
+    pub home: PathBuf,
+    /// Git toplevel of the cwd (the worktree), or the cwd itself.
+    pub project_top: PathBuf,
+    /// Main checkout root; same as `project_top` outside a linked worktree.
+    pub project_main: PathBuf,
+}
+
+fn git(cwd: &Path, args: &[&str]) -> Option<PathBuf> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8(out.stdout).ok()?;
+    let s = s.trim();
+    (!s.is_empty()).then(|| PathBuf::from(s))
+}
+
+impl Env {
+    pub fn detect() -> Result<Env> {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or_else(|| KitError::User("HOME is not set".into()))?;
+        let cwd = std::env::current_dir().map_err(|e| KitError::Io(e.to_string()))?;
+        Ok(Env::new(home, &cwd))
+    }
+
+    pub fn new(home: PathBuf, cwd: &Path) -> Env {
+        let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+        let top = git(&cwd, &["rev-parse", "--show-toplevel"])
+            .and_then(|p| p.canonicalize().ok())
+            .unwrap_or_else(|| cwd.clone());
+        let main = git(
+            &cwd,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .and_then(|p| p.canonicalize().ok())
+        .and_then(|common| {
+            if common.file_name().map(|n| n == ".git").unwrap_or(false) {
+                common.parent().map(Path::to_path_buf)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| top.clone());
+        Env {
+            home,
+            project_top: top,
+            project_main: main,
+        }
+    }
+
+    pub fn user_settings(&self) -> PathBuf {
+        self.home.join(".claude/settings.json")
+    }
+    pub fn claude_json(&self) -> PathBuf {
+        self.home.join(".claude.json")
+    }
+    pub fn local_settings(&self) -> PathBuf {
+        self.project_main.join(".claude/settings.local.json")
+    }
+    pub fn shared_settings(&self) -> PathBuf {
+        self.project_top.join(".claude/settings.json")
+    }
+    pub fn mcp_json(&self) -> PathBuf {
+        self.project_top.join(".mcp.json")
+    }
+    pub fn user_skills(&self) -> PathBuf {
+        self.home.join(".claude/skills")
+    }
+    pub fn project_skills(&self) -> PathBuf {
+        self.project_top.join(".claude/skills")
+    }
+    pub fn user_agents(&self) -> PathBuf {
+        self.home.join(".claude/agents")
+    }
+    pub fn project_agents(&self) -> PathBuf {
+        self.project_top.join(".claude/agents")
+    }
+    pub fn installed_plugins(&self) -> PathBuf {
+        self.home.join(".claude/plugins/installed_plugins.json")
+    }
+    pub fn manifest(&self) -> PathBuf {
+        self.home.join(".claude/kanban-kit/manifest.json")
+    }
+    pub fn backup_dir(&self) -> PathBuf {
+        self.home.join(".claude/backups/kanban-kit")
+    }
+    /// Key of this project in ~/.claude.json `projects`.
+    pub fn project_key(&self) -> String {
+        self.project_main.to_string_lossy().into_owned()
+    }
+}
