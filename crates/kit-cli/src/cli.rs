@@ -1557,3 +1557,24 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_folder_inside_the_temp_folder_is_a_temp_folder_and_the_home_folder_is_not() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(
+            super::in_temp_folder(d.path()),
+            "temp_dir {:?}, folder {:?}, canonical {:?}",
+            std::env::temp_dir(),
+            d.path(),
+            d.path().canonicalize()
+        );
+        let home = kit_core::paths::home_dir().unwrap();
+        // the real home folder (a developer's machine or a CI runner) is never a temp folder,
+        // unless the temp folder was put there on purpose
+        if !std::env::temp_dir().starts_with(&home) {
+            assert!(!super::in_temp_folder(&home), "{home:?}");
+        }
+    }
+}

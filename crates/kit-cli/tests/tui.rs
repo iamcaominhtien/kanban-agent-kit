@@ -58,6 +58,8 @@ fn screen(app: &mut App) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+        // paths are written with backslashes on Windows: the checks compare with slashes
+        .replace('\\', "/")
 }
 
 fn total_of(s: &str) -> u64 {

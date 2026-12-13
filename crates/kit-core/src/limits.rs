@@ -658,6 +658,8 @@ pub fn clear_state(home: &Path) -> usize {
             }
         }
     }
+    // the lock file the hook uses on Windows (a folder cannot be locked there)
+    let _ = fs::remove_file(dir.join(".lock"));
     let _ = fs::remove_dir(&dir);
     n
 }

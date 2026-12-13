@@ -59,7 +59,7 @@ fn every_file_under_bundles_is_embedded_and_identical() {
                 .strip_prefix(dir.join("files"))
                 .unwrap()
                 .to_string_lossy()
-                .into_owned();
+                .replace('\\', "/");
             let want = fs::read_to_string(&f).unwrap();
             let got = emb
                 .files
