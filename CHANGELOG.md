@@ -4,6 +4,15 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.3.0] - 2026-12-13
+
+### Added
+
+- Publish kanban-kit to npm ([#4](https://github.com/iamcaominhtien/kanban-agent-kit/pull/4))
+
+  - kanban-kit can be installed with npm: `npm i -g kanban-kit`, or tried with `npx kanban-kit tui`.
+  - Installing a bundle with hooks through `npx` is refused with a message to install globally first.
+
 ## [0.2.0] - 2026-12-12
 
 ### Breaking changes
