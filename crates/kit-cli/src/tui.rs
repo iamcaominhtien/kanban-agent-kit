@@ -117,6 +117,10 @@ pub struct App {
     pub force_model: Option<Option<String>>,
     /// Staged `limits.json` (the whole file as it will be).
     pub limits_edit: Option<kit_core::limits::Limits>,
+    /// Which scope the staged `limits_edit` belongs to (user file or this project's own file).
+    limits_scope: Scope,
+    /// Staged removal of this project's own limits file (the user's limits apply again).
+    limits_drop: bool,
     /// Staged installs and removals of bundles, per (scope, bundle name): the operation to run.
     bundle_ops: BTreeMap<(Scope, String), Op>,
     /// What each hook binary answered to `--version` (probed once per path, cleared after a write).
@@ -153,6 +157,8 @@ impl App {
             agent_edits: BTreeMap::new(),
             force_model: None,
             limits_edit: None,
+            limits_scope: Scope::User,
+            limits_drop: false,
             bundle_ops: BTreeMap::new(),
             binary_status: BTreeMap::new(),
             cache: BTreeMap::new(),
@@ -241,6 +247,7 @@ impl App {
             + self.agent_edits.len()
             + usize::from(self.force_model.is_some())
             + usize::from(self.limits_edit.is_some())
+            + usize::from(self.limits_drop)
             + self.bundle_ops.len()
     }
 
@@ -347,18 +354,37 @@ impl App {
         }
     }
 
+    /// The file the Limits tab shows in the current scope: this project's own file when the
+    /// scope is project and it exists, else the user's file (a project without its own file
+    /// uses the user's limits, and its first change starts from them).
+    fn limits_file(&self) -> std::path::PathBuf {
+        if self.scope == Scope::Project {
+            let p = kit_core::limits::project_limits_path(&self.engine.env.project_top);
+            if p.exists() {
+                return p;
+            }
+        }
+        kit_core::limits::limits_path(&self.engine.env.home)
+    }
+
+    /// Does this project have a limits file of its own?
+    fn has_project_limits(&self) -> bool {
+        kit_core::limits::project_limits_path(&self.engine.env.project_top).exists()
+    }
+
     fn limits_disk(&self) -> kit_core::limits::Limits {
-        std::fs::read_to_string(kit_core::limits::limits_path(&self.engine.env.home))
+        std::fs::read_to_string(self.limits_file())
             .ok()
             .and_then(|t| kit_core::limits::Limits::parse(&t).ok())
             .unwrap_or_default()
     }
 
-    /// The limits as they would be after the staged change.
+    /// The limits as they would be after the staged change (for the scope on screen).
     pub fn limits_now(&self) -> kit_core::limits::Limits {
-        self.limits_edit
-            .clone()
-            .unwrap_or_else(|| self.limits_disk())
+        if self.limits_edit.is_some() && self.limits_scope == self.scope {
+            return self.limits_edit.clone().unwrap_or_default();
+        }
+        self.limits_disk()
     }
 
     /// Rows of the Limits tab: opus, sonnet, haiku, fable, total, stale minutes.
@@ -366,9 +392,26 @@ impl App {
 
     /// The file exists but cannot be read as limits.
     fn limits_broken(&self) -> bool {
-        std::fs::read_to_string(kit_core::limits::limits_path(&self.engine.env.home))
+        std::fs::read_to_string(self.limits_file())
             .map(|t| kit_core::limits::Limits::parse(&t).is_err())
             .unwrap_or(false)
+    }
+
+    /// `X` in project scope: stage removing this project's own limits file (or undo that).
+    fn limits_drop_project(&mut self) {
+        if self.scope != Scope::Project {
+            self.mode = Mode::Message(
+                "X removes this project's own limits: press p for project scope first".into(),
+            );
+        } else if !self.has_project_limits() {
+            self.mode =
+                Mode::Message("this project has no limits of its own: the user's apply".into());
+        } else {
+            self.limits_drop = !self.limits_drop;
+            if self.limits_drop {
+                self.limits_edit = None;
+            }
+        }
     }
 
     fn limits_adjust(&mut self, key: char) {
@@ -422,6 +465,8 @@ impl App {
             }
         }
         self.limits_edit = (l != self.limits_disk()).then_some(l);
+        self.limits_scope = self.scope;
+        self.limits_drop = false;
     }
 
     /// `F`: next forced subagent model (off, haiku, sonnet, opus).
@@ -715,7 +760,14 @@ impl App {
             }));
         }
         if let Some(l) = &self.limits_edit {
-            ops.push(Op::Limits(Some(l.clone())));
+            ops.push(if self.limits_scope == Scope::Project {
+                Op::ProjectLimits(Some(l.clone()))
+            } else {
+                Op::Limits(Some(l.clone()))
+            });
+        }
+        if self.limits_drop {
+            ops.push(Op::ProjectLimits(None));
         }
         ops.extend(self.bundle_ops.values().cloned());
         if let Some(f) = &self.force_model {
@@ -810,6 +862,7 @@ impl App {
                 self.agent_edits.clear();
                 self.force_model = None;
                 self.limits_edit = None;
+                self.limits_drop = false;
                 self.bundle_ops.clear();
                 self.binary_status.clear();
                 self.cache.clear();
@@ -943,6 +996,7 @@ impl App {
                         }
                     }
                     KeyCode::Char('F') if tab == 3 => self.cycle_force(),
+                    KeyCode::Char('X') if tab == 6 => self.limits_drop_project(),
                     KeyCode::Char(c @ ('+' | '=' | '-' | 'x' | 'r')) if tab == 6 => {
                         self.limits_adjust(if c == '=' { '+' } else { c })
                     }
@@ -1006,7 +1060,10 @@ impl App {
                         && (self.force_model.is_some()
                             || self.agent_edits.keys().any(|(sc, _)| *sc == s)))
             }
-            6 => self.limits_edit.is_some(),
+            6 => {
+                (self.limits_edit.is_some() && self.limits_scope == s)
+                    || (self.limits_drop && s == Scope::Project)
+            }
             _ => self.bundle_ops.keys().any(|(sc, _)| *sc == s),
         }
     }
@@ -1514,6 +1571,18 @@ impl App {
         let w = inner.width.saturating_sub(2) as usize;
         // what needs the user's attention comes first
         let mut banner: Vec<Line> = Vec::new();
+        let scope_note = if self.scope == Scope::User {
+            "User limits: they apply to every project that has no limits file of its own."
+                .to_string()
+        } else if self.limits_drop {
+            "This project's own limits file will be removed: the user's limits apply again."
+                .to_string()
+        } else if self.has_project_limits() {
+            "This project's own limits (.claude/kanban-kit/limits.json); the user's are ignored here. X removes them.".to_string()
+        } else {
+            "This project has no limits of its own, so the user's apply. A change creates its own file, starting from them.".to_string()
+        };
+        banner.extend(wrap_labeled("", &scope_note, w, st_dim(), st_dim()));
         if self.limits_broken() {
             banner.extend(wrap_labeled(
                 "! ",
@@ -1607,7 +1676,7 @@ impl App {
         );
         notes.extend(wrap_labeled(
             "",
-            "r sets the recommended limits (opus 2, sonnet 4, haiku 8, total 6).",
+            "A spawn needs room in its model's limit and in the total. r sets an example (opus 2, sonnet 4, haiku 8, total 6): it was not measured.",
             w,
             st_dim(),
             st_dim(),
@@ -2064,7 +2133,9 @@ impl App {
                     6 => vec![
                         ("+/-", "change"),
                         ("x", "no limit"),
-                        ("r", "recommended"),
+                        ("r", "example"),
+                        ("X", "drop project's"),
+                        ("u/p", "scope"),
                         ("w", "apply"),
                     ],
                     7 => vec![

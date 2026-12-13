@@ -776,7 +776,7 @@ fn the_footer_hints_are_those_of_the_current_tab() {
     tab_to(&mut app, 6);
     let l = last(&mut app, 120);
     assert!(
-        l.contains("r recommended") && !l.contains("space") && !l.contains("sort"),
+        l.contains("r example") && !l.contains("space") && !l.contains("sort"),
         "{l}"
     );
     tab_to(&mut app, 7);

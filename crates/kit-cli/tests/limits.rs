@@ -694,3 +694,161 @@ fn the_limits_tab_ignores_filter_sort_and_toggle_keys_and_refuses_to_edit_a_brok
     a.on_key(k('r')); // the way out: replace it
     assert_eq!(a.pending_count(), 1);
 }
+
+// ---- limits of one project ---------------------------------------------------------------
+
+fn pre_in(cwd: &std::path::Path, sid: &str, id: &str, model: &str) -> Value {
+    let mut v = pre(sid, id, model);
+    v["cwd"] = json!(cwd.to_string_lossy());
+    v
+}
+
+fn project_limits(sb: &Sb, text: &str) {
+    sb.write(&sb.proj().join(".claude/kanban-kit/limits.json"), text);
+}
+
+#[test]
+fn a_project_with_its_own_limits_file_uses_it_instead_of_the_users() {
+    let sb = sb_with("{\"total\":1}");
+    project_limits(&sb, "{\"total\":3}");
+    let proj = sb.proj();
+    // inside the project the project's file rules: three fit, the fourth is refused
+    for i in 1..=3 {
+        let (c, o) = hook(&sb, pre_in(&proj, "s", &format!("t{i}"), "sonnet"));
+        assert_eq!((c, o.as_str()), (0, ""), "spawn {i}");
+    }
+    let (_, out) = hook(&sb, pre_in(&proj, "s", "t4", "sonnet"));
+    assert!(denied(&out) && out.contains("3 of 3"), "{out}");
+    // a session elsewhere (no project file above it) still gets the user's limit of 1
+    let other = sb.home().join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    assert_eq!(hook(&sb, pre_in(&other, "o", "u1", "sonnet")).1, "");
+    let (_, out) = hook(&sb, pre_in(&other, "o", "u2", "sonnet"));
+    assert!(denied(&out) && out.contains("1 of 1"), "{out}");
+}
+
+#[test]
+fn the_nearest_project_limits_file_above_the_working_folder_is_used() {
+    let sb = sb_with("{\"total\":1}");
+    project_limits(&sb, "{\"total\":2}");
+    let deep = sb.proj().join("a/b");
+    std::fs::create_dir_all(&deep).unwrap();
+    assert_eq!(hook(&sb, pre_in(&deep, "s", "t1", "haiku")).1, "");
+    assert_eq!(hook(&sb, pre_in(&deep, "s", "t2", "haiku")).1, "");
+    let (_, out) = hook(&sb, pre_in(&deep, "s", "t3", "haiku"));
+    assert!(denied(&out) && out.contains("2 of 2"), "{out}");
+}
+
+#[test]
+fn an_empty_project_file_means_no_limit_there_even_when_the_user_has_one() {
+    let sb = sb_with("{\"total\":1}");
+    project_limits(&sb, "{\"version\":1}\n");
+    let proj = sb.proj();
+    for i in 1..=3 {
+        assert_eq!(
+            hook(&sb, pre_in(&proj, "s", &format!("t{i}"), "opus")).1,
+            "",
+            "spawn {i}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_project_file_limits_nothing_and_does_not_fall_back_to_the_users() {
+    let sb = sb_with("{\"total\":1}");
+    project_limits(&sb, "{bad");
+    let proj = sb.proj();
+    assert_eq!(hook(&sb, pre_in(&proj, "s", "t1", "sonnet")).1, "");
+    assert_eq!(hook(&sb, pre_in(&proj, "s", "t2", "sonnet")).1, "");
+}
+
+#[test]
+fn limits_project_writes_the_projects_own_file_starting_from_the_users_values() {
+    let sb = Sb::new();
+    sb.ok(&["limits", "--total", "5"]);
+    let user = sb.home().join(".claude/kanban-kit/limits.json");
+    let user_before = sb.read(&user);
+    let o = sb.ok(&["limits", "--project", "--opus", "1"]);
+    assert!(o.contains("commit it to share"), "{o}");
+    let proj_file = sb.proj().join(".claude/kanban-kit/limits.json");
+    let p: Value = serde_json::from_str(&sb.read(&proj_file)).unwrap();
+    assert_eq!(p["total"], 5, "started from the user's total");
+    assert_eq!(p["models"]["opus"], 1);
+    assert_eq!(sb.read(&user), user_before, "the user's file is untouched");
+    // showing says which one applies
+    let shown = sb.ok(&["limits", "--project"]);
+    assert!(
+        shown.contains("this project") && shown.contains("opus 1"),
+        "{shown}"
+    );
+    let j = sb.json(&["limits", "--project", "--json"]);
+    assert_eq!(j["scope"], "project");
+    assert_eq!(j["own_file"], true);
+}
+
+#[test]
+fn limits_without_project_still_changes_only_the_users_file() {
+    let sb = Sb::new();
+    sb.ok(&["limits", "--opus", "2"]);
+    assert!(sb.home().join(".claude/kanban-kit/limits.json").is_file());
+    assert!(!sb.proj().join(".claude/kanban-kit/limits.json").exists());
+    // a project without its own file says that the user's apply
+    let shown = sb.ok(&["limits", "--project"]);
+    assert!(
+        shown.contains("none of its own") && shown.contains("opus 2"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn limits_project_off_deletes_only_the_projects_file() {
+    let sb = Sb::new();
+    sb.ok(&["limits", "--total", "5"]);
+    sb.ok(&["limits", "--project", "--total", "2"]);
+    let proj_file = sb.proj().join(".claude/kanban-kit/limits.json");
+    assert!(proj_file.is_file());
+    sb.ok(&["limits", "--project", "--off"]);
+    assert!(!proj_file.exists());
+    assert!(sb.home().join(".claude/kanban-kit/limits.json").is_file());
+    let shown = sb.ok(&["limits", "--project"]);
+    assert!(
+        shown.contains("none of its own") && shown.contains("total 5"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn the_limits_tab_in_project_scope_edits_the_projects_file_and_x_drops_it() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kit_cli::tui::App;
+    use kit_core::{Engine, Env, Scope};
+    let sb = Sb::new();
+    sb.ok(&["limits", "--total", "5"]);
+    let user = sb.home().join(".claude/kanban-kit/limits.json");
+    let user_before = sb.read(&user);
+    let mut a = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::Project);
+    let k = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+    let tab = || KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE);
+    a.on_key(tab());
+    a.on_key(tab()); // Bundles is last, Limits one before it
+    assert_eq!(a.tab, 6);
+    a.on_key(k('+')); // opus: no limit -> 1
+    assert_eq!(a.pending_count(), 1);
+    a.on_key(k('w'));
+    a.on_key(k('y'));
+    a.on_key(k('x')); // dismiss the "saved" message
+    let proj_file = sb.proj().join(".claude/kanban-kit/limits.json");
+    let p: Value = serde_json::from_str(&sb.read(&proj_file)).unwrap();
+    assert_eq!(
+        (p["total"].as_u64(), p["models"]["opus"].as_u64()),
+        (Some(5), Some(1))
+    );
+    assert_eq!(sb.read(&user), user_before, "the user's file is untouched");
+    // X stages the removal of the project's file; w, y writes it
+    a.on_key(k('X'));
+    assert_eq!(a.pending_count(), 1);
+    a.on_key(k('w'));
+    a.on_key(k('y'));
+    assert!(!proj_file.exists());
+    assert_eq!(sb.read(&user), user_before);
+}

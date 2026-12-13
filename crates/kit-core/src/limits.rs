@@ -121,6 +121,30 @@ pub fn kit_dir(home: &Path) -> PathBuf {
 pub fn limits_path(home: &Path) -> PathBuf {
     kit_dir(home).join("limits.json")
 }
+/// A project's own limits: `<project>/.claude/kanban-kit/limits.json`. When it exists it is used
+/// instead of the user's file for sessions in that project (nothing is merged).
+pub fn project_limits_path(top: &Path) -> PathBuf {
+    top.join(".claude/kanban-kit/limits.json")
+}
+
+/// The project limits file that applies to a session started in `start`: the nearest one in
+/// `start` or a folder above it, never looking in or above the home folder.
+pub fn find_project_limits(start: &Path, home: &Path) -> Option<PathBuf> {
+    if !start.is_absolute() {
+        return None;
+    }
+    for dir in start.ancestors() {
+        if dir == home || dir.parent().is_none() {
+            return None;
+        }
+        let p = project_limits_path(dir);
+        if fs::symlink_metadata(&p).is_ok() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 pub fn state_dir(home: &Path) -> PathBuf {
     kit_dir(home).join("agents")
 }
@@ -362,8 +386,12 @@ fn shorten(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(64).collect()
 }
 
-fn read_limits(ctx: &HookCtx) -> Option<Limits> {
-    let p = limits_path(&ctx.home);
+/// The limits that apply: the project's own file when the session's folder has one, else the user's.
+fn read_limits(ctx: &HookCtx, cwd: Option<&Path>) -> Option<Limits> {
+    let p = cwd
+        .or(ctx.project_dir.as_deref())
+        .and_then(|c| find_project_limits(c, &ctx.home))
+        .unwrap_or_else(|| limits_path(&ctx.home));
     // only a regular file: a FIFO would block the hook until Claude Code kills it
     if fs::metadata(&p).map(|m| !m.is_file()).unwrap_or(false) {
         log(
@@ -417,7 +445,8 @@ pub fn handle(ctx: &HookCtx, input: &str) -> Option<String> {
                 return None;
             }
             let id = v["tool_use_id"].as_str().filter(|s| !s.is_empty())?;
-            let limits = read_limits(ctx)?;
+            let cwd = v["cwd"].as_str().map(PathBuf::from);
+            let limits = read_limits(ctx, cwd.as_deref())?;
             let raw = effective_model(ctx, &v);
             let fam = family(&raw);
             if fs::create_dir_all(&dir).is_err() || !is_plain_dir(&dir) {

@@ -278,8 +278,10 @@ pub enum Op {
     Uninstall(Uninstall),
     Agent(crate::agents::AgentEdit),
     SubagentModel(crate::agents::SubagentModel),
-    /// Write (`Some`) or delete (`None`) `limits.json`.
+    /// Write (`Some`) or delete (`None`) the user's `limits.json`.
     Limits(Option<crate::limits::Limits>),
+    /// Write (`Some`) or delete (`None`) this project's own limits file.
+    ProjectLimits(Option<crate::limits::Limits>),
 }
 
 // ---- helpers ---------------------------------------------------------------

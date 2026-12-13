@@ -100,9 +100,12 @@ pub struct LimitsArgs {
     /// Start from opus 2, sonnet 4, haiku 8, total 6
     #[arg(long)]
     pub recommended: bool,
-    /// Remove every limit (deletes limits.json)
+    /// Remove every limit (deletes limits.json); with --project: delete this project's own file, so the user's limits apply again
     #[arg(long)]
     pub off: bool,
+    /// Set or show this project's own limits (.claude/kanban-kit/limits.json) instead of the user's. A project that has its own file ignores the user's file; the first change starts from the user's values. (--scope does not apply to limits.)
+    #[arg(long)]
+    pub project: bool,
 }
 
 #[derive(Args)]
@@ -815,7 +818,27 @@ fn limits_line(l: &kit_core::limits::Limits) -> String {
 
 pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
     let eng = engine(cli)?;
-    let path = kit_core::limits::limits_path(&eng.env.home);
+    if a.project {
+        guard_project(
+            &eng,
+            Target::Local,
+            "run kanban-kit inside a project to set its own limits, or drop --project for the user's",
+        )?;
+    }
+    let user_path = kit_core::limits::limits_path(&eng.env.home);
+    let path = if a.project {
+        kit_core::limits::project_limits_path(&eng.env.project_top)
+    } else {
+        user_path.clone()
+    };
+    // a project without its own file uses the user's limits, and starts its own from them
+    let inherited = if a.project && !path.exists() {
+        std::fs::read_to_string(&user_path)
+            .ok()
+            .and_then(|t| kit_core::limits::Limits::parse(&t).ok())
+    } else {
+        None
+    };
     // --off and --recommended replace the whole file, so a broken one must not stop them.
     let replaces = a.off || a.recommended;
     let current = match std::fs::read_to_string(&path) {
@@ -845,18 +868,33 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         .iter()
         .any(|(n, _, _)| n == "limit-agents");
     if !changes {
+        let own = current.is_some() || !a.project;
+        let shown = current.clone().or_else(|| inherited.clone());
         if cli.json {
-            let l = current.clone();
+            let l = shown.clone();
             let v = json!({
+                "scope": if a.project { "project" } else { "user" },
+                "path": path.display().to_string(),
+                "own_file": own,
                 "limits": l.as_ref().map(|l| serde_json::from_str::<serde_json::Value>(&l.to_json()).expect("json")),
                 "hook_installed": installed,
                 "running": kit_core::limits::running(&eng.env.home).into_iter().map(|(s, n)| json!({"session": s, "subagents": n})).collect::<Vec<_>>(),
             });
             println!("{}", serde_json::to_string_pretty(&v).expect("json"));
         } else {
-            match &current {
-                Some(l) => println!("limits: {}", limits_line(l)),
-                None => println!("limits: none set (every spawn is allowed)"),
+            match (&shown, a.project, own) {
+                (Some(l), true, true) => {
+                    println!("limits (this project, {}): {}", path.display(), limits_line(l))
+                }
+                (Some(l), true, false) => println!(
+                    "limits: this project has none of its own, so the user's apply: {}",
+                    limits_line(l)
+                ),
+                (None, true, false) => println!(
+                    "limits: this project has none of its own and the user has none set (every spawn is allowed)"
+                ),
+                (Some(l), _, _) => println!("limits: {}", limits_line(l)),
+                (None, _, _) => println!("limits: none set (every spawn is allowed)"),
             }
             println!(
                 "hook: {}",
@@ -885,7 +923,7 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
     let mut l = if a.recommended {
         kit_core::limits::Limits::recommended()
     } else {
-        current.unwrap_or_default()
+        current.or(inherited).unwrap_or_default()
     };
     for (name, v) in [
         ("opus", &a.opus),
@@ -911,9 +949,19 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         l.stale_minutes = Some(s);
     }
     l.validate().map_err(KitError::User)?;
-    let op = Op::Limits((!a.off).then_some(l));
+    let op = if a.project {
+        Op::ProjectLimits((!a.off).then_some(l))
+    } else {
+        Op::Limits((!a.off).then_some(l))
+    };
     let before = cli.dry_run;
     run_ops(cli, &eng, &[op], "limits", "", "")?;
+    if a.project && !a.off && !before && !cli.json {
+        println!(
+            "note: {} is in the project folder: commit it to share these limits, or add it to .gitignore",
+            path.display()
+        );
+    }
     if !before && !installed && !a.off && !cli.json {
         println!("note: the hook is not installed yet, so nothing is limited: kanban-kit install limit-agents --scope user");
     }
