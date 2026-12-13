@@ -736,6 +736,7 @@ fn an_upgrade_keeps_the_model_and_deny_list_you_set_on_an_installed_agent() {
     let run = |args: &[&str]| {
         let o = std::process::Command::new(bin())
             .env_clear()
+            .envs(common::os_env())
             .env("HOME", sb.home())
             .env("KANBAN_KIT_BUNDLE_DIR", &dir)
             .current_dir(sb.proj())

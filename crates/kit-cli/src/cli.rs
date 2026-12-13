@@ -782,19 +782,37 @@ pub fn install_op(
 
 /// A folder the system cleans up: what is recorded about it will outlive it.
 fn in_temp_folder(p: &std::path::Path) -> bool {
+    // compare as text with forward slashes: on Windows the same folder shows up as `C:\x`,
+    // `\\?\C:\x` and `C:/x` depending on who made the path, and its case does not matter
+    let norm = |q: &std::path::Path| {
+        let s = q.to_string_lossy().replace('\\', "/");
+        let s = s.trim_start_matches("//?/").to_string();
+        if cfg!(windows) {
+            s.to_lowercase()
+        } else {
+            s
+        }
+    };
+    let under = |q: &str, base: &str| {
+        q == base || q.starts_with(&format!("{}/", base.trim_end_matches('/')))
+    };
     let real = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let tmp = std::env::temp_dir();
-    let tmp = tmp.canonicalize().unwrap_or(tmp);
+    let tmp_real = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
     // TMPDIR set to the home folder (or /) would flag every project
-    let home = kit_core::paths::home_dir();
-    let tmp_ok =
-        tmp != std::path::Path::new("/") && home.as_deref().is_none_or(|h| !h.starts_with(&tmp));
-    [p, real.as_path()].iter().any(|q| {
-        (tmp_ok && q.starts_with(&tmp))
-            || q.starts_with("/tmp")
-            || q.starts_with("/private/tmp")
-            || q.starts_with("/var/folders")
-            || q.starts_with("/private/var/folders")
+    let home = kit_core::paths::home_dir().map(|h| norm(&h.canonicalize().unwrap_or(h)));
+    let tmp_n = norm(&tmp_real);
+    let tmp_ok = tmp_n != "/" && home.as_deref().is_none_or(|h| !under(h, &tmp_n));
+    [norm(p), norm(&real)].iter().any(|q| {
+        (tmp_ok && (under(q, &tmp_n) || under(q, &norm(&tmp))))
+            || [
+                "/tmp",
+                "/private/tmp",
+                "/var/folders",
+                "/private/var/folders",
+            ]
+            .iter()
+            .any(|b| under(q, b))
     })
 }
 

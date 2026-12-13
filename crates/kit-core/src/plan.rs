@@ -284,9 +284,7 @@ impl Engine {
         // change and lose the manifest race. The lock is on the HOME folder itself (no lock
         // file is left behind) and is held until this function returns. Where locking is not
         // supported we go on without it; `check_unchanged` still catches most races.
-        let _lock = fs::File::open(&self.env.home)
-            .ok()
-            .and_then(|f| f.lock().ok().map(|_| f));
+        let _lock = lock_home(&self.env.home);
         for _ in 0..3 {
             let plan = self.plan_ops(ops)?;
             if !plan.changed() {
@@ -309,9 +307,7 @@ impl Engine {
 
     pub fn commit(&self, plan: &Plan) -> Result<Vec<Written>> {
         // Same turn-taking as `apply_ops` (the TUI writes through here).
-        let _lock = fs::File::open(&self.env.home)
-            .ok()
-            .and_then(|f| f.lock().ok().map(|_| f));
+        let _lock = lock_home(&self.env.home);
         self.commit_inner(plan).map_err(|(e, _)| e)
     }
 
@@ -674,4 +670,26 @@ fn stamp() -> String {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     format!("{n:020}")
+}
+
+/// Take turns with another kanban-kit process: an exclusive lock on the HOME folder itself on
+/// Unix (no lock file is left behind). A folder cannot be opened as a file on Windows, so there
+/// a lock file inside `~/.claude` is used, when that folder exists (nothing is created for it).
+fn lock_home(home: &Path) -> Option<fs::File> {
+    #[cfg(unix)]
+    let f = fs::File::open(home).ok()?;
+    #[cfg(not(unix))]
+    let f = {
+        let dir = home.join(".claude");
+        if !dir.is_dir() {
+            return None;
+        }
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(".kanban-kit.lock"))
+            .ok()?
+    };
+    f.lock().ok().map(|_| f)
 }

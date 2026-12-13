@@ -158,6 +158,7 @@ fn s3_enable_default_off_server_without_project_block() {
 fn run_with_timeout(sb: &Sb, args: &[&str], secs: u64) -> Option<std::process::ExitStatus> {
     let mut c = std::process::Command::new(bin())
         .env_clear()
+        .envs(common::os_env())
         .env("HOME", sb.home())
         .env("PATH", std::env::var("PATH").unwrap())
         .current_dir(sb.proj())

@@ -152,3 +152,14 @@ pub const BIN_NAME: &str = if cfg!(windows) {
 } else {
     "kanban-kit"
 };
+
+/// A path as it is written into a shell command or a skill: on Windows without the `\\?\` prefix
+/// and with forward slashes, which Git Bash and the Windows shells all take.
+pub fn for_shell(p: &Path) -> String {
+    let s = p.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        s.trim_start_matches(r"\\?\").replace('\\', "/")
+    } else {
+        s
+    }
+}

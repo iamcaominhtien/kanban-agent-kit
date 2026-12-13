@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 fn hook_in(sb: &Sb, input: &str, extra: &[&str], env: &[(&str, &str)]) -> (i32, String) {
     let mut c = Command::new(bin());
     c.env_clear()
+        .envs(common::os_env())
         .env("HOME", sb.home())
         .env("PATH", std::env::var("PATH").unwrap())
         .current_dir(sb.proj())
@@ -341,6 +342,7 @@ fn ten_parallel_spawns_reserve_exactly_the_limit() {
         let input = pre("par", &format!("t{i}"), "opus").to_string();
         let mut ch = Command::new(bin())
             .env_clear()
+            .envs(common::os_env())
             .env("HOME", sb.home())
             .args(["hook", "agent-limit"])
             .stdin(Stdio::piped())
@@ -540,6 +542,7 @@ fn a_caller_that_never_closes_stdin_does_not_hang_the_hook() {
     let sb = sb_with("{\"total\":1}");
     let mut ch = Command::new(bin())
         .env_clear()
+        .envs(common::os_env())
         .env("HOME", sb.home())
         .args(["hook", "agent-limit"])
         .stdin(Stdio::piped())

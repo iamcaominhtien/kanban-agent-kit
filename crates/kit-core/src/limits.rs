@@ -298,7 +298,17 @@ fn is_plain_dir(p: &Path) -> bool {
 
 /// Run `f` with the state folder locked (waits at most ~300 ms; then gives up: allow).
 fn with_lock<T>(dir: &Path, f: impl FnOnce() -> T) -> Option<T> {
+    // A folder can be locked on Unix; on Windows it cannot be opened as a file, so a lock
+    // file inside it is used.
+    #[cfg(unix)]
     let d = fs::File::open(dir).ok()?;
+    #[cfg(not(unix))]
+    let d = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".lock"))
+        .ok()?;
     for _ in 0..30 {
         match d.try_lock() {
             Ok(()) => return Some(f()),

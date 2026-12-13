@@ -59,6 +59,7 @@ fn the_board_not_running_is_exit_1_and_says_so() {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit"))
             .args(["kb", "tools"])
             .env_clear()
+            .envs(os_env())
             .env("KANBAN_PORT", "18999")
             .output()
             .unwrap();
@@ -368,6 +369,7 @@ fn thirty_two_writers_at_once_lose_nothing() {
                 std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit"))
                     .args(["kb", "comment", &k, "add", &format!("w{i}")])
                     .env_clear()
+                    .envs(os_env())
                     .env("KANBAN_PORT", &port)
                     .output()
                     .unwrap()
@@ -1197,6 +1199,7 @@ fn r1_doctor_exits_1_when_the_board_is_not_reachable_and_speaks_json() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit"))
         .args(["kb", "doctor"])
         .env_clear()
+        .envs(os_env())
         .env("KANBAN_PORT", "18999")
         .output()
         .unwrap();
@@ -1734,6 +1737,7 @@ fn r4_the_board_refusing_over_http_is_exit_3_and_a_server_fault_is_exit_1() {
         std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit"))
             .args(["kb", "projects"])
             .env_clear()
+            .envs(os_env())
             .env("KANBAN_PORT", port.to_string())
             .output()
             .unwrap()
@@ -1924,4 +1928,25 @@ fn r5_the_examples_in_the_usage_help_run() {
     let o = b.ok(&["batch", &f.to_string_lossy()]);
     assert!(o.contains("batch: 4 line(s) run"), "{o}");
     b.ok(&["knowledge", "search", "login", "--project", "TST"]);
+}
+
+/// What a child process needs from the system when its environment is cleared (Windows needs
+/// SystemRoot even to open a socket).
+fn os_env() -> Vec<(String, String)> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    [
+        "SystemRoot",
+        "SYSTEMROOT",
+        "windir",
+        "ComSpec",
+        "PATHEXT",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
+    .collect()
 }

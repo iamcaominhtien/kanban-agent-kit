@@ -2509,7 +2509,7 @@ fn diff_lines(text: &str, w: usize) -> Vec<Line<'static>> {
                 } else {
                     rest[..room]
                         .iter()
-                        .rposition(|c| *c == '/')
+                        .rposition(|c| *c == '/' || *c == '\\')
                         .map(|p| p + 1)
                         .filter(|p| *p > 1)
                         .unwrap_or(room)

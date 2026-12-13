@@ -123,7 +123,7 @@ fn tc30_scope_switch_keeps_pending_per_scope() {
         "{\n  \"enabledPlugins\": {\"a@m\": false}\n}\n",
     );
     let mut app = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::User);
-    let s = screen(&mut app);
+    let s = screen(&mut app).replace('\\', "/");
     assert!(
         s.contains("Scope: user") && s.contains("[x] a@m") && s.contains(".claude/settings.json"),
         "{s}"

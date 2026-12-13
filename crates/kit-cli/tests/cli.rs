@@ -854,6 +854,8 @@ fn tc33_names_are_validated() {
     sb.ok(&["list", "--scope", "project"]);
 }
 
+// it uses files only Unix has (fifo, device)
+#[cfg(unix)]
 #[test]
 fn tc34_large_nested_and_irregular_files() {
     // (a) 50 MB ~/.claude.json

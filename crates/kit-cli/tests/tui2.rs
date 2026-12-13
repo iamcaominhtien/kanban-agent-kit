@@ -999,7 +999,7 @@ fn the_diff_header_breaks_after_a_slash_and_the_title_counts_the_changes() {
     );
     for l in &r[start..end - 1] {
         assert!(
-            l.trim_end_matches([' ', '\u{2502}']).ends_with('/'),
+            l.trim_end_matches([' ', '\u{2502}']).ends_with(['/', '\\']),
             "cut inside a name: {l}"
         );
     }

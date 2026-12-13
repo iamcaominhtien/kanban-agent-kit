@@ -419,7 +419,7 @@ fn tc106_the_installed_skill_text_calls_kb_and_names_only_commands_that_exist() 
             }
         }
     }
-    assert!(t.contains("kanban-kit kb") && t.contains("kb batch"));
+    assert!(t.contains("kanban-kit") && t.contains(" kb ") && t.contains("kb batch"));
     assert!(!t.contains("kb.py") && !t.contains("python"));
     assert!(t.contains("never to `done`") && t.to_lowercase().contains("do what the user asks"));
 }
@@ -551,7 +551,9 @@ fn r3_tui_k_records_that_it_turned_the_server_off() {
 
 #[test]
 fn r6_the_installed_skill_names_the_kit_by_its_path_so_nobody_has_to_put_it_on_path() {
-    let bin = env!("CARGO_BIN_EXE_kanban-kit");
+    // the skill names the kit as a shell word: on Windows with forward slashes
+    let bin = kit_core::paths::for_shell(std::path::Path::new(env!("CARGO_BIN_EXE_kanban-kit")));
+    let bin = bin.as_str();
     for how in [
         vec!["install", SKILL, "--scope", "user"],
         vec!["kanban", "skill"],

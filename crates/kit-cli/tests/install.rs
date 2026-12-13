@@ -107,6 +107,7 @@ impl K {
     fn run_with(&self, cwd: &Path, bundles: &Path, args: &[&str]) -> Output {
         Command::new(bin())
             .env_clear()
+            .envs(common::os_env())
             .env("HOME", self.sb.home())
             .env("PATH", std::env::var("PATH").unwrap())
             .env("KANBAN_KIT_BUNDLE_DIR", bundles)
@@ -249,6 +250,8 @@ fn tc24_unknown_and_pathlike_names_are_rejected_without_touching_anything() {
 
 // ---- TC-2..TC-5: hook insertion ---------------------------------------------------
 
+// these compare hook commands with a Unix path such as /opt/fake/kanban-kit
+#[cfg(unix)]
 #[test]
 fn tc2_hook_into_settings_without_hooks_key_keeps_every_original_line() {
     let k = K::new();
@@ -478,6 +481,8 @@ fn tc15_adopt_takes_identical_files_only() {
     assert_eq!(k.snap(), before);
 }
 
+// these compare hook commands with a Unix path such as /opt/fake/kanban-kit
+#[cfg(unix)]
 #[test]
 fn tc16_identical_hook_added_by_the_user_needs_adopt() {
     let k = K::new();
@@ -497,6 +502,8 @@ fn tc16_identical_hook_added_by_the_user_needs_adopt() {
     assert_eq!(k.hooks_of(&k.settings(), "PreToolUse").len(), 0);
 }
 
+// these compare hook commands with a Unix path such as /opt/fake/kanban-kit
+#[cfg(unix)]
 #[test]
 fn tc17_user_group_with_the_same_handler_is_never_edited() {
     let k = K::new();
@@ -694,6 +701,8 @@ fn tc26_upgrade_with_an_edited_file_and_a_downgrade_are_refused() {
     assert_eq!(k.snap(), before);
 }
 
+// these compare hook commands with a Unix path such as /opt/fake/kanban-kit
+#[cfg(unix)]
 #[test]
 fn tc49_a_different_hook_command_updates_the_kit_handler_in_place() {
     let k = K::new();
@@ -855,6 +864,8 @@ fn tc32_dry_run_shows_the_diff_and_changes_nothing() {
     assert_eq!(k.snap(), before);
 }
 
+// these compare hook commands with a Unix path such as /opt/fake/kanban-kit
+#[cfg(unix)]
 #[test]
 fn tc33_json_shape_and_errors_stay_off_stdout() {
     let k = K::new();
@@ -927,6 +938,7 @@ fn tc35_a_binary_in_a_temp_or_build_folder_is_refused_without_hook_command() {
     fs::set_permissions(bindir.join("kanban-kit"), fs::Permissions::from_mode(0o755)).unwrap();
     let o = Command::new(bin())
         .env_clear()
+        .envs(common::os_env())
         .env("HOME", k.sb.home())
         .env("PATH", &bindir)
         .env("KANBAN_KIT_BUNDLE_DIR", &k.bundles)
@@ -1343,6 +1355,7 @@ fn tc48_parallel_installs_never_corrupt_or_duplicate() {
         let spawn = |name: &str| {
             Command::new(bin())
                 .env_clear()
+                .envs(common::os_env())
                 .env("HOME", k.sb.home())
                 .env("PATH", std::env::var("PATH").unwrap())
                 .env("KANBAN_KIT_BUNDLE_DIR", &k.bundles)

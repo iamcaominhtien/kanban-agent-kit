@@ -38,7 +38,7 @@ fn every_file_under_bundles_is_embedded_and_identical() {
                 f.strip_prefix(dir.join("files"))
                     .unwrap()
                     .to_string_lossy()
-                    .into_owned()
+                    .replace('\\', "/")
             })
             .collect();
         for k in &on_disk {

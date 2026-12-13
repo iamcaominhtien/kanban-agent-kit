@@ -314,7 +314,7 @@ pub fn sha_hex(text: &str) -> String {
 }
 
 fn shell_quote(p: &Path) -> String {
-    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+    format!("'{}'", crate::paths::for_shell(p).replace('\'', "'\\''"))
 }
 
 pub fn root_for(docs: &Docs, t: Target, dest: Dest) -> Result<PathBuf> {
@@ -617,7 +617,7 @@ pub const KIT_PLACEHOLDER: &str = "{{KANBAN_KIT}}";
 
 /// The path as a shell word: plain when it is made of safe characters, else in single quotes.
 fn shell_word(p: &std::path::Path) -> String {
-    let s = p.to_string_lossy().into_owned();
+    let s = crate::paths::for_shell(p);
     if !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || "/._-+:@".contains(c))
