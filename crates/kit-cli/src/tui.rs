@@ -49,10 +49,13 @@ fn short(src: &str) -> String {
     if src == "(not enabled in any file)" {
         return "not set".to_string();
     }
-    if !src.starts_with('/') {
+    // a Windows path (`C:\x\y`, `\\?\C:\x\y`) is cut like a Unix one, at its slashes
+    let n = src.trim_start_matches(r"\\?\").replace('\\', "/");
+    let absolute = n.starts_with('/') || n.as_bytes().get(1) == Some(&b':');
+    if !absolute {
         return src.to_string();
     }
-    let parts: Vec<&str> = src.rsplit('/').take(2).collect();
+    let parts: Vec<&str> = n.rsplit('/').take(2).collect();
     format!("{}/{}", parts[1], parts[0])
 }
 

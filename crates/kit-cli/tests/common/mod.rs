@@ -68,6 +68,7 @@ impl Sb {
     pub fn run_in(&self, cwd: &Path, args: &[&str]) -> Output {
         Command::new(bin())
             .env_clear()
+            .envs(os_env())
             .env("HOME", self.home())
             .env("PATH", std::env::var("PATH").unwrap())
             .current_dir(cwd)
