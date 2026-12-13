@@ -211,3 +211,14 @@ fn review3_an_uninstall_that_fails_half_way_puts_the_removed_files_back() {
     assert_eq!(snapshot(&env.manifest()), m0);
     assert_eq!(snapshot(&env.user_settings()), h0);
 }
+
+#[test]
+fn a_rule_file_is_one_markdown_file_and_nothing_deeper() {
+    let read = |_: Dest, _: &str| Ok("x\n".to_string());
+    let ok = r#"{"name":"r","version":"1.0.0","description":"d","files":[{"dest":"rules","path":"a.md"}]}"#;
+    assert!(Bundle::parse(ok, &read).is_ok());
+    for bad in ["a/b.md", "a.txt", "../a.md"] {
+        let j = ok.replace("a.md", bad);
+        assert!(Bundle::parse(&j, &read).is_err(), "{bad} was accepted");
+    }
+}

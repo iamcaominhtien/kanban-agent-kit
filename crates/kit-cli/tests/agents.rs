@@ -31,6 +31,10 @@ fn agent_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/agents").join(format!("{n}.md"))
 }
 
+fn rule_file(sb: &Sb) -> std::path::PathBuf {
+    sb.home().join(".claude/rules/kk-delegation.md")
+}
+
 fn head(sb: &Sb, n: &str) -> String {
     sb.read(&agent_file(sb, n))
         .split("---")
@@ -97,6 +101,7 @@ fn no_agent_or_skill_text_sets_a_numeric_limit_on_lines() {
     .map(|n| agent_file(&sb, n))
     .collect();
     files.extend(SKILLS.iter().map(|n| skill_file(&sb, n)));
+    files.push(rule_file(&sb));
     for f in files {
         let t = sb.read(&f).to_lowercase();
         let words: Vec<&str> = t.split_whitespace().collect();
@@ -138,6 +143,45 @@ fn the_skills_are_installed_with_a_name_and_a_short_description_and_uninstall_re
     for n in SKILLS {
         assert!(!skill_file(&sb, n).exists(), "{n} left behind");
     }
+}
+
+#[test]
+fn the_delegation_rule_is_installed_as_a_rule_file_and_names_only_shipped_agents() {
+    let sb = sb();
+    let text = sb.read(&rule_file(&sb));
+    // a rule file is plain instructions: no front matter that would scope it to some paths
+    assert!(!text.starts_with("---"), "{text}");
+    for n in [
+        "kk-test-runner",
+        "kk-explorer",
+        "kk-advisor",
+        "kk-tester-writer",
+        "kk-tester-execute",
+        "kk-delegate",
+    ] {
+        assert!(text.contains(n), "the rule does not mention {n}");
+        let file = if n == "kk-delegate" {
+            skill_file(&sb, n)
+        } else {
+            agent_file(&sb, n)
+        };
+        assert!(file.exists(), "the rule names {n} but it is not installed");
+    }
+    // CLAUDE.md is the user's file: installing the rule never creates or edits one
+    assert!(!sb.home().join(".claude/CLAUDE.md").exists());
+    sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    assert!(!rule_file(&sb).exists(), "rule left behind");
+}
+
+#[test]
+fn the_delegation_rule_goes_to_the_project_rules_folder_with_shared() {
+    let sb = Sb::new();
+    sb.ok(&["install", "lean-agents", "--scope", "project", "--shared"]);
+    let p = sb.proj().join(".claude/rules/kk-delegation.md");
+    assert!(p.is_file(), "no project rule file");
+    assert!(!rule_file(&sb).exists(), "the user rule folder was written");
+    sb.ok(&["uninstall", "lean-agents", "--scope", "project", "--shared"]);
+    assert!(!p.exists());
 }
 
 #[test]

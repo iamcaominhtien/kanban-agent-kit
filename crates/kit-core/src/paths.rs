@@ -107,6 +107,12 @@ impl Env {
     pub fn project_agents(&self) -> PathBuf {
         self.project_top.join(".claude/agents")
     }
+    pub fn user_rules(&self) -> PathBuf {
+        self.home.join(".claude/rules")
+    }
+    pub fn project_rules(&self) -> PathBuf {
+        self.project_top.join(".claude/rules")
+    }
     pub fn installed_plugins(&self) -> PathBuf {
         self.home.join(".claude/plugins/installed_plugins.json")
     }

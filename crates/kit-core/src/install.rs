@@ -21,6 +21,7 @@ use std::path::{Component, Path, PathBuf};
 pub enum Dest {
     Skills,
     Agents,
+    Rules,
 }
 
 impl Dest {
@@ -28,14 +29,16 @@ impl Dest {
         match self {
             Dest::Skills => "skills",
             Dest::Agents => "agents",
+            Dest::Rules => "rules",
         }
     }
     pub fn parse(s: &str) -> Result<Dest> {
         match s {
             "skills" => Ok(Dest::Skills),
             "agents" => Ok(Dest::Agents),
+            "rules" => Ok(Dest::Rules),
             _ => Err(KitError::User(format!(
-                "bundle file destination {s:?}: expected \"skills\" or \"agents\""
+                "bundle file destination {s:?}: expected \"skills\", \"agents\" or \"rules\""
             ))),
         }
     }
@@ -44,7 +47,7 @@ impl Dest {
 #[derive(Clone, Debug)]
 pub struct BundleFile {
     pub dest: Dest,
-    /// Relative to the skills or agents folder: `x/SKILL.md`, `x/run.sh`, `reviewer.md`.
+    /// Relative to the skills, agents or rules folder: `x/SKILL.md`, `x/run.sh`, `reviewer.md`.
     pub path: String,
     pub content: String,
     /// Unix mode for the new file (scripts: 0o755); `None` = 0o644.
@@ -213,6 +216,12 @@ impl Bundle {
                     }
                     names::validate(Kind::Agent, first.trim_end_matches(".md"))?;
                 }
+                Dest::Rules => {
+                    if comps.len() != 1 || !first.ends_with(".md") {
+                        return bad("a rule file is a single <name>.md");
+                    }
+                    names::validate(Kind::Agent, first.trim_end_matches(".md"))?;
+                }
             }
             if seen.contains(&(f.dest, f.path.clone())) {
                 return bad("listed twice");
@@ -301,8 +310,10 @@ fn root_for(docs: &Docs, t: Target, dest: Dest) -> Result<PathBuf> {
         (Target::User, Dest::Agents) => Ok(env.user_agents()),
         (Target::Shared, Dest::Skills) => Ok(env.project_skills()),
         (Target::Shared, Dest::Agents) => Ok(env.project_agents()),
+        (Target::User, Dest::Rules) => Ok(env.user_rules()),
+        (Target::Shared, Dest::Rules) => Ok(env.project_rules()),
         (Target::Local, _) => Err(KitError::User(
-            "skills and agents have no git-ignored project folder: use --shared (committed .claude/) or --scope user".into(),
+            "skills, agents and rules have no git-ignored project folder: use --shared (committed .claude/) or --scope user".into(),
         )),
     }
 }
