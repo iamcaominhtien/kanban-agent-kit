@@ -43,7 +43,7 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/skills").join(n).join("SKILL.md")
 }
 
-const SKILLS: [&str; 3] = ["kk-no-slop", "kk-delegate", "kk-verify"];
+const SKILLS: [&str; 4] = ["kk-no-slop", "kk-delegate", "kk-verify", "kk-ship"];
 
 #[test]
 fn the_bundle_ships_five_agents_with_the_models_and_efforts_it_promises() {
