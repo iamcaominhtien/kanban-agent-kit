@@ -1032,6 +1032,15 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
         ("temp folder", "scratch notes stay out of the repo"),
         ("UNFINISHED", "a cut-off run never looks finished"),
         (
+            "Positions alone are not a debate",
+            "the rebuttal turn always runs",
+        ),
+        ("no sleep (not even a short one)", "no polling at all"),
+        (
+            "the queries it ran",
+            "the report shows what each lane searched",
+        ),
+        (
             "start one more lane",
             "a thin prior-art search gets a second lane",
         ),

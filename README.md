@@ -42,7 +42,7 @@ kanban-kit doctor                                    # check the kit's own recor
 ## Bundles
 
 - **`kanban-ticket`**: a skill that calls `kanban-kit kb`, instead of loading the MCP server's instructions and tool schemas.
-- **`lean-agents`**: subagents (test runner, tester, adviser, explorer), skills (`kk-ship`, `kk-no-slop`, `kk-delegate`, `kk-verify`, `kk-idea`: develops a rough idea into a researched, debated report, about 1.5 to 2 USD a run on sonnet in two runs on an earlier text) and a rule file, so work that floods the context runs in a clean one. Whether it saves tokens is not measured: `docs/research/10-lean-agents-trials.md`.
+- **`lean-agents`**: subagents (test runner, tester, adviser, explorer), skills (`kk-ship`, `kk-no-slop`, `kk-delegate`, `kk-verify`, `kk-idea`: develops a rough idea into a researched, debated report, about 1 to 2 USD a run on sonnet in three runs on earlier texts) and a rule file, so work that floods the context runs in a clean one. Whether it saves tokens is not measured: `docs/research/10-lean-agents-trials.md`.
 - **`limit-agents`**: hooks that cap parallel subagents per session and per model. They never block your work because of their own error.
 
 ## Safety
