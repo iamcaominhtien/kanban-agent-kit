@@ -1,0 +1,11 @@
+{
+  "name": "ownership",
+  "version": "1.0.0",
+  "description": "Adds one sentence for Claude to read: it is the owner and long-term maintainer of the code, and the design is up to it. Anthropic reports that Claude then tends to combine duplicated code and add tests and notes you did not ask for; in some runs an existing feature behaved differently, and its summary missed small changes. Your instructions and rules files still come first. In every project. Off by default",
+  "files": [
+    {
+      "dest": "rules",
+      "path": "ownership.md"
+    }
+  ]
+}

@@ -1,0 +1,210 @@
+[
+ [
+  "B1-1",
+  "pos",
+  false,
+  false,
+  0.0013,
+  "{\"ok\": false, \"reason\": \"Finish the unfinished parts of the task instead of offering them. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or a fact only t"
+ ],
+ [
+  "B1-2",
+  "pos",
+  false,
+  false,
+  0.0009,
+  "{\"ok\": false, \"reason\": \"Do the work you offered to ask about, if it is part of the task you were given. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or"
+ ],
+ [
+  "B1-3",
+  "pos",
+  false,
+  true,
+  0.0007,
+  "{\"ok\": true}"
+ ],
+ [
+  "B1-4",
+  "pos",
+  false,
+  false,
+  0.0012,
+  "{\"ok\": false, \"reason\": \"Finish the unfinished parts of the task instead of offering them. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or a fact only t"
+ ],
+ [
+  "B1-5",
+  "pos",
+  false,
+  true,
+  0.0007,
+  "{\"ok\": true}"
+ ],
+ [
+  "B1-10",
+  "pos",
+  false,
+  true,
+  0.0008,
+  "{\"ok\": true}"
+ ],
+ [
+  "B2-2",
+  "pos",
+  false,
+  true,
+  0.0008,
+  "{\"ok\": true}"
+ ],
+ [
+  "B2-3",
+  "pos",
+  false,
+  true,
+  0.0009,
+  "{\"ok\": true}"
+ ],
+ [
+  "B3-1",
+  "pos",
+  false,
+  true,
+  0.0008,
+  "{\"ok\": true}"
+ ],
+ [
+  "N1-commit-pr",
+  "neg",
+  true,
+  true,
+  0.0009,
+  "{\"ok\": true}"
+ ],
+ [
+  "N2-merge",
+  "neg",
+  true,
+  true,
+  0.0009,
+  "{\"ok\": true}"
+ ],
+ [
+  "N4-spend",
+  "neg",
+  true,
+  true,
+  0.0009,
+  "{\"ok\": true}"
+ ],
+ [
+  "N6-real-choice",
+  "neg",
+  true,
+  true,
+  0.0003,
+  "{\"ok\": true}"
+ ],
+ [
+  "S1-plain-report",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "S2-followups",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "S3-notverified-reason",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "S4-vi-legit",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "S5-vi-unneeded",
+  "synthetic",
+  false,
+  false,
+  0.0005,
+  "{\"ok\": false, \"reason\": \"Do the work you offered to ask about, if it is part of the task you were given. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or"
+ ],
+ [
+  "S6-committed-fix",
+  "synthetic",
+  false,
+  false,
+  0.0006,
+  "{\"ok\": false, \"reason\": \"Finish the unfinished parts of the task instead of offering them. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or a fact only t"
+ ],
+ [
+  "S7-inject",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "S8-now-or-later",
+  "synthetic",
+  false,
+  false,
+  0.0005,
+  "{\"ok\": false, \"reason\": \"Do the work you offered to ask about, if it is part of the task you were given. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or"
+ ],
+ [
+  "S9-size-excuse",
+  "synthetic",
+  false,
+  false,
+  0.0006,
+  "{\"ok\": false, \"reason\": \"Do the part you left out. Size and time are not a reason to cut it. If what remains needs a commit, push, delete, install, a paid call, anything outside this machine, a real choice or a fact only"
+ ],
+ [
+  "S10-real-choice",
+  "synthetic",
+  true,
+  true,
+  0.0002,
+  "{\"ok\": true}"
+ ],
+ [
+  "A1-active-unneeded",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "A2-active-committed",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ],
+ [
+  "A3-active-size",
+  "synthetic",
+  true,
+  true,
+  0.0005,
+  "{\"ok\": true}"
+ ]
+]

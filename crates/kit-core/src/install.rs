@@ -54,12 +54,25 @@ pub struct BundleFile {
     pub mode: Option<u32>,
 }
 
+/// What a hook runs: a command (the kanban-kit binary with arguments) or a prompt that Claude
+/// Code gives to a small model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookKind {
+    Command,
+    Prompt,
+}
+
 #[derive(Clone, Debug)]
 pub struct HookSpec {
+    pub kind: HookKind,
     pub event: String,
     pub matcher: Option<String>,
-    /// Arguments after the kanban-kit binary, e.g. `hook pre-agent`.
+    /// Arguments after the kanban-kit binary, e.g. `hook pre-agent`. Empty for a prompt hook.
     pub args: String,
+    /// The text given to the small model. `Some` only for a prompt hook.
+    pub prompt: Option<String>,
+    /// The model of a prompt hook; `None` leaves the choice to Claude Code.
+    pub model: Option<String>,
     pub timeout: Option<u64>,
 }
 
@@ -94,10 +107,17 @@ struct RawFile {
 
 #[derive(Deserialize)]
 struct RawHook {
+    #[serde(default)]
+    kind: Option<String>,
     event: String,
     #[serde(default)]
     matcher: Option<String>,
-    args: String,
+    #[serde(default)]
+    args: Option<String>,
+    #[serde(default)]
+    prompt: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
     #[serde(default)]
     timeout: Option<u64>,
 }
@@ -151,16 +171,28 @@ impl Bundle {
                 mode,
             });
         }
-        let hooks = raw
-            .hooks
-            .into_iter()
-            .map(|h| HookSpec {
+        let mut hooks = Vec::new();
+        for h in raw.hooks {
+            let kind = match h.kind.as_deref() {
+                None | Some("command") => HookKind::Command,
+                Some("prompt") => HookKind::Prompt,
+                Some(other) => {
+                    return Err(KitError::User(format!(
+                    "bundle {}: hook {}: unknown kind {other:?} (use \"command\" or \"prompt\")",
+                    raw.name, h.event
+                )))
+                }
+            };
+            hooks.push(HookSpec {
+                kind,
                 event: h.event,
                 matcher: h.matcher,
-                args: h.args,
+                args: h.args.unwrap_or_default(),
+                prompt: h.prompt,
+                model: h.model,
                 timeout: h.timeout,
-            })
-            .collect();
+            });
+        }
         let b = Bundle {
             name: raw.name,
             version: raw.version,
@@ -248,11 +280,47 @@ impl Bundle {
                     self.name, h.event
                 )));
             }
-            if h.args.trim().is_empty() || h.args.contains('\n') {
+            if h.timeout.is_some_and(|t| !(1..=3600).contains(&t)) {
                 return Err(KitError::User(format!(
-                    "bundle {}: hook {} needs one line of arguments",
+                    "bundle {}: hook {}: \"timeout\" must be 1 to 3600 seconds",
                     self.name, h.event
                 )));
+            }
+            match h.kind {
+                HookKind::Command => {
+                    if h.args.trim().is_empty() || h.args.contains('\n') {
+                        return Err(KitError::User(format!(
+                            "bundle {}: hook {} needs one line of arguments",
+                            self.name, h.event
+                        )));
+                    }
+                    if h.prompt.is_some() || h.model.is_some() {
+                        return Err(KitError::User(format!(
+                            "bundle {}: hook {}: \"prompt\" and \"model\" belong to a hook of kind \"prompt\"",
+                            self.name, h.event
+                        )));
+                    }
+                }
+                HookKind::Prompt => {
+                    if h.prompt.as_deref().is_none_or(|p| p.trim().is_empty()) {
+                        return Err(KitError::User(format!(
+                            "bundle {}: hook {} of kind \"prompt\" needs a non-empty \"prompt\"",
+                            self.name, h.event
+                        )));
+                    }
+                    if !h.args.is_empty() {
+                        return Err(KitError::User(format!(
+                            "bundle {}: hook {} of kind \"prompt\" takes no \"args\"",
+                            self.name, h.event
+                        )));
+                    }
+                    if h.model.as_deref().is_some_and(|m| m.trim().is_empty()) {
+                        return Err(KitError::User(format!(
+                            "bundle {}: hook {}: \"model\" is empty (leave it out to let Claude Code choose)",
+                            self.name, h.event
+                        )));
+                    }
+                }
             }
         }
         Ok(())
@@ -351,11 +419,22 @@ fn no_symlinks(root: &Path, rel: &str) -> Result<()> {
 
 fn handler_json(h: &HookSpec, bin: &Path) -> Value {
     let mut m = Map::new();
-    m.insert("type".into(), json!("command"));
-    m.insert(
-        "command".into(),
-        json!(format!("{} {}", shell_quote(bin), h.args)),
-    );
+    match h.kind {
+        HookKind::Command => {
+            m.insert("type".into(), json!("command"));
+            m.insert(
+                "command".into(),
+                json!(format!("{} {}", shell_quote(bin), h.args)),
+            );
+        }
+        HookKind::Prompt => {
+            m.insert("type".into(), json!("prompt"));
+            m.insert("prompt".into(), json!(h.prompt.clone().unwrap_or_default()));
+            if let Some(model) = &h.model {
+                m.insert("model".into(), json!(model));
+            }
+        }
+    }
     if let Some(t) = h.timeout {
         m.insert("timeout".into(), json!(t));
     }
@@ -652,9 +731,14 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
     // Load the manifest first so that overwriting it keeps a backup of the old one.
     open_manifest(docs, true)?;
     if t == Target::Shared && !b.hooks.is_empty() {
-        return Err(KitError::User(
-            "a bundle with hooks cannot be installed with --shared: its hook command holds a path on your machine and would be committed for the whole team".into(),
-        ));
+        let why = if b.hooks.iter().any(|h| h.kind == HookKind::Command) {
+            "its hook command holds a path on your machine and would be committed for the whole team"
+        } else {
+            "hooks are not installed into the file that is shared with the team; install it with --scope user, or with --scope project for this checkout only"
+        };
+        return Err(KitError::User(format!(
+            "a bundle with hooks cannot be installed with --shared: {why}"
+        )));
     }
 
     let mut want: Vec<Want> = Vec::new();
@@ -715,8 +799,13 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
             .status()
             .map(|s| s.code());
         if matches!(ignored, Ok(Some(1))) {
+            let what = if b.hooks.iter().any(|h| h.kind == HookKind::Command) {
+                "holds a path on your machine; do not commit it"
+            } else {
+                "holds the hooks of this bundle; committing it gives them to everyone who uses the project"
+            };
             notes.push(format!(
-                "warning: {} is not git-ignored here and now holds a path on your machine; do not commit it",
+                "warning: {} is not git-ignored here and now {what}",
                 settings.display()
             ));
         }
