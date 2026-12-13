@@ -669,6 +669,8 @@ fn the_title_shows_the_version_of_this_kanban_kit() {
     );
 }
 
+// the stand-in binary is a shell script
+#[cfg(unix)]
 #[test]
 fn bundles_tab_says_which_binary_the_hooks_run_and_whether_it_is_usable() {
     let sb = Sb::new();
