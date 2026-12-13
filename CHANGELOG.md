@@ -10,8 +10,8 @@ pull requests (see CONTRIBUTING.md).
 
 - Add the kk-idea skill to grow a rough idea into a researched, debated report ([#8](https://github.com/iamcaominhtien/kanban-agent-kit/pull/8))
 
-  - New skill `kk-idea` in `lean-agents` (now 2.1.0): develops a rough idea into a researched, debated report. On sonnet it cost 2.08 and 1.51 USD on earlier texts (14 and 3 minutes) and 1.08 USD on a later one (3 minutes). The last edits to the text (always run the rebuttal turn, no sleep, list each lane's queries) have not been run. The debate needs a model that starts subagents; haiku wrote it itself in its runs.
-  - `kk-idea` is told to check what its prior-art lane searched: if it used a single wording, a second lane looks for an existing tool before the debate (not yet observed in a run). On request, `kk-advisor` gives a second opinion on the report.
+  - New skill `kk-idea` in `lean-agents` (now 2.1.0): develops a rough idea into a researched, debated report. On sonnet, two runs of the current text cost 3.09 and 2.59 USD (about 5 and 7 minutes); an earlier, shorter draft cost 1.08 to 2.17 USD. The debate needs a model that starts subagents; haiku wrote it itself.
+  - Research lanes return their queries and the source kinds that came back empty; if the prior-art lane only reworded one query, a second lane looks for an existing tool before the debate (seen once in a run). On request, `kk-advisor` gives a second opinion on the report.
   - A denied read or write now exits 1 (was 2) and tells you to check the permissions and run the command again.
 
 
