@@ -680,6 +680,9 @@ fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::
     if let Some(p) = given {
         return std::path::absolute(p).map_err(|e| KitError::Io(format!("{}: {e}", p.display())));
     }
+    if let Some(p) = npm_binary()? {
+        return Ok(p);
+    }
     let found = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
@@ -707,10 +710,32 @@ fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::
     Ok(found)
 }
 
+/// Set by the npm launcher (`npm/kanban-kit/bin/kanban-kit.js`) when it runs the real binary.
+/// Then the binary to name in a hook or a skill is this one, not the launcher found on PATH
+/// (a hook that starts Node on every tool call is slow), and not a copy in the folder `npx`
+/// cleans.
+fn npm_binary() -> Result<Option<std::path::PathBuf>, KitError> {
+    if std::env::var_os("KANBAN_KIT_NPM").is_none() {
+        return Ok(None);
+    }
+    let exe = std::env::current_exe()
+        .map_err(|e| KitError::Io(format!("cannot find the kanban-kit binary: {e}")))?;
+    if exe.components().any(|c| c.as_os_str() == "_npx") {
+        return Err(KitError::User(format!(
+            "{} is in the folder `npx` cleans up, so a hook or skill that names it would break: run `npm i -g kanban-kit` and use that, or pass --hook-command <path>",
+            exe.display()
+        )));
+    }
+    Ok(Some(exe))
+}
+
 /// The kit a skill names: `--hook-command`, else `kanban-kit` on PATH, else this very binary.
 fn skill_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::PathBuf, KitError> {
     if let Some(p) = given {
         return std::path::absolute(p).map_err(|e| KitError::Io(format!("{}: {e}", p.display())));
+    }
+    if let Some(p) = npm_binary()? {
+        return Ok(p);
     }
     let on_path = std::env::var_os("PATH")
         .into_iter()

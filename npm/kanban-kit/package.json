@@ -1,0 +1,15 @@
+{
+  "name": "kanban-kit",
+  "version": "0.0.0",
+  "description": "Show what Claude Code loads at the start of a session and switch plugins, MCP servers, skills and agents on or off",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamcaominhtien/kanban-agent-kit.git"
+  },
+  "homepage": "https://github.com/iamcaominhtien/kanban-agent-kit#readme",
+  "keywords": ["claude-code", "mcp", "tui", "context"],
+  "bin": { "kanban-kit": "bin/kanban-kit.js" },
+  "files": ["bin", "README.md"],
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,78 @@
+name: npm
+
+# After a release is published, put its binaries on npm: one package per platform
+# (`kanban-kit-darwin-arm64`, ...) and the main package `kanban-kit` that runs the right one
+# (tools/npm_pack.py). Needs the repository secret NPM_TOKEN (an npm automation token);
+# without it this only says so. Run it by hand to publish a release again: a package that
+# is already on npm is skipped.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release to publish, like 0.3.0 (default: the version in Cargo.toml)"
+        required: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Find the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ github.event.inputs.version }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version="${INPUT:-$(python3 - <<'PY'
+          import re
+          print(re.search(r'^version\s*=\s*"([^"]+)"', open("Cargo.toml").read(), re.M).group(1))
+          PY
+          )}"
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::notice::NPM_TOKEN is not set: nothing is published to npm"
+            exit 0
+          fi
+          draft="$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo missing)"
+          if [ "$draft" != "false" ]; then
+            echo "::notice::v$version is not a published release ($draft): nothing to put on npm"
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build the packages
+        if: steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir assets --pattern 'kanban-kit-v*'
+          python3 tools/npm_pack.py build "$VERSION" assets out
+      - name: Publish
+        if: steps.plan.outputs.version != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          # the platform packages first: the main one depends on them
+          for dir in out/kanban-kit-* out/kanban-kit; do
+            name="$(basename "$dir")"
+            if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+              echo "$name@$VERSION is on npm already"
+              continue
+            fi
+            (cd "$dir" && npm publish --access public --provenance)
+          done
