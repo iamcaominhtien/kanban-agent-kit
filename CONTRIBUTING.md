@@ -9,7 +9,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'    # the release tool
 ```
 
 Tests run in a sandbox HOME and never touch the real `~/.claude*`.
-CI (`.github/workflows/ci.yml`) runs the same on Linux and macOS for every pull request and on `main`.
+CI (`.github/workflows/ci.yml`) runs the same on Linux, macOS and Windows for every pull request and on `main`.
 
 ## Pull requests
 
@@ -65,12 +65,20 @@ The merged commit of a pull request **is** the release, so a pull request that r
 3. CI (`.github/workflows/pr.yml`) fails while the version is not the one the title asks for,
    the version files disagree, or `CHANGELOG.md` has no section for it.
 4. When the PR is merged, `.github/workflows/release.yml` builds `kanban-kit` for
-   `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` and `x86_64-apple-darwin`, checks that
+   `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin` and
+   `x86_64-pc-windows-msvc`, checks that
    each binary reports the release's version, and publishes the GitHub release `vX.Y.Z`
    (tagged on the merged commit) with that `CHANGELOG.md` section as notes and one
-   `kanban-kit-vX.Y.Z-<target>.tar.gz` plus its `.sha256` per target. The release stays a
+   `kanban-kit-vX.Y.Z-<target>.tar.gz` (`.zip` for Windows) plus its `.sha256` per target. The release stays a
    draft until every build is attached, so a failed build leaves no tag. Nothing more is
    committed to `main`.
+5. When that workflow has finished, `.github/workflows/npm.yml` puts the release's binaries on
+   npm (`tools/npm_pack.py`): `kanban-kit-darwin-arm64`, `-darwin-x64`, `-linux-x64`,
+   `-win32-x64`, then `kanban-kit`, which runs the one that fits. It needs the repository
+   secret `NPM_TOKEN` (an npm automation token) and says so, without failing, when it is
+   missing. Run it by hand (Actions, npm, Run workflow) to publish a release again: a package
+   already on npm is skipped. The Windows package needs the Windows archive, so a release
+   made before the Windows build existed cannot be published this way.
 
 Before the first tag exists, the version already in `Cargo.toml` is the first release and
 `bump` only writes its `CHANGELOG.md` section. After it, two PRs that both release cannot both

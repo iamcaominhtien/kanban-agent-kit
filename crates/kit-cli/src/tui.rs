@@ -747,7 +747,11 @@ impl App {
                     && kanban_off.contains(&(scope_of(c.target), c.name.clone()))
                 {
                     Op::McpOffByKit(c)
-                } else if c.kind == Kind::Mcp && c.enable && c.name == self.kanban_mcp {
+                } else if c.kind == Kind::Mcp
+                    && c.enable
+                    && c.name == self.kanban_mcp
+                    && c.target != Target::User
+                {
                     Op::McpOnByKit(c)
                 } else {
                     Op::Toggle(c)

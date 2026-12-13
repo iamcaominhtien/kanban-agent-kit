@@ -549,12 +549,12 @@ impl Calibration {
                     None
                 };
                 if let Some(m) = measured {
-                    // A row that cannot be switched keeps its reason first: that is what the
-                    // message on the space key shows.
-                    it.note = Some(match (it.controllable.as_str(), it.note.take()) {
-                        ("no", Some(why)) => format!("{why}. {m}"),
-                        _ => m.to_string(),
-                    });
+                    // A row that cannot be switched keeps only its reason: that is what the
+                    // message on the space key shows, and the `m` in the source column
+                    // already says the figure is measured.
+                    if !(it.controllable == "no" && it.note.is_some()) {
+                        it.note = Some(m.to_string());
+                    }
                 }
             }
         }

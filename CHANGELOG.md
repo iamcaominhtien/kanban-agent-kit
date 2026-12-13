@@ -4,6 +4,17 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.3.0] - 2026-12-13
+
+### Added
+
+- Publish to npm and Windows, and turn a user-scope MCP server off ([#5](https://github.com/iamcaominhtien/kanban-agent-kit/pull/5))
+
+  - kanban-kit can be installed with npm: `npm i -g kanban-kit`, or tried with `npx kanban-kit tui`.
+  - Releases include a Windows build (`x86_64-pc-windows-msvc`, a `.zip`).
+  - An MCP server of `~/.claude.json` can be turned off for every project, from the TUI at user scope or with `kanban-kit disable mcp NAME --scope user`. A running Claude Code may write the server back: restart it after the change.
+  - Installing a bundle with hooks through `npx` is refused with a message to install globally first.
+
 ## [0.2.0] - 2026-12-12
 
 ### Breaking changes

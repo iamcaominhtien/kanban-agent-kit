@@ -299,12 +299,32 @@ pub fn load_with(
     } else {
         str_list(&cj, &pp, "enabledMcpServers")
     };
+    // Servers kanban-kit took out of `mcpServers` to turn them off for every project.
+    let stashed: Vec<String> = crate::changes::mcp_stashed(env)
+        .into_iter()
+        .filter(|n| !servers.contains_key(n))
+        .collect();
+    for n in &stashed {
+        servers.insert(n.clone(), "user");
+    }
     for (name, origin) in servers {
+        let is_stashed = stashed.contains(&name);
         let (enabled, source, note) = if scope == Scope::User {
             (
-                true,
+                !is_stashed,
                 env.claude_json().display().to_string(),
-                Some("Claude Code switches MCP servers per project: press p (or use --scope project)".to_string()),
+                is_stashed.then(|| {
+                    "off for every project: its definition is kept by kanban-kit, turn it on to put it back".to_string()
+                }),
+            )
+        } else if is_stashed {
+            (
+                false,
+                env.claude_json().display().to_string(),
+                Some(
+                    "off for every project (turned off at user scope): press u to turn it on"
+                        .to_string(),
+                ),
             )
         } else if mcpjson.contains(&name) {
             match view.any_list_has("disabledMcpjsonServers", &name) {
@@ -336,7 +356,7 @@ pub fn load_with(
             enabled,
             est_tokens: 0,
             est_source: String::new(),
-            controllable: if scope == Scope::User {
+            controllable: if scope == Scope::Project && is_stashed {
                 "no".into()
             } else {
                 "yes".into()
