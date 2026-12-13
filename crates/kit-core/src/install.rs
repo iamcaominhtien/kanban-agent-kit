@@ -1188,8 +1188,19 @@ pub fn edited_files(docs: &mut Docs, bundle: &str, t: Target) -> Result<Vec<Path
 }
 
 /// One line per installed record, for `bundles`.
+/// An install record that counts in the folder the kit runs in: a user-scope one, or one made
+/// for this very project (another project's records stay in the manifest but are not shown).
+fn applies_here(docs: &Docs, r: &Value) -> bool {
+    let p = r["project"].as_str().unwrap_or("");
+    p.is_empty() || p == docs.env.project_key()
+}
+
 pub fn installed(docs: &mut Docs) -> Result<Vec<(String, String, String)>> {
-    Ok(installs(docs)?
+    let here: Vec<Value> = installs(docs)?
+        .into_iter()
+        .filter(|r| applies_here(docs, r))
+        .collect();
+    Ok(here
         .iter()
         .map(|r| {
             (
@@ -1226,7 +1237,7 @@ fn command_binary(cmd: &str) -> Option<PathBuf> {
 pub fn hook_binaries(docs: &mut Docs, bundle: &str, target: Target) -> Result<Vec<PathBuf>> {
     let mut out: Vec<PathBuf> = Vec::new();
     for r in installs(docs)? {
-        if r["bundle"] != bundle || r["target"] != target_str(target) {
+        if r["bundle"] != bundle || r["target"] != target_str(target) || !applies_here(docs, &r) {
             continue;
         }
         for h in r["hooks"].as_array().into_iter().flatten() {

@@ -796,3 +796,42 @@ fn a_comment_line_after_the_model_line_survives_a_change_and_a_removal() {
     sb.ok(&["agent", "c", "--scope", "user", "--model", "unset"]);
     assert!(sb.read(&p).contains("# keep me\ntools: Read\n"));
 }
+
+#[test]
+fn a_project_install_is_not_reported_as_installed_in_another_project() {
+    let sb = Sb::new();
+    sb.ok(&["install", "lean-agents", "--scope", "project", "--shared"]);
+    let other = sb.home().join("other-project");
+    std::fs::create_dir_all(&other).unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q", "."])
+        .current_dir(&other)
+        .status()
+        .unwrap()
+        .success());
+    let installed_in = |dir: &std::path::Path| -> Vec<String> {
+        let o = sb.run_in(dir, &["bundles", "--json"]);
+        assert!(o.status.success(), "{}", se(&o));
+        let v: serde_json::Value = serde_json::from_str(&so(&o)).unwrap();
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["name"] == "lean-agents")
+            .unwrap()["installed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        installed_in(&sb.proj()).len(),
+        1,
+        "installed where it was installed"
+    );
+    assert!(
+        installed_in(&other).is_empty(),
+        "another project shows it as installed: {:?}",
+        installed_in(&other)
+    );
+}
