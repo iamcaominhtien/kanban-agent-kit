@@ -39,7 +39,7 @@ pub struct Board {
 fn config_dir() -> Option<PathBuf> {
     match std::env::var_os("KANBAN_CONFIG_DIR") {
         Some(d) if !d.is_empty() => Some(PathBuf::from(d)),
-        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".kanban-board")),
+        _ => crate::paths::home_dir().map(|h| h.join(".kanban-board")),
     }
 }
 

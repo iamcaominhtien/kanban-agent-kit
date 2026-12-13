@@ -102,6 +102,7 @@ fn edit_records(sb: &Sb, f: impl FnOnce(&mut Vec<Value>)) {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn doctor_fix_keeps_a_record_when_its_folder_is_unreadable_not_gone() {
     use std::os::unix::fs::PermissionsExt;
@@ -194,6 +195,7 @@ fn doctor_fix_keeps_a_backup_of_the_manifest_and_prints_one_json_document() {
     assert!(!kept.is_empty(), "no manifest backup: {kept:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn doctor_sees_an_interrupted_install_of_a_bundle_that_only_has_hooks() {
     use std::os::unix::fs::PermissionsExt;

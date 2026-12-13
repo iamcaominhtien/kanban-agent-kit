@@ -369,6 +369,7 @@ fn ten_parallel_spawns_reserve_exactly_the_limit() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlinked_state_folder_is_not_followed() {
     #[cfg(unix)]

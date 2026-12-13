@@ -1,6 +1,7 @@
 use kit_core::{Change, Engine, Env, Kind, KitError, Target};
 use serde_json::Value;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -49,6 +50,7 @@ fn tc10_failure_after_temp_write_leaves_original_and_no_temp() {
     assert!(tmp.is_empty(), "{tmp:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn tc10_success_replaces_file_by_rename_in_same_dir() {
     let (d, env) = setup();
@@ -136,6 +138,7 @@ fn tc11_gives_up_with_conflict_when_the_file_never_settles() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn s7_a_batch_is_checked_before_the_first_file_is_replaced() {
     use std::os::unix::fs::PermissionsExt;

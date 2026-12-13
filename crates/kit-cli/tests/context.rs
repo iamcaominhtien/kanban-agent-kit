@@ -623,6 +623,7 @@ fn tc48_human_window_label_is_short() {
     assert!(h.contains("22.5% of 400k"), "{h}");
 }
 
+#[cfg(unix)]
 #[test]
 fn tc64_fifo_and_device_transcripts_do_not_hang() {
     let sb = Sb::new();

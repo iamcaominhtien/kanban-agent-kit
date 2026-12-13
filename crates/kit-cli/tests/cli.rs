@@ -2,6 +2,7 @@ mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::time::Instant;
 
@@ -820,6 +821,7 @@ fn tc28_version_and_help() {
     assert_eq!(sb.run(&["frobnicate"]).status.code(), Some(2));
 }
 
+#[cfg(unix)]
 #[test]
 fn tc33_names_are_validated() {
     let sb = Sb::new();
@@ -890,6 +892,7 @@ fn tc34_large_nested_and_irregular_files() {
     assert!(err.contains("not a regular file"), "{err}");
 }
 
+#[cfg(unix)]
 #[test]
 fn tc35_readonly_dir_and_symlink() {
     // (a) read-only file

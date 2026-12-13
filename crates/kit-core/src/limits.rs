@@ -187,7 +187,7 @@ pub struct HookCtx {
 
 impl HookCtx {
     pub fn from_process() -> Option<HookCtx> {
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        let home = crate::paths::home_dir()?;
         Some(HookCtx {
             home,
             project_dir: std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from),

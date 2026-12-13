@@ -683,7 +683,7 @@ fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::
     let found = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|d| d.join("kanban-kit"))
+        .map(|d| d.join(kit_core::paths::BIN_NAME))
         .find(|c| c.is_file() && is_executable(c))
         .ok_or_else(|| {
             KitError::User(
@@ -715,7 +715,7 @@ fn skill_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::PathBuf
     let on_path = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|d| d.join("kanban-kit"))
+        .map(|d| d.join(kit_core::paths::BIN_NAME))
         .find(|c| c.is_file() && is_executable(c));
     match on_path {
         Some(p) => Ok(p),
@@ -786,7 +786,7 @@ fn in_temp_folder(p: &std::path::Path) -> bool {
     let tmp = std::env::temp_dir();
     let tmp = tmp.canonicalize().unwrap_or(tmp);
     // TMPDIR set to the home folder (or /) would flag every project
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = kit_core::paths::home_dir();
     let tmp_ok =
         tmp != std::path::Path::new("/") && home.as_deref().is_none_or(|h| !h.starts_with(&tmp));
     [p, real.as_path()].iter().any(|q| {

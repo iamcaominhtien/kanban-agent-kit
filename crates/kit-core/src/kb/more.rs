@@ -537,7 +537,7 @@ fn dash(x: &P, raw: &str, used: &mut bool, stdin: &mut dyn std::io::Read) -> Res
 
 /// `~` and `~/x` are the home folder, as a shell would have made them (a quoted `~` is not).
 pub(crate) fn home_expand(raw: &str) -> String {
-    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    let home = crate::paths::home_dir().map(|h| h.to_string_lossy().into_owned());
     match (raw, home) {
         ("~", Some(h)) => h,
         (r, Some(h)) if r.starts_with("~/") => format!("{h}{}", &r[1..]),

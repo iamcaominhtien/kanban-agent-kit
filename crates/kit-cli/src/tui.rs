@@ -2532,14 +2532,22 @@ fn diff_lines(text: &str, w: usize) -> Vec<Line<'static>> {
 static COMMITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static TERMINATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn on_terminate(_: libc::c_int) {
     TERMINATE.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// False when the terminal we draw on has gone away (hang-up).
+#[cfg(unix)]
 fn terminal_alive() -> bool {
     let mut t = std::mem::MaybeUninit::<libc::termios>::uninit();
     unsafe { libc::tcgetattr(1, t.as_mut_ptr()) == 0 }
+}
+
+/// Windows has no hang-up signal and no `tcgetattr`: a closed console ends the process itself.
+#[cfg(not(unix))]
+fn terminal_alive() -> bool {
+    true
 }
 
 pub fn run(cli: &Cli, mcp_name: &str) -> Result<(), KitError> {
@@ -2555,6 +2563,7 @@ pub fn run(cli: &Cli, mcp_name: &str) -> Result<(), KitError> {
         prev_hook(info);
     }));
     // SIGTERM / SIGHUP end the loop like Ctrl+C so the terminal is always restored.
+    #[cfg(unix)]
     unsafe {
         libc::signal(
             libc::SIGTERM,

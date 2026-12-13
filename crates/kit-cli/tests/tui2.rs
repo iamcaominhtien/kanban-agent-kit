@@ -645,6 +645,7 @@ fn bundles_tab_space_twice_stages_nothing_and_project_scope_needs_shared() {
 }
 
 /// A stand-in for kanban-kit that passes the install check and says which version it is.
+#[cfg(unix)]
 fn fake_kit(dir: &std::path::Path, name: &str, version: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let p = dir.join(name);

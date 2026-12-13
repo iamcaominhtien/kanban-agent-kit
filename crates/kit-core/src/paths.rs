@@ -29,9 +29,13 @@ fn git(cwd: &Path, args: &[&str]) -> Option<PathBuf> {
 
 impl Env {
     pub fn detect() -> Result<Env> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .ok_or_else(|| KitError::User("HOME is not set".into()))?;
+        let home = home_dir().ok_or_else(|| {
+            KitError::User(if cfg!(windows) {
+                "neither HOME nor USERPROFILE is set".into()
+            } else {
+                "HOME is not set".into()
+            })
+        })?;
         let cwd = std::env::current_dir().map_err(|e| KitError::Io(e.to_string()))?;
         Ok(Env::new(home, &cwd))
     }
@@ -127,3 +131,24 @@ impl Env {
         self.project_main.to_string_lossy().into_owned()
     }
 }
+
+/// The user's home folder: `HOME`, and on Windows `USERPROFILE` when `HOME` is not set.
+pub fn home_dir() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    var("HOME")
+        .or_else(|| {
+            if cfg!(windows) {
+                var("USERPROFILE")
+            } else {
+                None
+            }
+        })
+        .map(PathBuf::from)
+}
+
+/// File name of the kanban-kit binary on this system.
+pub const BIN_NAME: &str = if cfg!(windows) {
+    "kanban-kit.exe"
+} else {
+    "kanban-kit"
+};
