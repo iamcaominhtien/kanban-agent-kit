@@ -193,6 +193,9 @@ impl Engine {
                 Op::SubagentModel(m) => {
                     crate::agents::set_subagent_model(&mut docs, m, &mut notes)?
                 }
+                Op::ForgetOrphans => {
+                    install::forget_orphans(&mut docs, &mut notes)?;
+                }
                 Op::ProjectLimits(l) => {
                     let path = crate::limits::project_limits_path(&docs.env.project_top);
                     let td = docs.text(&path)?;

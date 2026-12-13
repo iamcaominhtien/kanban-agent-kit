@@ -222,3 +222,16 @@ fn a_rule_file_is_one_markdown_file_and_nothing_deeper() {
         assert!(Bundle::parse(&j, &read).is_err(), "{bad} was accepted");
     }
 }
+
+#[test]
+fn two_paths_that_differ_only_by_letter_case_are_refused() {
+    let read = |_: Dest, _: &str| Ok("x\n".to_string());
+    let two = |a: &str, b: &str| {
+        format!(
+            r#"{{"name":"r","version":"1.0.0","description":"d","files":[{{"dest":"agents","path":"{a}"}},{{"dest":"agents","path":"{b}"}}]}}"#
+        )
+    };
+    assert!(Bundle::parse(&two("a.md", "b.md"), &read).is_ok());
+    let e = Bundle::parse(&two("kk-x.md", "KK-X.md"), &read).unwrap_err();
+    assert!(e.to_string().contains("letter case"), "{e}");
+}

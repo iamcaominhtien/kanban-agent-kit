@@ -6,6 +6,7 @@ pub mod bundles;
 pub mod changes;
 pub mod context;
 pub mod desktop;
+pub mod doctor;
 pub mod error;
 pub mod estimate;
 pub mod install;

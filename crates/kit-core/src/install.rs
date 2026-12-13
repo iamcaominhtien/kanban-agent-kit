@@ -226,6 +226,16 @@ impl Bundle {
             if seen.contains(&(f.dest, f.path.clone())) {
                 return bad("listed twice");
             }
+            // macOS and Windows disks ignore letter case: two paths that differ only in case
+            // would become one file (two spellings of an accented letter, composed or not, do
+            // the same on APFS; that is not checked)
+            let lower = f.path.to_lowercase();
+            if seen
+                .iter()
+                .any(|(d, p)| *d == f.dest && p.to_lowercase() == lower)
+            {
+                return bad("listed twice (it differs from another path only by letter case)");
+            }
             seen.push((f.dest, f.path.clone()));
         }
         for h in &self.hooks {
@@ -282,6 +292,8 @@ pub enum Op {
     Limits(Option<crate::limits::Limits>),
     /// Write (`Some`) or delete (`None`) this project's own limits file.
     ProjectLimits(Option<crate::limits::Limits>),
+    /// Forget the install records of projects whose folder is gone (`doctor --fix`).
+    ForgetOrphans,
 }
 
 // ---- helpers ---------------------------------------------------------------
@@ -305,7 +317,7 @@ fn shell_quote(p: &Path) -> String {
     format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
 }
 
-fn root_for(docs: &Docs, t: Target, dest: Dest) -> Result<PathBuf> {
+pub fn root_for(docs: &Docs, t: Target, dest: Dest) -> Result<PathBuf> {
     let env = docs.env;
     match (t, dest) {
         (Target::User, Dest::Skills) => Ok(env.user_skills()),
@@ -1187,7 +1199,6 @@ pub fn edited_files(docs: &mut Docs, bundle: &str, t: Target) -> Result<Vec<Path
     Ok(out)
 }
 
-/// One line per installed record, for `bundles`.
 /// An install record that counts in the folder the kit runs in: a user-scope one, or one made
 /// for this very project (another project's records stay in the manifest but are not shown).
 fn applies_here(docs: &Docs, r: &Value) -> bool {
@@ -1195,6 +1206,7 @@ fn applies_here(docs: &Docs, r: &Value) -> bool {
     p.is_empty() || p == docs.env.project_key()
 }
 
+/// One line per installed record that counts here, for `bundles`.
 pub fn installed(docs: &mut Docs) -> Result<Vec<(String, String, String)>> {
     let here: Vec<Value> = installs(docs)?
         .into_iter()
@@ -1249,6 +1261,79 @@ pub fn hook_binaries(docs: &mut Docs, bundle: &str, target: Target) -> Result<Ve
         }
     }
     Ok(out)
+}
+
+/// Every install record in the manifest, whatever project it is for.
+pub fn all_records(docs: &mut Docs) -> Result<Vec<Value>> {
+    installs(docs)
+}
+
+fn not_found(p: &str) -> bool {
+    matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The nearest folder that still exists is where drives are mounted: the path is on a drive
+/// that is not connected, not a folder that was deleted.
+fn volume_missing(p: &Path) -> bool {
+    p.ancestors().skip(1).find(|a| a.exists()).is_none_or(|a| {
+        ["/", "/Volumes", "/mnt", "/media", "/net", "/run/media"]
+            .iter()
+            .any(|m| a == Path::new(m))
+            || a.parent()
+                .is_some_and(|q| q == Path::new("/run/media") || q == Path::new("/media"))
+    })
+}
+
+/// A record whose project is gone for sure: the system answers "not found" for the project
+/// folder and for every file and settings file the record names. A folder that cannot be read
+/// (no permission), a drive that is not connected, or a worktree that still holds the files is
+/// not gone.
+pub fn is_orphan(r: &Value) -> bool {
+    let p = r["project"].as_str().unwrap_or("");
+    if p.is_empty() || !not_found(p) || volume_missing(Path::new(p)) {
+        return false;
+    }
+    let files = r["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["path"].as_str());
+    let hooks = r["hooks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|h| h["file"].as_str());
+    files.chain(hooks).all(not_found)
+}
+
+/// Remove the records of projects that are gone from the manifest. Nothing else is touched.
+pub fn forget_orphans(docs: &mut Docs, notes: &mut Vec<String>) -> Result<usize> {
+    // install and uninstall open the manifest with a backup first; so does this, so that a
+    // wrong forget can be undone
+    open_manifest(docs, true)?;
+    let all = installs(docs)?;
+    let (gone, keep): (Vec<Value>, Vec<Value>) = all.into_iter().partition(is_orphan);
+    if gone.is_empty() {
+        return Ok(0);
+    }
+    for g in &gone {
+        notes.push(format!(
+            "forget {} {} ({}: the folder is gone)",
+            g["bundle"].as_str().unwrap_or("?"),
+            g["version"].as_str().unwrap_or(""),
+            g["project"].as_str().unwrap_or("")
+        ));
+    }
+    set_installs(docs, keep)?;
+    Ok(gone.len())
+}
+
+/// Is there a record of this bundle at this scope, for this project when the scope is a project's?
+pub fn is_recorded(docs: &mut Docs, bundle: &str, t: Target) -> Result<bool> {
+    let project = project_of(docs, t);
+    Ok(installs(docs)?
+        .iter()
+        .any(|r| rec_matches(r, bundle, t, &project)))
 }
 
 #[cfg(test)]

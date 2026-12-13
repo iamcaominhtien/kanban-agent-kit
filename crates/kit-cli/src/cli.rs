@@ -61,6 +61,8 @@ pub enum Cmd {
     Limits(LimitsArgs),
     /// Show your CLAUDE.md files (user, project, local) with their size and an estimate of their tokens; read-only
     Memory,
+    /// Check what kanban-kit installed against the disk: records of projects that are gone, installs that were never recorded, the backup folder
+    Doctor(DoctorArgs),
     /// Work the Kanban board with short commands (needs the board running): `kanban-kit kb help`
     #[command(disable_help_flag = true)]
     Kb(KbArgs),
@@ -78,6 +80,13 @@ pub struct KbArgs {
     /// A command and its arguments; see `kanban-kit kb help`
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub args: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct DoctorArgs {
+    /// Forget the install records of projects whose folder is gone (only the manifest changes; files of projects that still exist are never touched)
+    #[arg(long)]
+    pub fix: bool,
 }
 
 #[derive(Args)]
@@ -771,6 +780,24 @@ pub fn install_op(
     }))
 }
 
+/// A folder the system cleans up: what is recorded about it will outlive it.
+fn in_temp_folder(p: &std::path::Path) -> bool {
+    let real = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let tmp = std::env::temp_dir();
+    let tmp = tmp.canonicalize().unwrap_or(tmp);
+    // TMPDIR set to the home folder (or /) would flag every project
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let tmp_ok =
+        tmp != std::path::Path::new("/") && home.as_deref().is_none_or(|h| !h.starts_with(&tmp));
+    [p, real.as_path()].iter().any(|q| {
+        (tmp_ok && q.starts_with(&tmp))
+            || q.starts_with("/tmp")
+            || q.starts_with("/private/tmp")
+            || q.starts_with("/var/folders")
+            || q.starts_with("/private/var/folders")
+    })
+}
+
 pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
     let bundle = kit_core::bundles::find(&a.bundle)?;
     let target = cli.target()?;
@@ -780,9 +807,17 @@ pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
         target,
         "run kanban-kit inside a project or use --scope user",
     )?;
+
     let version = bundle.version.clone();
     let op = install_op(bundle, target, a.adopt, &a.hook_command)?;
-    run_ops(cli, &eng, &[op], "install", &a.bundle, &version)
+    run_ops(cli, &eng, &[op], "install", &a.bundle, &version)?;
+    if target != Target::User && !cli.dry_run && in_temp_folder(&eng.env.project_top) {
+        eprintln!(
+            "note: this project is in a temporary folder. The record of this install stays in {} after the folder is deleted; `kanban-kit doctor --fix` forgets it.",
+            eng.env.manifest().display()
+        );
+    }
+    Ok(())
 }
 
 fn limit_value(name: &str, v: &str) -> Result<Option<u32>, KitError> {
@@ -1397,4 +1432,110 @@ pub fn run_subagent_model(cli: &Cli, a: &SubagentModelArgs) -> Result<(), KitErr
         force: a.force,
     });
     run_ops(cli, &eng, &[op], "subagent-model", "", "")
+}
+
+fn human_bytes(n: u64) -> String {
+    if n < 1024 {
+        format!("{n} B")
+    } else {
+        format!("{} KB", n.div_ceil(1024))
+    }
+}
+
+pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
+    let eng = engine(cli)?;
+    let r = kit_core::doctor::report(&eng.env)?;
+    let orphans = r.orphans();
+    let fixing = a.fix && orphans > 0;
+    // with --json and a repair, the result of the repair is the one document printed
+    if cli.json && !fixing {
+        let recs: Vec<serde_json::Value> = r
+            .records
+            .iter()
+            .map(|x| {
+                json!({
+                    "bundle": x.bundle, "version": x.version, "target": x.target,
+                    "project": x.project, "orphan": x.orphan, "unreachable": x.unreachable,
+                    "files": x.files, "files_missing": x.files_missing,
+                })
+            })
+            .collect();
+        let un: Vec<serde_json::Value> = r
+            .unrecorded
+            .iter()
+            .map(|x| json!({"bundle": x.bundle, "target": x.target, "present": x.present, "total": x.total}))
+            .collect();
+        let v = json!({
+            "manifest": r.manifest.display().to_string(),
+            "records": recs, "orphans": orphans, "unrecorded": un,
+            "backups": {"dir": r.backups.dir.display().to_string(), "count": r.backups.count, "bytes": r.backups.bytes},
+        });
+        println!("{}", serde_json::to_string_pretty(&v).expect("json"));
+    } else if !cli.json {
+        println!("Installed by kanban-kit ({}):", r.manifest.display());
+        if r.records.is_empty() {
+            println!("  nothing");
+        }
+        for x in &r.records {
+            let place = if x.project.is_empty() {
+                "user".to_string()
+            } else {
+                format!("project {}", x.project)
+            };
+            let state = if x.orphan {
+                "the project folder is gone".to_string()
+            } else if x.unreachable {
+                "the project folder cannot be reached (a drive that is not connected, no permission, or files still there); kept".to_string()
+            } else if x.files_missing > 0 {
+                format!("{} of {} files missing on disk", x.files_missing, x.files)
+            } else {
+                "ok".to_string()
+            };
+            println!("  {} {}  {place}  {state}", x.bundle, x.version);
+        }
+        if !r.unrecorded.is_empty() {
+            println!("Identical to a bundle but with no install record here (an interrupted install, a copy, or files committed by someone else). To let kanban-kit manage them:");
+            for u in &r.unrecorded {
+                println!(
+                    "  {} at {} scope: {} of {} found; kanban-kit install {} --scope {} --adopt",
+                    u.bundle,
+                    u.target,
+                    u.present,
+                    u.total,
+                    u.bundle,
+                    match u.target {
+                        "user" => "user",
+                        "shared" => "project --shared",
+                        _ => "project",
+                    }
+                );
+            }
+        }
+        println!(
+            "Backups: {} file(s), {} in {} (the newest {} of each config file are kept)",
+            r.backups.count,
+            human_bytes(r.backups.bytes),
+            r.backups.dir.display(),
+            kit_core::plan::MAX_BACKUPS_PER_FILE
+        );
+        if orphans > 0 && !a.fix {
+            println!(
+                "{orphans} record(s) belong to a project folder that is gone: `kanban-kit doctor --fix` forgets them (nothing else is touched; the old manifest is kept as a backup)."
+            );
+        } else if orphans == 0 && r.unrecorded.is_empty() {
+            println!("Nothing to fix.");
+        }
+    }
+    if a.fix {
+        if orphans == 0 {
+            if !cli.json {
+                println!(
+                    "--fix: no record belongs to a project that is surely gone, nothing to forget."
+                );
+            }
+            return Ok(());
+        }
+        run_ops(cli, &eng, &[Op::ForgetOrphans], "doctor", "", "")?;
+    }
+    Ok(())
 }

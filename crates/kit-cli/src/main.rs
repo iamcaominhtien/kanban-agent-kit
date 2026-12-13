@@ -25,6 +25,7 @@ fn main() -> ExitCode {
         Some(Cmd::Kanban(a)) => cli::run_kanban(&cli, a),
         Some(Cmd::Limits(a)) => cli::run_limits(&cli, a),
         Some(Cmd::Memory) => cli::run_memory(&cli),
+        Some(Cmd::Doctor(a)) => cli::run_doctor(&cli, a),
         Some(Cmd::Kb(a)) => return kit_cli::kb::run(&a.args),
         Some(Cmd::Agent(a)) => cli::run_agent(&cli, a),
         Some(Cmd::SubagentModel(a)) => cli::run_subagent_model(&cli, a),
