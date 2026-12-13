@@ -6,15 +6,13 @@ on:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    # Windows is new: its failures are shown but do not block a merge until it is green
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, py: python3, experimental: false }
-          - { os: macos-latest, py: python3, experimental: false }
-          - { os: windows-latest, py: python, experimental: true }
+          - { os: ubuntu-24.04, py: python3 }
+          - { os: macos-latest, py: python3 }
+          - { os: windows-latest, py: python }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
