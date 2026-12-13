@@ -1334,7 +1334,7 @@ impl App {
         let room = inner.width.saturating_sub(4 + ver_w + state_w + 8) as usize;
         let name_w = want_name.min(room.saturating_sub(holds_w)).max(10);
         let holds_col = room.saturating_sub(name_w).max(8);
-        let table_h = ((n + 1) as u16).min((inner.height / 3).max(2));
+        let table_h = ((n + 1) as u16).min((inner.height / 4).max(4));
         let table_area = Rect {
             height: table_h.min(inner.height),
             ..inner

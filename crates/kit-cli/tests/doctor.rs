@@ -68,7 +68,16 @@ fn doctor_finds_files_without_a_record_and_adopt_records_them() {
     sb.ok(&["install", "lean-agents", "--scope", "user", "--adopt"]);
     let t = sb.ok(&["doctor"]);
     assert!(!t.contains("no install record"), "{t}");
-    assert!(t.contains("lean-agents 2.0.0  user  ok"), "{t}");
+    // the version is whatever the bundle ships, so a version bump does not break this test
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    let version = manifest["version"]
+        .as_str()
+        .expect("bundle.json has a version");
+    assert!(
+        t.contains(&format!("lean-agents {version}  user  ok")),
+        "{t}"
+    );
 }
 
 #[test]

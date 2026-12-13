@@ -14,6 +14,32 @@ pull requests (see CONTRIBUTING.md).
   - Bundles can now contain a hook of kind `prompt` (a small model checks the end of each reply). It needs no `kanban-kit` binary and is refused with `--shared`.
   - A bundle hook with a timeout outside 1 to 3600 seconds is refused.
 
+## [0.5.0] - 2026-12-13
+
+### Added
+
+- Choose model and effort when spawning subagents, and require a final review in kk-ship ([#10](https://github.com/iamcaominhtien/kanban-agent-kit/pull/10))
+
+  - The `lean-agents` bundle (2.2.0) tells an AI which model and effort to pick when it starts a subagent, and to ask you before naming a costlier model than its own.
+  - `kk-advisor` now runs at effort `medium` by default instead of following the session's level.
+  - `kk-ship` no longer lets a ticket move to review until the last re-check and review ran on the final change.
+  - Upgrade with `kanban-kit install lean-agents`. A skill or agent file you edited by hand stops the upgrade (exit 3, nothing written); restore it or uninstall first.
+
+## [0.4.0] - 2026-12-13
+
+### Added
+
+- Add the kk-idea skill to grow a rough idea into a researched, debated report ([#8](https://github.com/iamcaominhtien/kanban-agent-kit/pull/8))
+
+  - New skill `kk-idea` in `lean-agents` (now 2.1.0): develops a rough idea into a researched, debated report. On sonnet, two runs of the current text cost 3.09 and 2.59 USD (about 5 and 7 minutes); an earlier, shorter draft cost 1.08 to 2.17 USD. The debate needs a model that starts subagents; haiku wrote it itself.
+  - Research lanes return their queries and the source kinds that came back empty; if the prior-art lane only reworded one query, a second lane looks for an existing tool before the debate (seen once in a run). On request, `kk-advisor` gives a second opinion on the report.
+  - A denied read or write now exits 1 (was 2) and tells you to check the permissions and run the command again.
+
+
+### Fixed
+
+- Name the Windows npm package kanban-kit-windows-x64, npm refused the win32 name as spam ([#7](https://github.com/iamcaominhtien/kanban-agent-kit/pull/7))
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

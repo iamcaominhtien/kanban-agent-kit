@@ -6,7 +6,7 @@ const PACKAGES = {
   'darwin-arm64': 'kanban-kit-darwin-arm64',
   'darwin-x64': 'kanban-kit-darwin-x64',
   'linux-x64': 'kanban-kit-linux-x64',
-  'win32-x64': 'kanban-kit-win32-x64',
+  'win32-x64': 'kanban-kit-windows-x64',
 };
 
 // The path of the binary, or an Error that says what to do. `resolve` is require.resolve.

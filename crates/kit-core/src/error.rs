@@ -3,7 +3,8 @@ use std::path::Path;
 
 #[derive(Debug)]
 pub enum KitError {
-    /// Bad input, refused operation, unreadable config (exit 2).
+    /// Bad input, refused operation, unreadable config (exit 2). Not a denied read or write:
+    /// that is `Io`.
     User(String),
     /// A file changed on disk while we worked (exit 3).
     Conflict(String),
@@ -24,9 +25,26 @@ impl KitError {
             KitError::Interrupted => 130,
         }
     }
+    /// A read or write the system refused: an environment problem the user can fix, but still
+    /// an I/O failure (exit 1). The message says how.
+    pub fn denied(path: &Path) -> KitError {
+        // a create that was refused names a path that does not exist yet: the user has to fix
+        // the nearest folder that does
+        let mut shown = path;
+        while !shown.exists() {
+            match shown.parent() {
+                Some(up) => shown = up,
+                None => break,
+            }
+        }
+        KitError::Io(format!(
+            "permission denied: {}. Check the owner and permissions of that path (chmod), then run the same command again",
+            shown.display()
+        ))
+    }
     pub fn io(path: &Path, e: std::io::Error) -> KitError {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
-            KitError::User(format!("permission denied: {}", path.display()))
+            KitError::denied(path)
         } else {
             KitError::Io(format!("{}: {}", path.display(), e))
         }

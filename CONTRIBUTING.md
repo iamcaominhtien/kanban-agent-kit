@@ -74,7 +74,7 @@ The merged commit of a pull request **is** the release, so a pull request that r
    committed to `main`.
 5. When that workflow has finished, `.github/workflows/npm.yml` puts the release's binaries on
    npm (`tools/npm_pack.py`): `kanban-kit-darwin-arm64`, `-darwin-x64`, `-linux-x64`,
-   `-win32-x64`, then `kanban-kit`, which runs the one that fits. It needs the repository
+   `-windows-x64`, then `kanban-kit`, which runs the one that fits. It needs the repository
    secret `NPM_TOKEN` (an npm automation token) and says so, without failing, when it is
    missing. Run it by hand (Actions, npm, Run workflow) to publish a release again: a package
    already on npm is skipped. The Windows package needs the Windows archive, so a release

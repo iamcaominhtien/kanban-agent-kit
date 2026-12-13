@@ -768,7 +768,7 @@ fn tc29_read_only_settings_or_skills_folder_leave_no_partial_state() {
     fs::set_permissions(k.settings(), fs::Permissions::from_mode(0o444)).unwrap();
     let before = k.snap();
     let (c, _) = k.code(&["install", "mixb", "--scope", "user", "--hook-command", BIN]);
-    assert_eq!(c, 2);
+    assert_eq!(c, 1, "a read-only settings.json is an I/O failure");
     assert_eq!(
         k.snap(),
         before,
@@ -780,7 +780,7 @@ fn tc29_read_only_settings_or_skills_folder_leave_no_partial_state() {
     let before = k.snap();
     let (c, _) = k.code(&["install", "mixb", "--scope", "user", "--hook-command", BIN]);
     fs::set_permissions(k.skills(), fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(c == 2 || c == 1, "exit {c}");
+    assert_eq!(c, 1, "a read-only skills folder is an I/O failure");
     assert_eq!(
         k.snap(),
         before,
