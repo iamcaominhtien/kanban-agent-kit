@@ -1054,6 +1054,35 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
         ),
         ("exact queries it ran", "lanes show what they searched"),
         ("second opinion", "the adviser only when the user asks"),
+        // rules the run t1 broke (KAK-13 tuning): each phrase is what the model reads
+        (
+            "No WebSearch, no WebFetch",
+            "the main thread does no research of its own",
+        ),
+        (
+            "a fact you need is a question for a lane",
+            "a fact in the debate goes to a lane, not to a quick look",
+        ),
+        (
+            "Your first tool call in this skill is the Write that opens the report file",
+            "the UNFINISHED file exists before any agent starts",
+        ),
+        (
+            "copied as it is",
+            "every lane gets the same brief block, so each returns its queries",
+        ),
+        (
+            "every query you ran",
+            "the brief block asks the lane for its queries",
+        ),
+        (
+            "list the prior-art lane's queries",
+            "the check for a second prior-art lane is done in the open",
+        ),
+        (
+            "The last reply is short",
+            "the final message is not a copy of the report",
+        ),
     ] {
         assert!(
             t.contains(need) || lower.contains(&need.to_lowercase()),
