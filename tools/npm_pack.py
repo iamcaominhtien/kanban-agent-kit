@@ -31,8 +31,11 @@ PLATFORMS = [
     {"target": "x86_64-unknown-linux-gnu", "os": "linux", "cpu": "x64", "exe": "kanban-kit", "archive": "tar.gz"},
     {"target": "x86_64-pc-windows-msvc", "os": "win32", "cpu": "x64", "exe": "kanban-kit.exe", "archive": "zip"},
 ]
+# npm refused `kanban-kit-win32-x64` as spam, so the Windows package is named `windows`; the
+# launcher maps Node's `win32` to it.
+_NAME = {"win32": "windows"}
 for _p in PLATFORMS:
-    _p["package"] = f"kanban-kit-{_p['os']}-{_p['cpu']}"
+    _p["package"] = f"kanban-kit-{_NAME.get(_p['os'], _p['os'])}-{_p['cpu']}"
 
 
 class PackError(Exception):
