@@ -975,7 +975,15 @@ fn a_message_is_a_box_over_the_list_and_not_a_blank_screen() {
 #[test]
 fn the_diff_header_breaks_after_a_slash_and_the_title_counts_the_changes() {
     let sb = skills_sb();
-    let mut app = app_for(&sb, Scope::User);
+    // a home folder deep enough that the path of the settings file cannot fit one row at 60
+    // columns, whatever the temporary folder of this machine is called
+    let long = sb
+        .home()
+        .join("a-deliberately-long-folder-name")
+        .join("and-another-long-folder-name-inside-it");
+    std::fs::create_dir_all(&long).unwrap();
+    std::fs::rename(sb.home().join(".claude"), long.join(".claude")).unwrap();
+    let mut app = App::new(Engine::new(Env::new(long, &sb.proj())), Scope::User);
     tab_to(&mut app, 2);
     press(&mut app, " w");
     let r = rows(&render(&mut app, 60, 24));
