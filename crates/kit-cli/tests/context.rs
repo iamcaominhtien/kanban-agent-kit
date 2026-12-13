@@ -1149,8 +1149,7 @@ fn an_mcp_server_in_user_scope_says_why_it_cannot_be_switched_even_when_it_is_me
         panic!("no message after space on an MCP server in user scope");
     };
     assert!(m.contains("per project") && m.contains("press p"), "{m}");
-    assert!(
-        m.find("per project").unwrap() < m.find("measured").unwrap_or(usize::MAX),
-        "the reason comes first: {m}"
-    );
+    // the notice says why and what to do, not how the token figure was measured
+    assert!(!m.contains("measured"), "{m}");
+    assert!(m.trim_end().ends_with("--scope project)"), "{m}");
 }
