@@ -377,11 +377,12 @@ fn tc105_help_and_readme_describe_the_command() {
         "{h}"
     );
     assert_eq!(sb.run(&["kanban", "foo"]).status.code(), Some(2));
-    let readme = fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
+    // the README links to the reference; the reference describes every command
+    let usage = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/usage.md"),
     )
     .unwrap();
-    assert!(readme.contains("kanban-kit kanban") && readme.contains("kanban-ticket"));
+    assert!(usage.contains("kanban-kit kanban") && usage.contains("kanban-ticket"));
 }
 
 #[test]
@@ -552,7 +553,12 @@ fn r3_tui_k_records_that_it_turned_the_server_off() {
 #[test]
 fn r6_the_installed_skill_names_the_kit_by_its_path_so_nobody_has_to_put_it_on_path() {
     // the skill names the kit as a shell word: on Windows with forward slashes
-    let bin = kit_core::paths::for_shell(std::path::Path::new(env!("CARGO_BIN_EXE_kanban-kit")));
+    // the kit on PATH if there is one (a developer's `cargo install`), else this very binary
+    let on_path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join(kit_core::paths::BIN_NAME))
+        .find(|c| c.is_file());
+    let named = on_path.unwrap_or_else(|| env!("CARGO_BIN_EXE_kanban-kit").into());
+    let bin = kit_core::paths::for_shell(&named);
     let bin = bin.as_str();
     for how in [
         vec!["install", SKILL, "--scope", "user"],
