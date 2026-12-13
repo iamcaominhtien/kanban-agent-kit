@@ -1131,7 +1131,7 @@ fn tc84_unknown_tool_name_warns_but_is_written() {
 }
 
 #[test]
-fn an_mcp_server_in_user_scope_says_why_it_cannot_be_switched_even_when_it_is_measured() {
+fn a_measured_mcp_server_in_user_scope_is_switched_with_space() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kit_cli::tui::{App, Mode};
     use kit_core::{Engine, Env, Scope};
@@ -1145,11 +1145,9 @@ fn an_mcp_server_in_user_scope_says_why_it_cannot_be_switched_even_when_it_is_me
     let k = |c: KeyCode| KeyEvent::new(c, KeyModifiers::NONE);
     app.on_key(k(KeyCode::Tab)); // the MCP tab; the measured server sorts first
     app.on_key(k(KeyCode::Char(' ')));
-    let Mode::Message(m) = app.mode.clone() else {
-        panic!("no message after space on an MCP server in user scope");
-    };
-    assert!(m.contains("per project") && m.contains("press p"), "{m}");
-    // the notice says why and what to do, not how the token figure was measured
-    assert!(!m.contains("measured"), "{m}");
-    assert!(m.trim_end().ends_with("--scope project)"), "{m}");
+    assert!(
+        matches!(app.mode, Mode::List),
+        "no message: a user server can be switched"
+    );
+    assert_eq!(app.pending_count(), 1);
 }

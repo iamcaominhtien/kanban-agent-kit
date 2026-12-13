@@ -52,7 +52,8 @@ The pieces are Claude Code files today; the sources in `bundles/` are plain text
 |---|---|
 | user | `~/.claude/settings.json` |
 | project | `<main checkout>/.claude/settings.local.json` (git-ignored); `--shared` uses `.claude/settings.json` |
-| MCP servers (project only) | `projects[<repo>].disabledMcpServers` in `~/.claude.json`; servers from `.mcp.json` use `disabledMcpjsonServers` in the settings file |
+| MCP servers, project | `projects[<repo>].disabledMcpServers` in `~/.claude.json`; servers from `.mcp.json` use `disabledMcpjsonServers` in the settings file |
+| MCP servers, user | A server of `~/.claude.json` is turned off for every project by taking its entry out of `mcpServers` and keeping the definition in `~/.claude/kanban-kit/manifest.json` (Claude Code has no user-wide switch); turning it on puts the definition back, at the end of `mcpServers`. Only servers of that file: a server of a project, a plugin or `.mcp.json` is switched per project. If Claude Code writes the server back while it is recorded as off, the list shows it as on, and turning it off again keeps the definition it has now |
 
 A project change only affects that project: it is an override of the user setting (local over shared over user). For a plugin the override exists only while it differs from the user setting: switching it back to what the user setting says removes the entry, so the project follows the user setting again. Deny rules (agents, built-in tools, desktop tools) cannot be undone from a lower scope: if the user setting denies one, `enable` at project scope tells you to remove it there.
 
@@ -77,6 +78,7 @@ Full key map and its limits: `docs/research/05-claude-code-config-map.md`.
 
 - Per-piece sizes of MCP servers and desktop tools are measured from the real first request when your transcripts hold it (instructions + every tool schema, see docs/research/06-first-request-breakdown.md); skills, agents and plugins are estimated from their listing text (characters / 3.18); a server no transcript mentions shows 0. The `Not switchable` line is the system prompt, environment and first message. Claude Code's built-in tools (Artifact, Workflow, ...) are listed as kind `tool` and are switched off with a `permissions.deny` rule: `kanban-kit disable tool Artifact`.
 - "Start context now" is the median of your newest sessions' first request, each corrected to today's on/off setup (what was listed then but is off now is removed; what is on now but was not listed is added). If this project has no usable session, sessions of other projects are used and the output says so. Transcripts are read with size limits and only regular files.
+- Turning a user MCP server off edits `~/.claude.json` (backed up first, only that entry). A running Claude Code may rewrite the file from what it holds in memory and put the server back; restart it after the change. The old file stays in `~/.claude/backups/kanban-kit/`, so the definition is never only in the manifest. Whether a session that is already open drops the server without a restart is not tested.
 - Desktop-app tools (Browser, iOS Simulator, ...) have no switch in any file. The only file lever is a `permissions.deny` rule; it is labelled experimental because it is not yet confirmed to remove them in the desktop app.
 - Plugin skills follow their plugin. Subagents can only be blocked with a deny rule, not hidden.
 - Claude Code rewrites `~/.claude.json` itself. The tool warns when a `claude` process is running, but cannot stop it from overwriting a change made while it runs.

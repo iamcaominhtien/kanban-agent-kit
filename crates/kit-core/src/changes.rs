@@ -604,6 +604,9 @@ fn remove(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
 }
 
 fn mcp(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    if ch.target == Target::User {
+        return mcp_user(docs, ch, notes);
+    }
     only_project(ch)?;
     if mcp_json_servers(docs.env).contains(&ch.name) {
         mcp_json_server(docs, ch, notes)?;
@@ -615,6 +618,93 @@ fn mcp(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
         let (file, rule) = mcp_off_record(docs.env, &ch.name);
         disown(docs, &file, &rule)?;
     }
+    Ok(())
+}
+
+/// The record of a user-scope server that kanban-kit took out of `mcpServers`: its definition.
+fn mcp_stash_record(env: &Env, name: &str) -> (PathBuf, String) {
+    (env.claude_json(), format!("mcp-stash:{name}"))
+}
+
+/// The names of the servers kanban-kit turned off for every project (read from the manifest).
+pub fn mcp_stashed(env: &Env) -> Vec<String> {
+    let cj = env.claude_json().to_string_lossy().into_owned();
+    let Some(m) = std::fs::read_to_string(env.manifest())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return vec![];
+    };
+    m.get("owned")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|e| e["file"] == cj.as_str())
+        .filter_map(|e| e["rule"].as_str()?.strip_prefix("mcp-stash:"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Claude Code has no user-wide switch for an MCP server (`disabledMcpServers` is per project),
+/// so a server defined in `~/.claude.json` is turned off for every project by taking its entry
+/// out of `mcpServers` and keeping the definition in the manifest; turning it on puts it back.
+fn mcp_user(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    let cj = docs.env.claude_json();
+    if !cj.exists() {
+        return Err(KitError::User(format!(
+            "{} not found; start Claude Code once so it creates it",
+            cj.display()
+        )));
+    }
+    let (file, rule) = mcp_stash_record(docs.env, &ch.name);
+    let present = docs
+        .get(&cj, true)?
+        .value
+        .get("mcpServers")
+        .and_then(|m| m.get(&ch.name))
+        .cloned();
+    let recorded = owned(docs, &file, &rule)?;
+    let saved = owned_prev(docs, &file, &rule)?;
+    if !ch.enable {
+        let Some(def) = present else {
+            if recorded {
+                notes.push(format!("no change: {} is already disabled", ch.name));
+                return Ok(());
+            }
+            return Err(KitError::User(format!(
+                "{} is not a server of {} (user scope). Servers of a project, a plugin or .mcp.json are switched per project: use --scope project",
+                ch.name,
+                cj.display()
+            )));
+        };
+        // A record from an earlier turn-off holds an older definition: keep the one removed now.
+        disown(docs, &file, &rule)?;
+        own(docs, &file, &rule, Some(def))?;
+        let doc = docs.get(&cj, true)?;
+        ensure_obj(&mut doc.value, &["mcpServers"])?.remove(&ch.name);
+        notes.push(format!(
+            "{} is off for every project; its definition is kept by kanban-kit: `kanban-kit enable mcp {} --scope user` puts it back",
+            ch.name, ch.name
+        ));
+        return Ok(());
+    }
+    if present.is_some() {
+        // It is on. A record left from an earlier turn-off is stale (Claude Code put the server
+        // back, or the user did).
+        disown(docs, &file, &rule)?;
+        notes.push(format!("no change: {} is already enabled", ch.name));
+        return Ok(());
+    }
+    let Some(def) = saved else {
+        return Err(KitError::User(format!(
+            "{} is not a server of {} and kanban-kit did not turn it off, so there is nothing to put back",
+            ch.name,
+            cj.display()
+        )));
+    };
+    let doc = docs.get(&cj, true)?;
+    ensure_obj(&mut doc.value, &["mcpServers"])?.insert(ch.name.clone(), def);
+    disown(docs, &file, &rule)?;
     Ok(())
 }
 

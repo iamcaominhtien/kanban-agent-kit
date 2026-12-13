@@ -405,8 +405,10 @@ fn tc17_mcp_disable_touches_only_project_list() {
     assert!(after.contains(&"x".repeat(250_000)));
     assert!(after.contains("\"mcpServers\": {\n    \"kanban\""));
     assert!(!sb.backups().is_empty());
-    let err = sb.fail(&["disable", "mcp", "kanban", "--scope", "user"]);
-    assert!(err.contains("per project"), "{err}");
+    // user scope is a different switch (tests/mcp_user.rs): a server that is not in the user
+    // file is still refused there
+    let err = sb.fail(&["disable", "mcp", "web-search", "--scope", "user"]);
+    assert!(err.contains("--scope project"), "{err}");
 }
 
 #[test]

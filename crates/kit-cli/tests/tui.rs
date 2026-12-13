@@ -223,19 +223,21 @@ fn tc32_cancel_writes_nothing() {
 fn quitting_without_pending_is_immediate_and_uncontrollable_items_explain() {
     let (_sb, mut app) = fixture();
     assert_eq!(app.on_key(ch('q')), Action::Quit);
-    // MCP at user scope is read-only: toggling shows why
+    // a server turned off for every project is read-only in a project: toggling shows where
     let sb = Sb::new();
     sb.write(
         &sb.claude_json(),
         "{\n  \"mcpServers\": {\"kanban\": {\"command\": \"k\"}}\n}",
     );
-    let mut app = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::User);
+    sb.ok(&["disable", "mcp", "kanban", "--scope", "user"]);
+    let mut app = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::Project);
     app.on_key(key(KeyCode::Right));
-    app.on_key(key(KeyCode::Down)); // rows are sorted: 'all connectors' first, then kanban
+    app.on_key(key(KeyCode::Down)); // 'all connectors', then computer-use, then kanban
+    app.on_key(key(KeyCode::Down));
     app.on_key(ch(' '));
     let s = screen(&mut app);
     assert!(
-        s.contains("cannot be changed at this scope") && s.contains("per project"),
+        s.contains("cannot be changed at this scope") && s.contains("user scope"),
         "{s}"
     );
 }
