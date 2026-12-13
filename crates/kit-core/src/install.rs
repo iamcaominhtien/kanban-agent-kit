@@ -1198,3 +1198,60 @@ pub fn installed(docs: &mut Docs) -> Result<Vec<(String, String, String)>> {
         })
         .collect())
 }
+
+/// The first word of a hook command the kit wrote: the binary, shell-quoted by `shell_quote`.
+fn command_binary(cmd: &str) -> Option<PathBuf> {
+    let rest = cmd.strip_prefix('\'')?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            // `'\''` is a quote inside the path; a lone quote ends it
+            let tail = chars.as_str();
+            if let Some(after) = tail.strip_prefix("\\''") {
+                out.push('\'');
+                chars = after.chars();
+                continue;
+            }
+            return Some(PathBuf::from(out));
+        }
+        out.push(c);
+    }
+    None
+}
+
+/// The binaries the hooks of an installed bundle run (as recorded at install), without repeats.
+pub fn hook_binaries(docs: &mut Docs, bundle: &str, target: Target) -> Result<Vec<PathBuf>> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for r in installs(docs)? {
+        if r["bundle"] != bundle || r["target"] != target_str(target) {
+            continue;
+        }
+        for h in r["hooks"].as_array().into_iter().flatten() {
+            if let Some(b) = h["handler"]["command"].as_str().and_then(command_binary) {
+                if !out.contains(&b) {
+                    out.push(b);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod command_binary_tests {
+    use super::*;
+
+    #[test]
+    fn the_binary_is_read_back_from_a_quoted_command() {
+        let p = Path::new("/opt/it's here/kanban-kit");
+        let cmd = format!("{} hook agent-limit", shell_quote(p));
+        assert_eq!(command_binary(&cmd), Some(p.to_path_buf()));
+        assert_eq!(
+            command_binary("'/a/kanban-kit' hook x"),
+            Some(PathBuf::from("/a/kanban-kit"))
+        );
+        assert_eq!(command_binary("kanban-kit hook x"), None);
+        assert_eq!(command_binary("'/unterminated"), None);
+    }
+}

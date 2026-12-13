@@ -643,3 +643,72 @@ fn bundles_tab_space_twice_stages_nothing_and_project_scope_needs_shared() {
     assert!(t.contains("--shared"), "{t}");
     assert!(!sb.proj().join(".claude/agents").exists());
 }
+
+/// A stand-in for kanban-kit that passes the install check and says which version it is.
+fn fake_kit(dir: &std::path::Path, name: &str, version: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join(name);
+    std::fs::write(
+        &p,
+        format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"kanban-kit {version}\"; fi\nexit 0\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[test]
+fn the_title_shows_the_version_of_this_kanban_kit() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    let t = text(&render(&mut app, 130, 20));
+    assert!(
+        t.contains(&format!("kanban-kit {}  Scope", env!("CARGO_PKG_VERSION"))),
+        "{t}"
+    );
+}
+
+#[test]
+fn bundles_tab_says_which_binary_the_hooks_run_and_whether_it_is_usable() {
+    let sb = Sb::new();
+    let bins = sb.home().join("bin");
+    std::fs::create_dir_all(&bins).unwrap();
+    let same = fake_kit(&bins, "kk-same", env!("CARGO_PKG_VERSION"));
+    let hook = |p: &std::path::Path| {
+        sb.ok(&[
+            "install",
+            "limit-agents",
+            "--scope",
+            "user",
+            "--hook-command",
+            p.to_str().unwrap(),
+        ]);
+    };
+    hook(&same);
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "limit-agents");
+    let t = text(&render(&mut app, 200, 34));
+    assert!(
+        t.contains("kk-same") && t.contains("same as this one"),
+        "{t}"
+    );
+
+    // reinstalled with a binary of another version: the tab says so and what to do
+    let older = fake_kit(&bins, "kk-old", "0.0.1");
+    hook(&older);
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "limit-agents");
+    let t = text(&render(&mut app, 200, 34));
+    assert!(
+        t.contains("kk-old") && t.contains("kanban-kit 0.0.1"),
+        "{t}"
+    );
+    assert!(t.contains("reinstalls"), "{t}");
+
+    // the binary is gone: MISSING
+    std::fs::remove_file(&older).unwrap();
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "limit-agents");
+    let t = text(&render(&mut app, 200, 34));
+    assert!(t.contains("MISSING"), "{t}");
+}

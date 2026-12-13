@@ -113,6 +113,8 @@ pub struct App {
     pub limits_edit: Option<kit_core::limits::Limits>,
     /// Staged installs and removals of bundles, per (scope, bundle name): the operation to run.
     bundle_ops: BTreeMap<(Scope, String), Op>,
+    /// What each hook binary answered to `--version` (probed once per path, cleared after a write).
+    binary_status: BTreeMap<std::path::PathBuf, String>,
     cache: BTreeMap<Scope, Vec<Item>>,
     cal: Calibration,
     pub error: Option<String>,
@@ -146,6 +148,7 @@ impl App {
             force_model: None,
             limits_edit: None,
             bundle_ops: BTreeMap::new(),
+            binary_status: BTreeMap::new(),
             cache: BTreeMap::new(),
             cal,
             error: None,
@@ -479,6 +482,35 @@ impl App {
             .map(|(_, v, _)| v)
     }
 
+    /// What the binary a hook runs reports: its version, whether it is this TUI's version,
+    /// or why it cannot be used. Probed once per path.
+    fn binary_state(&mut self, bin: &std::path::Path) -> String {
+        if let Some(s) = self.binary_status.get(bin) {
+            return s.clone();
+        }
+        let mine = env!("CARGO_PKG_VERSION");
+        let s = match std::process::Command::new(bin)
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+        {
+            Err(_) => "MISSING or not runnable: U reinstalls with this binary".to_string(),
+            Ok(o) => {
+                let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                match out.strip_prefix("kanban-kit ") {
+                    Some(v) if v == mine => format!("(kanban-kit {v}, same as this one)"),
+                    Some(v) => format!(
+                        "(kanban-kit {v}, this one is {mine}: U reinstalls with the binary on PATH)"
+                    ),
+                    None => "is not kanban-kit: U reinstalls".to_string(),
+                }
+            }
+        };
+        self.binary_status.insert(bin.to_path_buf(), s.clone());
+        s
+    }
+
     /// Stage the install (or upgrade) of the bundle under the cursor, or say why not.
     fn stage_bundle_install(&mut self, b: &kit_core::Bundle) {
         let scope = self.scope;
@@ -773,6 +805,7 @@ impl App {
                 self.force_model = None;
                 self.limits_edit = None;
                 self.bundle_ops.clear();
+                self.binary_status.clear();
                 self.cache.clear();
                 self.mode = Mode::Message(format!(
                     "saved {} file(s). backups: {}",
@@ -1059,7 +1092,8 @@ impl App {
                 .unwrap_or_default(),
         };
         let title = format!(
-            " kanban-kit  Scope: {}  pending: {}{forced} ",
+            " kanban-kit {}  Scope: {}  pending: {}{forced} ",
+            env!("CARGO_PKG_VERSION"),
             self.scope.as_str(),
             self.pending_count()
         );
@@ -1139,6 +1173,18 @@ impl App {
             }
             for h in &b.hooks {
                 lines.push(Line::from(format!("   hook {} -> {}", h.event, h.args)));
+            }
+            let bins = {
+                let mut docs = kit_core::plan::Docs::new(&self.engine.env, false);
+                kit_core::install::hook_binaries(&mut docs, &b.name, self.target_of(self.scope))
+                    .unwrap_or_default()
+            };
+            for bin in bins {
+                let status = self.binary_state(&bin);
+                lines.push(Line::from(format!(
+                    "   hook binary {}  {status}",
+                    bin.display()
+                )));
             }
         }
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
