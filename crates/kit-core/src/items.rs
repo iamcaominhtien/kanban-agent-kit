@@ -304,7 +304,7 @@ pub fn load_with(
             (
                 true,
                 env.claude_json().display().to_string(),
-                Some("switch per project: use --scope project".to_string()),
+                Some("Claude Code switches MCP servers per project: press p (or use --scope project)".to_string()),
             )
         } else if mcpjson.contains(&name) {
             match view.any_list_has("disabledMcpjsonServers", &name) {
