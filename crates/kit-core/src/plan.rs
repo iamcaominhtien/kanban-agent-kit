@@ -674,22 +674,49 @@ fn stamp() -> String {
 
 /// Take turns with another kanban-kit process: an exclusive lock on the HOME folder itself on
 /// Unix (no lock file is left behind). A folder cannot be opened as a file on Windows, so there
-/// a lock file inside `~/.claude` is used, when that folder exists (nothing is created for it).
-fn lock_home(home: &Path) -> Option<fs::File> {
-    #[cfg(unix)]
-    let f = fs::File::open(home).ok()?;
+/// a lock file inside `~/.claude` is used, when that folder exists (nothing else is created
+/// for it), and it is removed again when the lock is let go.
+struct HomeLock {
+    // held only to keep the lock: it is let go when this is dropped
+    #[cfg_attr(unix, allow(dead_code))]
+    file: Option<fs::File>,
     #[cfg(not(unix))]
-    let f = {
+    path: PathBuf,
+}
+
+#[cfg(not(unix))]
+impl Drop for HomeLock {
+    fn drop(&mut self) {
+        // an open file cannot be deleted on Windows: close it (which unlocks it) first
+        drop(self.file.take());
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn lock_home(home: &Path) -> Option<HomeLock> {
+    #[cfg(unix)]
+    {
+        let f = fs::File::open(home).ok()?;
+        f.lock().ok()?;
+        Some(HomeLock { file: Some(f) })
+    }
+    #[cfg(not(unix))]
+    {
         let dir = home.join(".claude");
         if !dir.is_dir() {
             return None;
         }
-        fs::OpenOptions::new()
+        let path = dir.join(".kanban-kit.lock");
+        let f = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(dir.join(".kanban-kit.lock"))
-            .ok()?
-    };
-    f.lock().ok().map(|_| f)
+            .open(&path)
+            .ok()?;
+        f.lock().ok()?;
+        Some(HomeLock {
+            file: Some(f),
+            path,
+        })
+    }
 }

@@ -802,7 +802,7 @@ fn in_temp_folder(p: &std::path::Path) -> bool {
     // TMPDIR set to the home folder (or /) would flag every project
     let home = kit_core::paths::home_dir().map(|h| norm(&h.canonicalize().unwrap_or(h)));
     let tmp_n = norm(&tmp_real);
-    let tmp_ok = tmp_n != "/" && home.as_deref().is_none_or(|h| !under(h, &tmp_n));
+    let tmp_ok = tmp_n != "/" && home.as_deref() != Some(tmp_n.as_str());
     [norm(p), norm(&real)].iter().any(|q| {
         (tmp_ok && (under(q, &tmp_n) || under(q, &norm(&tmp))))
             || [
