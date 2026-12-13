@@ -541,11 +541,20 @@ impl Calibration {
                 it.est_tokens = t;
                 it.est_source = "measured".into();
                 let from_request = self.merged.req_tokens(it.kind, &it.name, &known).is_some();
-                if from_request {
-                    it.note =
-                        Some("measured from the real request: instructions + tool schemas".into());
+                let measured = if from_request {
+                    Some("measured from the real request: instructions + tool schemas")
                 } else if it.kind == Kind::Mcp {
-                    it.note = Some("measured: instructions and tool names only; full tool schemas are not in transcripts".into());
+                    Some("measured: instructions and tool names only; full tool schemas are not in transcripts")
+                } else {
+                    None
+                };
+                if let Some(m) = measured {
+                    // A row that cannot be switched keeps its reason first: that is what the
+                    // message on the space key shows.
+                    it.note = Some(match (it.controllable.as_str(), it.note.take()) {
+                        ("no", Some(why)) => format!("{why}. {m}"),
+                        _ => m.to_string(),
+                    });
                 }
             }
         }

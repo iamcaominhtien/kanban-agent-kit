@@ -1,0 +1,19 @@
+{
+  "name": "kanban-ticket",
+  "version": "2.1.0",
+  "description": "Work the Kanban board with short `kanban-kit kb` commands (tickets, items, docs, batches) instead of the Kanban MCP tools",
+  "files": [
+    {
+      "dest": "skills",
+      "path": "kanban-ticket/SKILL.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kanban-ticket/docs-guide.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kanban-ticket/diagram-guide.md"
+    }
+  ]
+}

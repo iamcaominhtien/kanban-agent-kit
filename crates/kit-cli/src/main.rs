@@ -4,6 +4,13 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if kit_cli::hook::wanted(&args) {
+        kit_cli::hook::run();
+    }
+    if args.get(1).map(String::as_str) == Some("kb") {
+        return kit_cli::kb::run(&args[2..]);
+    }
     let cli = Cli::parse();
     let res = match &cli.cmd {
         Some(Cmd::List) => cli::run_list(&cli),
@@ -11,8 +18,18 @@ fn main() -> ExitCode {
         Some(Cmd::Enable(t)) => cli::run_toggle(&cli, t, true),
         Some(Cmd::Disable(t)) => cli::run_toggle(&cli, t, false),
         Some(Cmd::Context(a)) => cli::run_context(&cli, a),
-        Some(Cmd::Tui) => kit_cli::tui::run(&cli),
-        None if std::io::stdout().is_terminal() => kit_cli::tui::run(&cli),
+        Some(Cmd::Tui(a)) => kit_cli::tui::run(&cli, &a.mcp_name),
+        Some(Cmd::Bundles) => cli::run_bundles(&cli),
+        Some(Cmd::Install(a)) => cli::run_install(&cli, a),
+        Some(Cmd::Uninstall(a)) => cli::run_uninstall(&cli, a),
+        Some(Cmd::Kanban(a)) => cli::run_kanban(&cli, a),
+        Some(Cmd::Limits(a)) => cli::run_limits(&cli, a),
+        Some(Cmd::Memory) => cli::run_memory(&cli),
+        Some(Cmd::Doctor(a)) => cli::run_doctor(&cli, a),
+        Some(Cmd::Kb(a)) => return kit_cli::kb::run(&a.args),
+        Some(Cmd::Agent(a)) => cli::run_agent(&cli, a),
+        Some(Cmd::SubagentModel(a)) => cli::run_subagent_model(&cli, a),
+        None if std::io::stdout().is_terminal() => kit_cli::tui::run(&cli, "kanban"),
         None => cli::run_list(&cli),
     };
     match res {

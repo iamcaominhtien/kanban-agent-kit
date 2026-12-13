@@ -606,13 +606,90 @@ fn remove(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
 fn mcp(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     only_project(ch)?;
     if mcp_json_servers(docs.env).contains(&ch.name) {
-        return mcp_json_server(docs, ch, notes);
+        mcp_json_server(docs, ch, notes)?;
+    } else {
+        mcp_in_claude_json(docs, ch, notes)?;
     }
-    mcp_in_claude_json(docs, ch, notes)
+    if ch.enable {
+        // Whoever turns the server on, the record "kanban-kit turned it off" is stale.
+        let (file, rule) = mcp_off_record(docs.env, &ch.name);
+        disown(docs, &file, &rule)?;
+    }
+    Ok(())
+}
+
+/// Turn an MCP server off and remember that kanban-kit did it (unless it was already off), and
+/// whether a server of `.mcp.json` was approved, so that `kanban mcp` turns on only what
+/// kanban-kit turned off and approves nothing the user never approved.
+pub fn mcp_off_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    let approved = if mcp_json_servers(docs.env).contains(&ch.name) {
+        let target = target_path(docs.env, ch.target);
+        let doc = docs.get(&target, true)?;
+        has(&doc.value, &[], "enabledMcpjsonServers", &ch.name)
+    } else {
+        false
+    };
+    let before = notes.len();
+    apply(docs, ch, notes)?;
+    if !notes[before..].iter().any(|n| n.starts_with("no change")) {
+        let (file, rule) = mcp_off_record(docs.env, &ch.name);
+        own(docs, &file, &rule, Some(json!({"approved": approved})))?;
+    }
+    Ok(())
+}
+
+/// Turn a server on that kanban-kit turned off: undo exactly what the record says (a server of
+/// `.mcp.json` that was not approved before is not approved now), then drop the record. Without a
+/// record it is a plain turn-on.
+pub fn mcp_on_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    only_project(ch)?;
+    let (file, rule) = mcp_off_record(docs.env, &ch.name);
+    let prev = owned_prev(docs, &file, &rule)?;
+    if mcp_json_servers(docs.env).contains(&ch.name) {
+        let approve = prev
+            .as_ref()
+            .and_then(|p| p.get("approved"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        mcp_json_server_with(docs, ch, notes, approve)?;
+    } else {
+        mcp_in_claude_json(docs, ch, notes)?;
+    }
+    disown(docs, &file, &rule)
+}
+
+/// The server is on: whatever kanban-kit recorded about turning it off is stale.
+pub fn mcp_forget_off(docs: &mut Docs, name: &str) -> Result<()> {
+    let (file, rule) = mcp_off_record(docs.env, name);
+    disown(docs, &file, &rule)
+}
+
+fn mcp_off_record(env: &Env, name: &str) -> (PathBuf, String) {
+    (
+        env.claude_json(),
+        format!("mcp-off:{}:{name}", env.project_key()),
+    )
+}
+
+/// Did kanban-kit turn this MCP server off in the current project (and it was on before)?
+pub fn mcp_turned_off_by_kit(docs: &mut Docs, name: &str) -> Result<bool> {
+    let (file, rule) = mcp_off_record(docs.env, name);
+    owned(docs, &file, &rule)
 }
 
 /// A server defined in .mcp.json: switched with the approval lists of a settings file.
 fn mcp_json_server(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    mcp_json_server_with(docs, ch, notes, true)
+}
+
+/// `approve` false: turning on only lifts a rejection and never adds the server to the approved
+/// list (a server the user never approved stays unapproved).
+fn mcp_json_server_with(
+    docs: &mut Docs,
+    ch: &Change,
+    notes: &mut Vec<String>,
+    approve: bool,
+) -> Result<()> {
     let target = target_path(docs.env, ch.target);
     let (d, e) = ("disabledMcpjsonServers", "enabledMcpjsonServers");
     let doc = docs.get(&target, true)?;
@@ -622,7 +699,7 @@ fn mcp_json_server(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Res
             remove(&mut doc.value, &[], d, &ch.name)?;
             changed = true;
         }
-        if !has(&doc.value, &[], e, &ch.name) {
+        if approve && !has(&doc.value, &[], e, &ch.name) {
             push(&mut doc.value, &[], e, &ch.name)?;
             changed = true;
         }
@@ -732,4 +809,116 @@ fn mcp_in_claude_json(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> 
         ));
     }
     Ok(())
+}
+
+/// Set (`Some`) or remove (`None`) one string key of the `env` object of a settings file.
+/// The kit only changes values it set itself (recorded in the manifest, with the value the user
+/// had before); a value the user wrote is never overwritten or removed. With `only_if_owned`, a
+/// removal of a key that is not ours is silently skipped instead of refused.
+pub fn set_env(
+    docs: &mut Docs,
+    target: Target,
+    key: &str,
+    value: Option<&str>,
+    only_if_owned: bool,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let tp = target_path(docs.env, target);
+    let rule = format!("env.{key}");
+    let cur: Option<Value> = {
+        let doc = docs.get(&tp, true)?;
+        get_path(&doc.value, &["env", key]).cloned()
+    };
+    if cur.is_none() {
+        disown(docs, &tp, &rule)?; // a record of a value that is gone
+    }
+    // Ours only while the value is still the one the kit wrote: a value you changed by hand
+    // since then is yours, and the record of the old one is dropped.
+    let rec = manifest_entry(docs, &tp, &rule)?;
+    let mut ours = rec.is_some();
+    if let (Some(r), Some(c)) = (&rec, &cur) {
+        if r.get("value").is_some_and(|v| v != c) {
+            disown(docs, &tp, &rule)?;
+            ours = false;
+        }
+    }
+    match value {
+        Some(v) => {
+            if cur.as_ref().and_then(Value::as_str) == Some(v) {
+                notes.push(format!(
+                    "no change: {key} is already {v:?} in {}",
+                    tp.display()
+                ));
+                return Ok(());
+            }
+            if cur.is_some() && !ours {
+                return Err(KitError::User(format!(
+                    "{key} is set by you in {} ({}); change it by hand, kanban-kit does not overwrite it",
+                    tp.display(),
+                    cur.as_ref().map(|c| c.to_string()).unwrap_or_default()
+                )));
+            }
+            let doc = docs.get(&tp, true)?;
+            ensure_obj(&mut doc.value, &["env"])?.insert(key.to_string(), json!(v));
+            let prev = if ours {
+                owned_prev(docs, &tp, &rule)?
+            } else {
+                None
+            };
+            disown(docs, &tp, &rule)?;
+            own(docs, &tp, &rule, prev)?;
+            let mp = docs.env.manifest();
+            let f = tp.to_string_lossy().into_owned();
+            let d = docs.get(&mp, false)?;
+            if let Some(e) = ensure_arr(&mut d.value, &[], "owned")?
+                .iter_mut()
+                .find(|e| e["file"] == f.as_str() && e["rule"] == rule.as_str())
+            {
+                e["value"] = json!(v);
+            }
+        }
+        None => {
+            let Some(_) = cur else {
+                if !only_if_owned {
+                    notes.push(format!("no change: {key} is not set in {}", tp.display()));
+                }
+                return Ok(());
+            };
+            if !ours {
+                if only_if_owned {
+                    return Ok(());
+                }
+                return Err(KitError::User(format!(
+                    "{key} in {} was set by you, not by kanban-kit; remove it by hand",
+                    tp.display()
+                )));
+            }
+            let prev = owned_prev(docs, &tp, &rule)?;
+            let doc = docs.get(&tp, true)?;
+            let env = ensure_obj(&mut doc.value, &["env"])?;
+            match prev {
+                Some(p) => {
+                    env.insert(key.to_string(), p);
+                }
+                None => {
+                    env.shift_remove(key);
+                }
+            }
+            if env.is_empty() {
+                doc.value
+                    .as_object_mut()
+                    .expect("object")
+                    .shift_remove("env");
+            }
+            disown(docs, &tp, &rule)?;
+        }
+    }
+    Ok(())
+}
+
+/// The value of an `env` key in a settings file, if it is a string.
+pub fn env_value(env: &Env, target: Target, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(target_path(env, target)).ok()?;
+    let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    get_path(&v, &["env", key])?.as_str().map(String::from)
 }

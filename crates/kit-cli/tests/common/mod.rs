@@ -68,6 +68,7 @@ impl Sb {
     pub fn run_in(&self, cwd: &Path, args: &[&str]) -> Output {
         Command::new(bin())
             .env_clear()
+            .envs(os_env())
             .env("HOME", self.home())
             .env("PATH", std::env::var("PATH").unwrap())
             .current_dir(cwd)
@@ -170,4 +171,25 @@ pub fn listing(lines: &[(&str, usize)]) -> String {
         "{{\"type\":\"attachment\",\"attachment\":{{\"type\":\"skill_listing\",\"content\":{}}}}}",
         serde_json::to_string(&content.join("\n")).unwrap()
     )
+}
+
+/// What a child process needs from the system when its environment is cleared: nothing on
+/// Unix; on Windows SystemRoot (without it even a socket cannot be opened) and friends.
+pub fn os_env() -> Vec<(String, String)> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    [
+        "SystemRoot",
+        "SYSTEMROOT",
+        "windir",
+        "ComSpec",
+        "PATHEXT",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
+    .collect()
 }

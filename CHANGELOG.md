@@ -4,6 +4,18 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.2.0] - 2026-12-12
+
+### Breaking changes
+
+- Install context-saving skills and subagents, and work the Kanban board with kanban-kit kb ([#2](https://github.com/iamcaominhtien/kanban-agent-kit/pull/2))
+
+  - BREAKING: `kanban-kit kanban skill` no longer turns the Kanban MCP server off. Add `--mcp-off` for the old behaviour; `kanban-kit kanban mcp` turns the server on only when kanban-kit turned it off. The `kanban-ticket` skill no longer uses Python or the REST API: it calls `kanban-kit kb`, which needs `kanban-kit` on PATH and a board app running (board 5.6.0).
+  - New: `kanban-kit kb` (tickets, items, docs, drawings, schedules, knowledge, `batch`, `call`, `doctor`).
+  - New: `kanban-kit install`, `uninstall` and `bundles` for skills, subagents and hooks, with safe writes and a manifest; bundles `kanban-ticket`, `lean-agents`, `limit-agents`; commands `agent`, `subagent-model`, `limits`, `memory`; TUI tab "Limits" and keys `m`, `d`, `F`; `K` has three states.
+  - Fixed: the TUI no longer spins at 100% CPU after its terminal is closed; a settings file with a duplicate key written with escapes is refused instead of losing one of the blocks.
+  - Measured: with haiku on five small tasks the skill and the MCP tools finished 10/10 each; the skill used about 28% fewer input tokens per run (143,000 against 199,000, mostly cache reads) at the same reported cost. The three agents and the skill add about 270 tokens to the first request.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

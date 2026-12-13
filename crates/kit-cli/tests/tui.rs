@@ -58,6 +58,8 @@ fn screen(app: &mut App) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+        // paths are written with backslashes on Windows: the checks compare with slashes
+        .replace('\\', "/")
 }
 
 fn total_of(s: &str) -> u64 {
@@ -74,7 +76,15 @@ fn tc29_tabs_navigation_toggle_and_total() {
         "{s}"
     );
     assert!(s.contains("[x] a@m"));
-    for t in ["MCP", "Skills", "Agents", "Desktop tools", "Built-in tools"] {
+    for t in [
+        "MCP",
+        "Skills",
+        "Agents",
+        "Desktop tools",
+        "Built-in tools",
+        "Limits",
+        "Bundles",
+    ] {
         app.on_key(key(KeyCode::Right));
         assert!(screen(&mut app).contains(t));
     }
@@ -115,7 +125,7 @@ fn tc30_scope_switch_keeps_pending_per_scope() {
         "{\n  \"enabledPlugins\": {\"a@m\": false}\n}\n",
     );
     let mut app = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::User);
-    let s = screen(&mut app);
+    let s = screen(&mut app).replace('\\', "/");
     assert!(
         s.contains("Scope: user") && s.contains("[x] a@m") && s.contains(".claude/settings.json"),
         "{s}"

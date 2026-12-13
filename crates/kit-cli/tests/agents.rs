@@ -1,0 +1,838 @@
+//! `kanban-kit agent`, `subagent-model` and the `lean-agents` bundle (M4).
+mod common;
+use common::*;
+use serde_json::Value;
+use std::fs;
+
+fn sb() -> Sb {
+    let sb = Sb::new();
+    sb.ok(&["install", "lean-agents", "--scope", "user"]);
+    sb
+}
+
+/// The bundle's search agent pins a model and a long deny list; the editing tests start from
+/// a plain agent (no model, three denied tools) made with the `agent` command itself.
+fn sb_plain() -> Sb {
+    let sb = sb();
+    sb.ok(&[
+        "agent",
+        "kk-explorer",
+        "--scope",
+        "user",
+        "--model",
+        "unset",
+        "--deny",
+        "Edit, Write, NotebookEdit",
+    ]);
+    sb
+}
+
+fn agent_file(sb: &Sb, n: &str) -> std::path::PathBuf {
+    sb.home().join(".claude/agents").join(format!("{n}.md"))
+}
+
+fn rule_file(sb: &Sb) -> std::path::PathBuf {
+    sb.home().join(".claude/rules/kk-delegation.md")
+}
+
+fn head(sb: &Sb, n: &str) -> String {
+    sb.read(&agent_file(sb, n))
+        .split("---")
+        .nth(1)
+        .unwrap()
+        .to_string()
+}
+
+fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
+    sb.home().join(".claude/skills").join(n).join("SKILL.md")
+}
+
+const SKILLS: [&str; 4] = ["kk-no-slop", "kk-delegate", "kk-verify", "kk-ship"];
+
+#[test]
+fn the_bundle_ships_five_agents_with_the_models_and_efforts_it_promises() {
+    let sb = sb();
+    for (n, model, effort) in [
+        ("kk-test-runner", "haiku", "low"),
+        ("kk-tester-writer", "sonnet", "high"),
+        ("kk-tester-execute", "sonnet", "medium"),
+        ("kk-advisor", "opus", ""),
+    ] {
+        let h = head(&sb, n);
+        assert!(h.contains(&format!("model: {model}")), "{n}: {h}");
+        if !effort.is_empty() {
+            assert!(h.contains(&format!("effort: {effort}")), "{n}: {h}");
+        }
+    }
+    // the search agent: haiku answered all six measured questions correctly at a tenth of the cost
+    let e = head(&sb, "kk-explorer");
+    assert!(
+        e.contains("model: haiku") && e.contains("effort: medium"),
+        "{e}"
+    );
+    for n in [
+        "kk-explorer",
+        "kk-test-runner",
+        "kk-tester-writer",
+        "kk-tester-execute",
+        "kk-advisor",
+    ] {
+        let h = head(&sb, n);
+        assert!(h.contains("name: "), "{n}");
+        assert!(!h.contains("\ntools:"), "{n} has an allow list");
+        assert!(h.contains("disallowedTools:"), "{n}");
+        // a `skills:` field would inject the full text of every skill into the agent
+        assert!(!h.contains("\nskills:"), "{n} preloads skills");
+    }
+    assert!(!agent_file(&sb, "kk-reviewer").exists(), "reviewer is gone");
+}
+
+#[test]
+fn no_agent_or_skill_text_sets_a_numeric_limit_on_lines() {
+    let sb = sb();
+    let mut files: Vec<_> = [
+        "kk-explorer",
+        "kk-test-runner",
+        "kk-tester-writer",
+        "kk-tester-execute",
+        "kk-advisor",
+    ]
+    .iter()
+    .map(|n| agent_file(&sb, n))
+    .collect();
+    files.extend(SKILLS.iter().map(|n| skill_file(&sb, n)));
+    files.push(rule_file(&sb));
+    for f in files {
+        let t = sb.read(&f).to_lowercase();
+        let words: Vec<&str> = t.split_whitespace().collect();
+        for w in words.windows(2) {
+            let limit = w[0].chars().all(|c| c.is_ascii_digit()) && w[1].starts_with("line");
+            assert!(
+                !limit,
+                "{} sets a line limit: {} {}",
+                f.display(),
+                w[0],
+                w[1]
+            );
+        }
+    }
+}
+
+#[test]
+fn the_skills_are_installed_with_a_name_and_a_short_description_and_uninstall_removes_them() {
+    let sb = sb();
+    for n in SKILLS {
+        let t = sb.read(&skill_file(&sb, n));
+        let h = t.split("---").nth(1).unwrap();
+        assert!(h.contains(&format!("name: {n}\n")), "{n}: {h}");
+        let d = h.lines().find(|l| l.starts_with("description:")).unwrap();
+        assert!(d.len() < 300, "{n} description is {} chars", d.len());
+    }
+    // kk-verify is adapted from a community skill and credits it
+    assert!(sb
+        .read(&skill_file(&sb, "kk-verify"))
+        .contains("obra/superpowers"));
+    // the adviser's review views are in its own prompt, with the credit for the critical-review one,
+    // and the retired skills are not shipped any more
+    let advisor = sb.read(&agent_file(&sb, "kk-advisor"));
+    assert!(advisor.contains("mthines/agent-skills"));
+    for n in ["kk-critical", "kk-architect", "kk-cold-read"] {
+        assert!(!skill_file(&sb, n).exists(), "{n} should not ship");
+    }
+    sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    for n in SKILLS {
+        assert!(!skill_file(&sb, n).exists(), "{n} left behind");
+    }
+}
+
+#[test]
+fn the_delegation_rule_is_installed_as_a_rule_file_and_names_only_shipped_agents() {
+    let sb = sb();
+    let text = sb.read(&rule_file(&sb));
+    // a rule file is plain instructions: no front matter that would scope it to some paths
+    assert!(!text.starts_with("---"), "{text}");
+    for n in [
+        "kk-test-runner",
+        "kk-explorer",
+        "kk-advisor",
+        "kk-tester-writer",
+        "kk-tester-execute",
+        "kk-delegate",
+    ] {
+        assert!(text.contains(n), "the rule does not mention {n}");
+        let file = if n == "kk-delegate" {
+            skill_file(&sb, n)
+        } else {
+            agent_file(&sb, n)
+        };
+        assert!(file.exists(), "the rule names {n} but it is not installed");
+    }
+    // CLAUDE.md is the user's file: installing the rule never creates or edits one
+    assert!(!sb.home().join(".claude/CLAUDE.md").exists());
+    sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    assert!(!rule_file(&sb).exists(), "rule left behind");
+}
+
+#[test]
+fn the_delegation_rule_goes_to_the_project_rules_folder_with_shared() {
+    let sb = Sb::new();
+    sb.ok(&["install", "lean-agents", "--scope", "project", "--shared"]);
+    let p = sb.proj().join(".claude/rules/kk-delegation.md");
+    assert!(p.is_file(), "no project rule file");
+    assert!(!rule_file(&sb).exists(), "the user rule folder was written");
+    sb.ok(&["uninstall", "lean-agents", "--scope", "project", "--shared"]);
+    assert!(!p.exists());
+}
+
+#[test]
+fn show_then_set_model_and_deny_keeps_every_other_byte() {
+    let sb = sb_plain();
+    let p = agent_file(&sb, "kk-explorer");
+    let before = sb.read(&p);
+    let shown = sb.ok(&["agent", "kk-explorer", "--scope", "user"]);
+    assert!(
+        shown.contains("model=(none: inherits)")
+            && shown.contains("deny=Edit, Write, NotebookEdit"),
+        "{shown}"
+    );
+    sb.ok(&[
+        "agent",
+        "kk-explorer",
+        "--scope",
+        "user",
+        "--model",
+        "haiku",
+        "--deny",
+        "Edit, Write",
+    ]);
+    let after = sb.read(&p);
+    assert!(after.contains("model: haiku\n") && after.contains("disallowedTools: Edit, Write\n"));
+    assert!(!after.contains("NotebookEdit"));
+    // only the two lines differ, the body is the same
+    let strip = |t: &str| {
+        t.lines()
+            .filter(|l| !l.starts_with("model:") && !l.starts_with("disallowedTools:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(strip(&before), strip(&after), "{after}");
+    assert!(after.ends_with(before.rsplit("---\n").next().unwrap()));
+    assert!(
+        sb.backups()
+            .iter()
+            .any(|b| b.to_string_lossy().contains("kk-explorer.md")),
+        "the agent file was backed up: {:?}",
+        sb.backups()
+    );
+    let j = sb.json(&["agent", "kk-explorer", "--scope", "user", "--json"]);
+    assert_eq!(j["model"], "haiku");
+    assert_eq!(j["deny"], serde_json::json!(["Edit", "Write"]));
+}
+
+#[test]
+fn unset_and_none_remove_the_lines() {
+    let sb = sb();
+    sb.ok(&["agent", "kk-explorer", "--scope", "user", "--model", "opus"]);
+    sb.ok(&[
+        "agent",
+        "kk-explorer",
+        "--scope",
+        "user",
+        "--model",
+        "unset",
+        "--deny",
+        "none",
+    ]);
+    let t = sb.read(&agent_file(&sb, "kk-explorer"));
+    assert!(
+        !t.contains("model:") && !t.contains("disallowedTools"),
+        "{t}"
+    );
+}
+
+#[test]
+fn bad_input_is_refused_before_anything_is_written() {
+    let sb = sb();
+    let p = agent_file(&sb, "kk-explorer");
+    let before = sb.read(&p);
+    for args in [
+        vec!["--model", "bad model"],
+        vec!["--model", ""],
+        vec!["--deny", "Bash (x)"],
+        vec!["--deny", ","],
+    ] {
+        let mut a = vec!["agent", "kk-explorer", "--scope", "user"];
+        a.extend(args.iter());
+        let e = sb.fail(&a);
+        assert!(e.starts_with("error:"), "{e}");
+    }
+    assert_eq!(sb.read(&p), before);
+    let o = sb.run(&["agent", "nope", "--scope", "user", "--model", "haiku"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(se(&o).contains("kk-explorer"), "{}", se(&o));
+    let o = sb.run(&["agent", "a/b", "--scope", "user"]);
+    assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn a_file_without_frontmatter_or_with_a_duplicate_key_is_refused() {
+    let sb = Sb::new();
+    let d = sb.home().join(".claude/agents");
+    sb.write(&d.join("plain.md"), "no frontmatter here\n");
+    sb.write(
+        &d.join("dup.md"),
+        "---\nname: dup\nmodel: a\nmodel: b\n---\nbody\n",
+    );
+    sb.write(&d.join("open.md"), "---\nname: open\nbody never closed\n");
+    for n in ["plain", "dup", "open"] {
+        let before = sb.read(&d.join(format!("{n}.md")));
+        let o = sb.run(&["agent", n, "--scope", "user", "--model", "haiku"]);
+        assert_eq!(o.status.code(), Some(2), "{n}: {}", se(&o));
+        assert_eq!(sb.read(&d.join(format!("{n}.md"))), before);
+    }
+}
+
+#[test]
+fn an_edited_agent_is_still_removed_by_uninstall() {
+    let sb = sb();
+    sb.ok(&[
+        "agent",
+        "kk-explorer",
+        "--scope",
+        "user",
+        "--model",
+        "sonnet",
+    ]);
+    let out = sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    assert!(!out.contains("kept"), "{out}");
+    assert!(!agent_file(&sb, "kk-explorer").exists());
+}
+
+#[test]
+fn an_agent_you_edited_by_hand_keeps_its_bytes_and_uninstall_keeps_it() {
+    let sb = sb();
+    let p = agent_file(&sb, "kk-explorer");
+    let t = sb.read(&p) + "\nmy own line\n";
+    fs::write(&p, &t).unwrap();
+    sb.ok(&[
+        "agent",
+        "kk-explorer",
+        "--scope",
+        "user",
+        "--model",
+        "haiku",
+    ]);
+    assert!(sb.read(&p).ends_with("my own line\n"));
+    let out = sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    assert!(out.contains("kept"), "{out}");
+    assert!(p.exists());
+}
+
+#[test]
+fn project_agents_need_shared_and_the_local_folder_is_refused() {
+    let sb = Sb::new();
+    let d = sb.proj().join(".claude/agents");
+    sb.write(&d.join("mine.md"), "---\nname: mine\n---\nbody\n");
+    let o = sb.run(&["agent", "mine", "--scope", "project", "--model", "haiku"]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+    sb.ok(&[
+        "agent", "mine", "--scope", "project", "--shared", "--model", "haiku",
+    ]);
+    assert!(sb.read(&d.join("mine.md")).contains("model: haiku\n"));
+}
+
+#[test]
+fn dry_run_writes_nothing() {
+    let sb = sb();
+    let p = agent_file(&sb, "kk-explorer");
+    let before = sb.read(&p);
+    let out = sb.ok(&[
+        "agent",
+        "kk-explorer",
+        "--scope",
+        "user",
+        "--model",
+        "haiku",
+        "--dry-run",
+    ]);
+    assert!(out.contains("dry run"), "{out}");
+    assert_eq!(sb.read(&p), before);
+}
+
+fn env_of(sb: &Sb, key: &str) -> Option<String> {
+    let t = fs::read_to_string(sb.user_settings()).ok()?;
+    let v: Value = serde_json::from_str(&t).ok()?;
+    v["env"][key].as_str().map(String::from)
+}
+
+#[test]
+fn subagent_model_sets_forces_and_unsets() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.user_settings(),
+        "{\n  \"theme\": \"dark\",\n  \"env\": {\"A\": \"1\"}\n}\n",
+    );
+    sb.ok(&["subagent-model", "haiku", "--scope", "user"]);
+    assert_eq!(
+        env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL").as_deref(),
+        Some("haiku")
+    );
+    assert_eq!(env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"), None);
+    sb.ok(&["subagent-model", "opus", "--force", "--scope", "user"]);
+    assert_eq!(
+        env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL").as_deref(),
+        Some("opus")
+    );
+    assert_eq!(
+        env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE").as_deref(),
+        Some("1")
+    );
+    let shown = sb.ok(&["subagent-model", "--scope", "user"]);
+    assert!(
+        shown.contains("opus") && shown.contains("forced"),
+        "{shown}"
+    );
+    // dropping --force removes the force flag we set
+    sb.ok(&["subagent-model", "opus", "--scope", "user"]);
+    assert_eq!(env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"), None);
+    sb.ok(&["subagent-model", "sonnet", "--force", "--scope", "user"]);
+    sb.ok(&["subagent-model", "unset", "--scope", "user"]);
+    assert_eq!(
+        sb.read(&sb.user_settings()),
+        "{\n  \"theme\": \"dark\",\n  \"env\": {\"A\": \"1\"}\n}\n"
+    );
+}
+
+#[test]
+fn subagent_model_never_overwrites_or_removes_the_users_own_value() {
+    let sb = Sb::new();
+    let own = "{\"env\":{\"CLAUDE_CODE_SUBAGENT_MODEL\":\"opus\"}}\n";
+    sb.write(&sb.user_settings(), own);
+    let o = sb.run(&["subagent-model", "haiku", "--scope", "user"]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+    let o = sb.run(&["subagent-model", "unset", "--scope", "user"]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+    assert_eq!(sb.read(&sb.user_settings()), own);
+    // the same value: nothing to do
+    let out = sb.ok(&["subagent-model", "opus", "--scope", "user"]);
+    assert!(out.contains("no change"), "{out}");
+}
+
+#[test]
+fn subagent_model_refuses_inherit_and_force_with_unset() {
+    let sb = Sb::new();
+    assert_eq!(
+        sb.run(&["subagent-model", "inherit", "--scope", "user"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        sb.run(&["subagent-model", "unset", "--force", "--scope", "user"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert!(!sb.user_settings().exists());
+}
+
+// ---- the Agents tab: m, d, F ------------------------------------------------------------
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kit_cli::tui::{Action, App, Mode};
+use kit_core::{Engine, Env, Scope};
+
+fn key(c: KeyCode) -> KeyEvent {
+    KeyEvent::new(c, KeyModifiers::NONE)
+}
+fn ch(c: char) -> KeyEvent {
+    key(KeyCode::Char(c))
+}
+fn user_app(sb: &Sb) -> App {
+    let mut a = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::User);
+    while a.tab != 3 {
+        a.on_key(key(KeyCode::Tab));
+    }
+    a
+}
+fn select(a: &mut App, name: &str) {
+    for _ in 0..40 {
+        let cur = a.visible().get(a.sel[3]).map(|i| i.name.clone());
+        if cur.as_deref() == Some(name) {
+            return;
+        }
+        a.on_key(key(KeyCode::Down));
+    }
+    panic!("{name} not in the Agents tab");
+}
+
+#[test]
+fn m_cycles_the_model_stages_it_and_writes_only_after_the_diff_is_confirmed() {
+    let sb = sb_plain();
+    let p = agent_file(&sb, "kk-explorer");
+    let before = sb.read(&p);
+    let mut a = user_app(&sb);
+    select(&mut a, "kk-explorer");
+    a.on_key(ch('m'));
+    assert_eq!(a.pending_count(), 1);
+    assert_eq!(
+        a.agent_state("kk-explorer").unwrap().0.as_deref(),
+        Some("haiku")
+    );
+    a.on_key(ch('m'));
+    a.on_key(ch('m'));
+    a.on_key(ch('m')); // haiku, sonnet, opus, back to inherit = what is on disk
+    assert_eq!(a.pending_count(), 0);
+    a.on_key(ch('m'));
+    assert_eq!(sb.read(&p), before, "nothing written yet");
+    a.on_key(ch('w'));
+    assert!(matches!(a.mode, Mode::Preview(_)));
+    a.on_key(ch('y'));
+    assert!(sb.read(&p).contains("model: haiku\n"));
+    assert_eq!(a.pending_count(), 0);
+}
+
+#[test]
+fn d_stages_a_deny_list_and_escape_cancels() {
+    let sb = sb_plain();
+    let mut a = user_app(&sb);
+    select(&mut a, "kk-explorer");
+    a.on_key(ch('d'));
+    assert!(matches!(a.mode, Mode::Deny(_)));
+    for c in "x".chars() {
+        a.on_key(ch(c));
+    }
+    a.on_key(key(KeyCode::Esc));
+    assert!(matches!(a.mode, Mode::List));
+    assert_eq!(a.pending_count(), 0);
+    a.on_key(ch('d'));
+    // clear the prefilled text, type a new list, Enter
+    for _ in 0..80 {
+        a.on_key(key(KeyCode::Backspace));
+    }
+    for c in "Edit, Bash".chars() {
+        a.on_key(ch(c));
+    }
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.pending_count(), 1);
+    assert_eq!(
+        a.agent_state("kk-explorer").unwrap().1,
+        Some(vec!["Edit".to_string(), "Bash".to_string()])
+    );
+    a.on_key(ch('w'));
+    a.on_key(ch('y'));
+    let t = sb.read(&agent_file(&sb, "kk-explorer"));
+    assert!(t.contains("disallowedTools: Edit, Bash\n"), "{t}");
+    a.on_key(key(KeyCode::Esc)); // close the "saved" message
+                                 // quitting with something staged asks first
+    a.on_key(ch('d'));
+    for _ in 0..80 {
+        a.on_key(key(KeyCode::Backspace));
+    }
+    for c in "none".chars() {
+        a.on_key(ch(c));
+    }
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.on_key(ch('q')), Action::None);
+    assert!(matches!(a.mode, Mode::ConfirmQuit));
+}
+
+#[test]
+fn capital_f_cycles_the_forced_subagent_model_and_unset_restores_the_file() {
+    let sb = Sb::new();
+    sb.write(&sb.user_settings(), "{\"a\":1}\n");
+    let mut a = user_app(&sb);
+    a.on_key(ch('F'));
+    assert_eq!(a.force_model, Some(Some("haiku".into())));
+    a.on_key(ch('w'));
+    a.on_key(ch('y'));
+    assert_eq!(
+        env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL").as_deref(),
+        Some("haiku")
+    );
+    assert_eq!(
+        env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE").as_deref(),
+        Some("1")
+    );
+    a.on_key(key(KeyCode::Esc)); // close the "saved" message
+    for _ in 0..3 {
+        a.on_key(ch('F')); // sonnet, opus, off
+    }
+    assert_eq!(a.force_model, Some(None));
+    a.on_key(ch('w'));
+    a.on_key(ch('y'));
+    // "off" drops the force flag only: the model stays
+    assert_eq!(
+        env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL").as_deref(),
+        Some("haiku")
+    );
+    assert_eq!(env_of(&sb, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"), None);
+    sb.ok(&["subagent-model", "unset", "--scope", "user"]);
+    assert_eq!(sb.read(&sb.user_settings()), "{\"a\":1}\n");
+}
+
+#[test]
+fn m_on_a_row_without_an_agent_file_says_why_and_stages_nothing() {
+    let sb = Sb::new();
+    let mut a = user_app(&sb);
+    a.on_key(ch('m')); // no agents at all: nothing under the cursor
+    assert_eq!(a.pending_count(), 0);
+}
+
+// ---- regressions from the tester's round R1 ------------------------------------------------
+
+#[test]
+fn installing_again_keeps_a_model_you_set_with_the_agent_command() {
+    let sb = sb();
+    let p = agent_file(&sb, "kk-explorer");
+    sb.ok(&["agent", "kk-explorer", "--scope", "user", "--model", "opus"]);
+    let out = sb.ok(&["install", "lean-agents", "--scope", "user"]);
+    assert!(out.contains("no change"), "{out}");
+    assert!(sb.read(&p).contains("model: opus\n"));
+}
+
+#[test]
+fn reading_an_agent_of_the_project_needs_no_shared_flag() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.proj().join(".claude/agents/p.md"),
+        "---\nname: p\nmodel: haiku\n---\nbody\n",
+    );
+    let out = sb.ok(&["agent", "p"]);
+    assert!(out.contains("model=haiku"), "{out}");
+    // writing still needs --shared
+    assert_eq!(
+        sb.run(&["agent", "p", "--model", "opus"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn a_quoted_model_with_a_comment_and_a_comment_only_deny_read_cleanly() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.home().join(".claude/agents/q.md"),
+        "---\nname: q\nmodel: \"haiku\"  # cheap\ndisallowedTools: # why\n  - Edit\n---\nb\n",
+    );
+    let out = sb.ok(&["agent", "q", "--scope", "user"]);
+    assert!(
+        out.contains("model=haiku ") && out.contains("deny=Edit "),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_bad_deny_name_typed_in_the_tui_is_refused_at_once_and_not_staged() {
+    let sb = sb();
+    let mut a = user_app(&sb);
+    select(&mut a, "kk-explorer");
+    a.on_key(ch('d'));
+    for _ in 0..80 {
+        a.on_key(key(KeyCode::Backspace));
+    }
+    for c in "Bash(git *)".chars() {
+        a.on_key(ch(c));
+    }
+    a.on_key(key(KeyCode::Enter));
+    assert!(matches!(a.mode, Mode::Message(_)), "{:?}", a.mode);
+    assert_eq!(a.pending_count(), 0);
+}
+
+// ---- M6: the memory files are shown and never written ----------------------------------------
+
+#[test]
+fn memory_lists_claude_md_files_with_size_and_warns_over_200_lines() {
+    let sb = Sb::new();
+    let user = sb.home().join(".claude/CLAUDE.md");
+    let proj = sb.proj().join("CLAUDE.md");
+    let agents = sb.proj().join("AGENTS.md");
+    sb.write(&user, "short\n");
+    sb.write(&proj, &"a rule\n".repeat(201));
+    sb.write(&agents, "for other harnesses\n");
+    let out = sb.ok(&["memory"]);
+    assert!(
+        out.contains("user  1 lines") && out.contains("project  201 lines"),
+        "{out}"
+    );
+    assert!(out.contains("warning: over 200 lines"), "{out}");
+    assert!(
+        out.contains("AGENTS.md") && out.contains("not read by Claude Code"),
+        "{out}"
+    );
+    let j = sb.json(&["memory", "--json"]);
+    let rows = j.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().any(|r| r["long"] == true && r["lines"] == 201));
+    // exactly 200 lines is not long
+    sb.write(&proj, &"a rule\n".repeat(200));
+    assert!(!sb.ok(&["memory"]).contains("warning"));
+    // nothing at all
+    fs::remove_file(&user).unwrap();
+    fs::remove_file(&proj).unwrap();
+    fs::remove_file(&agents).unwrap();
+    assert!(sb.ok(&["memory"]).contains("no CLAUDE.md"));
+}
+
+#[test]
+fn no_command_ever_writes_a_claude_md() {
+    let sb = Sb::new();
+    let files = [
+        sb.home().join(".claude/CLAUDE.md"),
+        sb.proj().join("CLAUDE.md"),
+        sb.proj().join(".claude/CLAUDE.md"),
+        sb.proj().join("CLAUDE.local.md"),
+        sb.proj().join("AGENTS.md"),
+    ];
+    for (i, f) in files.iter().enumerate() {
+        sb.write(f, &format!("rules {i}\r\nno newline at the end"));
+    }
+    let snapshot = || {
+        files
+            .iter()
+            .map(|f| fs::read(f).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let before = snapshot();
+    for a in [
+        vec!["install", "lean-agents", "--scope", "user"],
+        vec!["install", "kanban-ticket", "--scope", "user"],
+        vec![
+            "agent",
+            "kk-explorer",
+            "--scope",
+            "user",
+            "--model",
+            "haiku",
+        ],
+        vec!["subagent-model", "haiku", "--force", "--scope", "user"],
+        vec!["limits", "--recommended"],
+        vec!["memory"],
+        vec!["subagent-model", "unset", "--scope", "user"],
+        vec!["uninstall", "lean-agents", "--scope", "user"],
+        vec!["uninstall", "kanban-ticket", "--scope", "user"],
+    ] {
+        sb.ok(&a);
+    }
+    assert_eq!(snapshot(), before);
+}
+
+// ---- regressions from the final review ------------------------------------------------------
+
+#[test]
+fn an_upgrade_keeps_the_model_and_deny_list_you_set_on_an_installed_agent() {
+    let sb = Sb::new();
+    let dir = sb.home().join("bundle-src");
+    let root = dir.join("my-agents");
+    let write = |ver: &str, body: &str| {
+        sb.write(
+            &root.join("bundle.json"),
+            &format!("{{\"name\":\"my-agents\",\"version\":\"{ver}\",\"description\":\"d\",\"files\":[{{\"dest\":\"agents\",\"path\":\"a1.md\"}}]}}"),
+        );
+        sb.write(
+            &root.join("files/agents/a1.md"),
+            &format!("---\nname: a1\ndescription: x\n---\n{body}\n"),
+        );
+    };
+    let run = |args: &[&str]| {
+        let o = std::process::Command::new(bin())
+            .env_clear()
+            .envs(common::os_env())
+            .env("HOME", sb.home())
+            .env("KANBAN_KIT_BUNDLE_DIR", &dir)
+            .current_dir(sb.proj())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{args:?}: {}", se(&o));
+    };
+    write("1.0.0", "body one");
+    run(&["install", "my-agents", "--scope", "user"]);
+    run(&[
+        "agent", "a1", "--scope", "user", "--model", "opus", "--deny", "Write",
+    ]);
+    write("1.1.0", "body two");
+    run(&["install", "my-agents", "--scope", "user"]);
+    let t = sb.read(&sb.home().join(".claude/agents/a1.md"));
+    assert!(
+        t.contains("body two")
+            && t.contains("model: opus\n")
+            && t.contains("disallowedTools: Write\n"),
+        "{t}"
+    );
+}
+
+#[test]
+fn a_value_you_changed_by_hand_after_the_kit_set_it_is_never_removed_or_overwritten() {
+    let sb = Sb::new();
+    sb.ok(&["subagent-model", "haiku", "--scope", "user"]);
+    let t = sb.read(&sb.user_settings()).replace("haiku", "sonnet");
+    sb.write(&sb.user_settings(), &t);
+    assert_eq!(
+        sb.run(&["subagent-model", "unset", "--scope", "user"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        sb.run(&["subagent-model", "opus", "--scope", "user"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(sb.read(&sb.user_settings()), t);
+}
+
+#[test]
+fn a_comment_line_after_the_model_line_survives_a_change_and_a_removal() {
+    let sb = Sb::new();
+    let p = sb.home().join(".claude/agents/c.md");
+    sb.write(
+        &p,
+        "---\nname: c\nmodel: haiku\n# keep me\ntools: Read\n---\nb\n",
+    );
+    sb.ok(&["agent", "c", "--scope", "user", "--model", "opus"]);
+    assert!(sb
+        .read(&p)
+        .contains("model: opus\n# keep me\ntools: Read\n"));
+    sb.ok(&["agent", "c", "--scope", "user", "--model", "unset"]);
+    assert!(sb.read(&p).contains("# keep me\ntools: Read\n"));
+}
+
+#[test]
+fn a_project_install_is_not_reported_as_installed_in_another_project() {
+    let sb = Sb::new();
+    sb.ok(&["install", "lean-agents", "--scope", "project", "--shared"]);
+    let other = sb.home().join("other-project");
+    std::fs::create_dir_all(&other).unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q", "."])
+        .current_dir(&other)
+        .status()
+        .unwrap()
+        .success());
+    let installed_in = |dir: &std::path::Path| -> Vec<String> {
+        let o = sb.run_in(dir, &["bundles", "--json"]);
+        assert!(o.status.success(), "{}", se(&o));
+        let v: serde_json::Value = serde_json::from_str(&so(&o)).unwrap();
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["name"] == "lean-agents")
+            .unwrap()["installed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        installed_in(&sb.proj()).len(),
+        1,
+        "installed where it was installed"
+    );
+    assert!(
+        installed_in(&other).is_empty(),
+        "another project shows it as installed: {:?}",
+        installed_in(&other)
+    );
+}

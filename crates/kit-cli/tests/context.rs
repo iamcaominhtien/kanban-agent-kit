@@ -623,6 +623,7 @@ fn tc48_human_window_label_is_short() {
     assert!(h.contains("22.5% of 400k"), "{h}");
 }
 
+#[cfg(unix)]
 #[test]
 fn tc64_fifo_and_device_transcripts_do_not_hang() {
     let sb = Sb::new();
@@ -1127,4 +1128,29 @@ fn tc84_unknown_tool_name_warns_but_is_written() {
         "--dry-run",
     ]);
     assert!(!String::from_utf8_lossy(&ok.stderr).contains("no built-in tool named"));
+}
+
+#[test]
+fn an_mcp_server_in_user_scope_says_why_it_cannot_be_switched_even_when_it_is_measured() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kit_cli::tui::{App, Mode};
+    use kit_core::{Engine, Env, Scope};
+    let sb = Sb::new();
+    sb.write(
+        &sb.claude_json(),
+        "{\"mcpServers\":{\"kanban\":{\"command\":\"x\"}}}\n",
+    );
+    sb.session("s1.jsonl", &request_lines(2_500));
+    let mut app = App::new(Engine::new(Env::new(sb.home(), &sb.proj())), Scope::User);
+    let k = |c: KeyCode| KeyEvent::new(c, KeyModifiers::NONE);
+    app.on_key(k(KeyCode::Tab)); // the MCP tab; the measured server sorts first
+    app.on_key(k(KeyCode::Char(' ')));
+    let Mode::Message(m) = app.mode.clone() else {
+        panic!("no message after space on an MCP server in user scope");
+    };
+    assert!(m.contains("per project") && m.contains("press p"), "{m}");
+    assert!(
+        m.find("per project").unwrap() < m.find("measured").unwrap_or(usize::MAX),
+        "the reason comes first: {m}"
+    );
 }

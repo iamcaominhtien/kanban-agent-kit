@@ -166,3 +166,22 @@ fn nested_change_in_array_of_objects() {
         "{\n  \"owned\": [\n    {\"file\": \"a\", \"rule\": \"r\"},\n    {\n      \"file\": \"b\",\n      \"rule\": \"s\"\n    }\n  ]\n}\n"
     );
 }
+
+/// Regression: adding a key to an object with many keys was quadratic (a linear key search
+/// per key): 200,000 keys took 8 minutes. It must stay close to linear.
+#[test]
+fn adding_a_key_to_a_huge_object_stays_fast() {
+    let mut src = String::from("{\n");
+    for i in 0..60_000 {
+        src.push_str(&format!("  \"k{i}\": \"value-{i}\",\n"));
+    }
+    src.push_str("  \"last\": 1\n}\n");
+    let start = std::time::Instant::now();
+    let out = run(&src, |v| v["added"] = json!(true), pretty());
+    assert!(out.contains("\"added\": true"));
+    assert!(
+        start.elapsed().as_secs() < 15,
+        "took {:?}; the key lookup is quadratic again",
+        start.elapsed()
+    );
+}

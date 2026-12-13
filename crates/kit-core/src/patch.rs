@@ -68,9 +68,18 @@ impl<'a> P<'a> {
                         kind: Nk::Obj(entries),
                     });
                 }
+                // Keys are compared decoded: `"hooks"` and `"hook\u0073"` are the same key.
+                let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
                 loop {
                     self.ws();
                     let (ks, ke) = self.string()?;
+                    // Which of two equal keys a reader keeps differs between tools, so an edit
+                    // could land on the wrong one: refuse.
+                    let raw = String::from_utf8_lossy(&self.b[ks..ke]).into_owned();
+                    let decoded = serde_json::from_str::<String>(&raw).unwrap_or(raw);
+                    if !seen.insert(decoded) {
+                        return Err("duplicate key".into());
+                    }
                     self.ws();
                     if self.b.get(self.i) != Some(&b':') {
                         return Err("expected ':'".into());
@@ -296,8 +305,11 @@ fn rebuild_obj(
         .map(|e| src[e.key_end..e.node.start].to_string())
         .unwrap_or_else(|| if st.compact { ":".into() } else { ": ".into() });
     let mut parts = Vec::new();
+    // Position of each old key, found once (a linear search per key made big files quadratic).
+    let old_pos: std::collections::HashMap<&String, usize> =
+        om.keys().enumerate().map(|(i, k)| (k, i)).collect();
     for (k, nv) in nm {
-        if let Some(idx) = om.keys().position(|x| x == k) {
+        if let Some(&idx) = old_pos.get(k) {
             let e = entries
                 .get(idx)
                 .ok_or("key/entry mismatch (duplicate keys?)")?;

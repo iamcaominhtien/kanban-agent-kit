@@ -3,6 +3,7 @@ mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ fn deny_text(rules: &[&str]) -> String {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn m1_failed_write_leaves_no_ownership_record() {
     let sb = Sb::new();
@@ -156,6 +158,7 @@ fn s3_enable_default_off_server_without_project_block() {
 fn run_with_timeout(sb: &Sb, args: &[&str], secs: u64) -> Option<std::process::ExitStatus> {
     let mut c = std::process::Command::new(bin())
         .env_clear()
+        .envs(common::os_env())
         .env("HOME", sb.home())
         .env("PATH", std::env::var("PATH").unwrap())
         .current_dir(sb.proj())
@@ -208,6 +211,7 @@ fn s5_fifo_in_a_repo_cannot_hang_list() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn s6_backup_keeps_the_file_mode_and_old_backups_are_pruned() {
     let sb = Sb::new();
