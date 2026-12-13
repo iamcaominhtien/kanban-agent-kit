@@ -28,9 +28,18 @@ impl KitError {
     /// A read or write the system refused: an environment problem the user can fix, but still
     /// an I/O failure (exit 1). The message says how.
     pub fn denied(path: &Path) -> KitError {
+        // a create that was refused names a path that does not exist yet: the user has to fix
+        // the nearest folder that does
+        let mut shown = path;
+        while !shown.exists() {
+            match shown.parent() {
+                Some(up) => shown = up,
+                None => break,
+            }
+        }
         KitError::Io(format!(
             "permission denied: {}. Check the owner and permissions of that path (chmod), then run the same command again",
-            path.display()
+            shown.display()
         ))
     }
     pub fn io(path: &Path, e: std::io::Error) -> KitError {

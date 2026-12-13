@@ -1081,8 +1081,8 @@ fn a_write_that_is_denied_exits_1_and_says_what_to_do_and_a_retry_completes() {
     assert_eq!(o.status.code(), Some(1), "an I/O failure is exit 1: {err}");
     assert!(err.contains("permission denied"), "{err}");
     assert!(
-        err.contains(&skills.display().to_string()),
-        "the message names the folder: {err}"
+        err.contains(&format!("{}. Check", skills.display())),
+        "the message names the folder to fix (it exists), not a child that was never created: {err}"
     );
     assert!(
         err.contains("chmod") && err.contains("run the same command again"),
