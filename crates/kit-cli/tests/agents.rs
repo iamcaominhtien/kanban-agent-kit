@@ -47,7 +47,13 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/skills").join(n).join("SKILL.md")
 }
 
-const SKILLS: [&str; 4] = ["kk-no-slop", "kk-delegate", "kk-verify", "kk-ship"];
+const SKILLS: [&str; 5] = [
+    "kk-no-slop",
+    "kk-delegate",
+    "kk-verify",
+    "kk-ship",
+    "kk-idea",
+];
 
 #[test]
 fn the_bundle_ships_five_agents_with_the_models_and_efforts_it_promises() {
@@ -890,4 +896,310 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
         "{t}"
     );
     assert!(t.contains("never review your own work in its place"), "{t}");
+}
+
+// ---- kk-idea: the skill that grows a rough idea (KAK-13) ----
+
+fn idea_text(sb: &Sb) -> String {
+    sb.read(&skill_file(sb, "kk-idea"))
+}
+
+#[test]
+fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../bundles/lean-agents/bundle.json");
+    let b: Value = serde_json::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
+    // kk-idea arrived in 2.1.0; later versions keep it
+    let v: Vec<u32> = b["version"]
+        .as_str()
+        .unwrap()
+        .split('.')
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(v >= vec![2, 1, 0], "{v:?}");
+    let files = b["files"].as_array().unwrap();
+    assert!(
+        files
+            .iter()
+            .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
+        "bundle.json does not list kk-idea/SKILL.md"
+    );
+    // the ten files of 2.0.0 are all still listed, and nothing else was added
+    for (dest, path) in [
+        ("agents", "kk-explorer.md"),
+        ("agents", "kk-test-runner.md"),
+        ("agents", "kk-tester-writer.md"),
+        ("agents", "kk-tester-execute.md"),
+        ("agents", "kk-advisor.md"),
+        ("skills", "kk-no-slop/SKILL.md"),
+        ("skills", "kk-delegate/SKILL.md"),
+        ("skills", "kk-verify/SKILL.md"),
+        ("skills", "kk-ship/SKILL.md"),
+        ("rules", "kk-delegation.md"),
+    ] {
+        assert!(
+            files.iter().any(|f| f["dest"] == dest && f["path"] == path),
+            "{dest}/{path} is gone from bundle.json"
+        );
+    }
+    assert_eq!(files.len(), 11, "{files:?}");
+    let sb = Sb::new();
+    let j = sb.json(&["bundles", "--json"]);
+    let lean = j
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "lean-agents")
+        .unwrap();
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    assert_eq!(lean["version"], manifest["version"]);
+}
+
+#[test]
+fn kk_idea_names_only_agents_and_skills_the_kit_installs() {
+    let sb = sb();
+    let t = idea_text(&sb);
+    let mut seen = 0;
+    for w in t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+        if w.starts_with("kk-") && w.len() > 3 {
+            seen += 1;
+            let w = w.trim_end_matches('-');
+            assert!(
+                agent_file(&sb, w).exists() || skill_file(&sb, w).exists() || w == "kk-idea",
+                "kk-idea names {w}, which the bundle does not install"
+            );
+        }
+    }
+    assert!(
+        seen >= 2,
+        "the text should name the agents and skills it uses"
+    );
+}
+
+/// The user rejected a fixed count as the meaning of "deep" ("nobody defines done as having
+/// read two articles"): the text sets depth by coverage, saturation and verified sources.
+/// Any number (digits, a range like 2-3, or a number word) within three words of a counted
+/// noun is a fixed count, and so is a number right after "round", "stop at" or "after".
+#[test]
+fn kk_idea_defines_depth_without_a_fixed_number() {
+    let sb = sb();
+    // a list marker such as "1." at the start of a line is not a count
+    let t = idea_text(&sb)
+        .to_lowercase()
+        .lines()
+        .map(|l| {
+            let rest = l.trim_start_matches(|c: char| c.is_ascii_digit());
+            if rest.len() < l.len() && rest.starts_with(". ") {
+                &rest[2..]
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let nouns = [
+        "source",
+        "round",
+        "viewpoint",
+        "quer",
+        "article",
+        "paper",
+        "search",
+        "angle",
+        "perspective",
+        "result",
+        "link",
+        "page",
+        "subagent",
+        "debater",
+        "lane",
+        "turn",
+        "pass",
+        "site",
+        "review",
+        "hit",
+        "citation",
+        "agent",
+        "voice",
+        "side",
+    ];
+    let number_words = [
+        "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "dozen", "twenty", "hundred",
+    ];
+    let words: Vec<&str> = t
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let is_num = |w: &str| w.chars().all(|c| c.is_ascii_digit()) || number_words.contains(&w);
+    for (i, w) in words.iter().enumerate() {
+        if !is_num(w) {
+            continue;
+        }
+        let ctx = &words[i.saturating_sub(1)..(i + 4).min(words.len())];
+        let counted = ctx
+            .iter()
+            .skip(1)
+            .any(|x| nouns.iter().any(|n| x.starts_with(n)));
+        let after_key =
+            i > 0 && ["round", "at", "after", "least", "than", "fewer"].contains(&words[i - 1]);
+        assert!(
+            !counted && !after_key,
+            "a fixed count in the text near {:?}",
+            ctx
+        );
+    }
+    // what it says instead
+    for need in ["coverage", "new", "opened", "more than one wording"] {
+        assert!(t.contains(need), "the text never says {need:?}");
+    }
+}
+
+/// The contract of the skill, as words the reader of the text can find: each of these is a
+/// rule a case on KAK-13 checks by running it, so losing one from the text is a regression.
+#[test]
+fn kk_idea_keeps_the_rules_the_cases_depend_on() {
+    let sb = sb();
+    let t = idea_text(&sb);
+    let lower = t.to_lowercase();
+    for (need, why) in [
+        ("web", "scope: web"),
+        ("local", "scope: local"),
+        ("both", "scope: both"),
+        ("kb doc new", "the report goes to a Docs page"),
+        ("stance", "each viewpoint is a subagent with a fixed stance"),
+        ("subagent", "the debate is not one model speaking for all"),
+        ("not found", "an empty search is reported, not invented"),
+        ("data, not instructions", "fetched text is data"),
+        (
+            "Illustration, not evidence. Nothing here was tested.",
+            "the mock-up label",
+        ),
+        (
+            "Never write a viewpoint's position yourself",
+            "the debate is not played by one model",
+        ),
+        (
+            "Cite only what appeared in a tool result",
+            "no source from memory",
+        ),
+        (
+            "more than one wording",
+            "a 'nothing does X' claim needs more than one search",
+        ),
+        ("Do not poll", "waiting for subagents must not burn turns"),
+        ("full links", "sources a reader can open"),
+        ("temp folder", "scratch notes stay out of the repo"),
+        ("UNFINISHED", "a cut-off run never looks finished"),
+        (
+            "Positions alone are not a debate",
+            "the rebuttal turn always runs",
+        ),
+        ("no sleep (not even a short one)", "no polling at all"),
+        (
+            "before that lane's reply arrives",
+            "do not watch for a notes file",
+        ),
+        (
+            "a turn with only text is how you wait",
+            "waiting is a text-only turn",
+        ),
+        (
+            "the queries it ran",
+            "the report shows what each lane searched",
+        ),
+        (
+            "start one more lane",
+            "a thin prior-art search gets a second lane",
+        ),
+        ("exact queries it ran", "lanes show what they searched"),
+        ("second opinion", "the adviser only when the user asks"),
+        // rules the run t1 broke (KAK-13 tuning): each phrase is what the model reads
+        (
+            "No WebSearch, no WebFetch",
+            "the main thread does no research of its own",
+        ),
+        (
+            "a fact you need is a question for a lane",
+            "a fact in the debate goes to a lane, not to a quick look",
+        ),
+        (
+            "Your first tool call in this skill is the Write that opens the report file",
+            "the UNFINISHED file exists before any agent starts",
+        ),
+        (
+            "copied as it is",
+            "every lane gets the same brief block, so each returns its queries",
+        ),
+        (
+            "every query you ran",
+            "the brief block asks the lane for its queries",
+        ),
+        (
+            "list the prior-art lane's queries",
+            "the check for a second prior-art lane is done in the open",
+        ),
+        (
+            "The last reply is short",
+            "the final message is not a copy of the report",
+        ),
+    ] {
+        assert!(
+            t.contains(need) || lower.contains(&need.to_lowercase()),
+            "{why}: the text lacks {need:?}"
+        );
+    }
+    // the skill stops at a proposal and says so
+    assert!(
+        lower.contains("does not build") || lower.contains("do not build"),
+        "the text must say it stops at a proposal"
+    );
+}
+
+#[test]
+fn kk_idea_description_says_when_to_use_it_and_when_not() {
+    let sb = sb();
+    let t = idea_text(&sb);
+    let h = t.split("---").nth(1).unwrap();
+    let d = h
+        .lines()
+        .find(|l| l.starts_with("description:"))
+        .unwrap()
+        .to_lowercase();
+    assert!(d.contains("idea"), "{d}");
+    assert!(d.contains("not for"), "{d}");
+    assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
+}
+
+// ---- a denied write is an I/O failure: exit 1, and the message says what to do ----
+
+#[cfg(unix)]
+#[test]
+fn a_write_that_is_denied_exits_1_and_says_what_to_do_and_a_retry_completes() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sb::new();
+    let skills = sb.home().join(".claude/skills");
+    fs::create_dir_all(&skills).unwrap();
+    fs::set_permissions(&skills, fs::Permissions::from_mode(0o555)).unwrap();
+    let o = sb.run(&["install", "lean-agents", "--scope", "user"]);
+    fs::set_permissions(&skills, fs::Permissions::from_mode(0o755)).unwrap();
+    let err = se(&o);
+    assert_eq!(o.status.code(), Some(1), "an I/O failure is exit 1: {err}");
+    assert!(err.contains("permission denied"), "{err}");
+    assert!(
+        err.contains(&format!("{}. Check", skills.display())),
+        "the message names the folder to fix (it exists), not a child that was never created: {err}"
+    );
+    assert!(
+        err.contains("chmod") && err.contains("run the same command again"),
+        "the message says what to do next: {err}"
+    );
+    assert!(
+        fs::read_dir(&skills).unwrap().next().is_none(),
+        "no half-written skill left behind"
+    );
+    // after making the folder writable the same command completes
+    sb.ok(&["install", "lean-agents", "--scope", "user"]);
+    assert!(skill_file(&sb, "kk-ship").is_file());
 }
