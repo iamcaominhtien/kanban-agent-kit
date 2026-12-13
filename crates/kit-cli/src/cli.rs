@@ -781,18 +781,21 @@ pub fn install_op(
         .files
         .iter()
         .any(|f| f.content.contains(kit_core::install::KIT_PLACEHOLDER));
-    let hook_binary = if bundle.hooks.is_empty() && names_kit {
+    // A prompt hook runs no command, so a bundle of only prompt hooks needs no binary.
+    let runs_command = bundle
+        .hooks
+        .iter()
+        .any(|h| h.kind == kit_core::install::HookKind::Command);
+    let hook_binary = if !runs_command && names_kit {
         skill_binary(hook_command)?
-    } else if bundle.hooks.is_empty() {
+    } else if !runs_command {
         std::path::PathBuf::new()
     } else {
         let b = resolve_hook_binary(hook_command)?;
         // The kit's own hook command is checked against the binary it will run.
-        if bundle
-            .hooks
-            .iter()
-            .any(|h| h.args.contains("hook agent-limit"))
-        {
+        if bundle.hooks.iter().any(|h| {
+            h.kind == kit_core::install::HookKind::Command && h.args.contains("hook agent-limit")
+        }) {
             verify_hook_binary(&b)?;
         }
         b

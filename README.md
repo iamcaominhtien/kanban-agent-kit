@@ -45,6 +45,12 @@ kanban-kit doctor                                    # check the kit's own recor
 - **`lean-agents`**: subagents (test runner, tester, adviser, explorer), skills (`kk-ship`, `kk-no-slop`, `kk-delegate`, `kk-verify`) and a rule file, so work that floods the context runs in a clean one. Whether it saves tokens is not measured: `docs/research/10-lean-agents-trials.md`.
 - **`limit-agents`**: hooks that cap parallel subagents per session and per model. They never block your work because of their own error.
 
+Three options aimed at an agent that asks permission to finish its own work. All are **off until you switch them on** (`kanban-kit install <name> --scope user`, or the Bundles tab), and none of them is proven to change the agent's behaviour: [the research](docs/research/11-finish-your-own-work.md).
+
+- **`finish-rule`**: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, real choices and facts only you have, and to show evidence per requirement before it says a task is done.
+- **`ownership`**: a rule file with one sentence that makes the agent act as owner of the codebase. Anthropic reports that this changes behaviour (duplicated code is combined, extra tests and notes appear, summaries can miss small changes). At user scope it applies to every project. Your instructions and rules files still come first.
+- **`end-check`**: a `Stop` hook of kind `prompt`. After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work that was already part of the task (3 of 9 in a small test; 4 of 4 normal endings let through). It adds one extra model call and up to 30 seconds per reply, at user scope runs in every session (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
+
 ## Safety
 
 - A settings write changes only the keys it needs, keeps every other byte, keeps a backup in `~/.claude/backups/kanban-kit/`, and is atomic.

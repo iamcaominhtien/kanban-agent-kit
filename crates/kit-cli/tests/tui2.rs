@@ -1045,3 +1045,89 @@ fn the_deny_prompt_keeps_the_end_of_what_is_typed_in_view() {
     let t = text(&render(&mut app, 80, 24));
     assert!(t.contains("Bash_") && t.contains('\u{2026}'), "{t}");
 }
+
+#[test]
+fn bundles_tab_switches_the_three_finish_options_on_and_off() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+
+    // a rule file option: the explanation is shown, space + diff + yes installs, space again removes
+    bundle_row(&mut app, "finish-rule");
+    let t = text(&render(&mut app, 130, 40));
+    assert!(
+        t.contains("not installed") && t.contains("rules/finish-rule.md"),
+        "{t}"
+    );
+    assert!(t.contains("Off by default"), "{t}");
+    press(&mut app, " ");
+    press(&mut app, "wy");
+    press(&mut app, "x");
+    let p = sb.home().join(".claude/rules/finish-rule.md");
+    assert!(p.is_file());
+    press(&mut app, " ");
+    press(&mut app, "wy");
+    press(&mut app, "x");
+    assert!(!p.exists());
+
+    // the hook option: the detail says what it does, no empty arrow; quitting writes nothing
+    bundle_row(&mut app, "end-check");
+    let t = text(&render(&mut app, 130, 40));
+    assert!(t.contains("a small model checks the reply"), "{t}");
+    assert!(!t.contains("Stop -> \n") && !t.contains("Stop ->  "), "{t}");
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 1);
+    assert!(!sb.user_settings().exists(), "staging writes nothing");
+    press(&mut app, "w");
+    let diff = text(&render(&mut app, 130, 60));
+    assert!(diff.contains("\"type\": \"prompt\""), "{diff}");
+    press(&mut app, "y");
+    press(&mut app, "x");
+    let s = sb.read(&sb.user_settings());
+    assert!(
+        s.contains("\"type\": \"prompt\"") && !s.contains("kanban-kit hook"),
+        "{s}"
+    );
+    press(&mut app, " ");
+    press(&mut app, "wy");
+    press(&mut app, "x");
+    assert!(!sb.user_settings().exists() || !sb.read(&sb.user_settings()).contains("prompt"));
+}
+
+#[test]
+fn bundles_tab_at_80_by_24_keeps_the_last_row_and_the_whole_description_in_view() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    for (name, first, last) in [
+        (
+            "finish-rule",
+            "Tells Claude to finish",
+            "change Claude's behaviour",
+        ),
+        ("ownership", "Adds one sentence", "Off by default"),
+        ("end-check", "After each reply", "Not proven to help"),
+    ] {
+        bundle_row(&mut app, name);
+        let b = render(&mut app, 80, 24);
+        let t = text(&b);
+        let (y, line) = row_of(&b, &format!("{name}  "));
+        assert_eq!(
+            reversed_rows(&b),
+            vec![y],
+            "{name}: the cursor row is in view\n{t}"
+        );
+        assert!(line.contains("not installed"), "{line}");
+        let flat = t
+            .replace(['\n', '\u{2502}'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            flat.contains(first) && flat.contains(last),
+            "{name}: description cut off\n{t}"
+        );
+        assert!(
+            !t.contains('\u{2026}'),
+            "{name}: the detail is cut off\n{t}"
+        );
+    }
+}

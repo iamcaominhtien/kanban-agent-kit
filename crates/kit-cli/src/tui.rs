@@ -1334,7 +1334,7 @@ impl App {
         let room = inner.width.saturating_sub(4 + ver_w + state_w + 8) as usize;
         let name_w = want_name.min(room.saturating_sub(holds_w)).max(10);
         let holds_col = room.saturating_sub(name_w).max(8);
-        let table_h = ((n + 1) as u16).min((inner.height * 2 / 5).max(2));
+        let table_h = ((n + 1) as u16).min((inner.height / 3).max(2));
         let table_area = Rect {
             height: table_h.min(inner.height),
             ..inner
@@ -1492,9 +1492,14 @@ impl App {
         // hooks that share their command are listed together
         let mut groups: Vec<(String, Vec<String>)> = Vec::new();
         for h in &b.hooks {
-            match groups.iter_mut().find(|(a, _)| *a == h.args) {
+            let what = if h.kind == kit_core::install::HookKind::Prompt {
+                "a small model checks the reply".to_string()
+            } else {
+                h.args.clone()
+            };
+            match groups.iter_mut().find(|(a, _)| *a == what) {
                 Some((_, ev)) => ev.push(h.event.clone()),
-                None => groups.push((h.args.clone(), vec![h.event.clone()])),
+                None => groups.push((what, vec![h.event.clone()])),
             }
         }
         let mut hooks: Vec<Line> = Vec::new();

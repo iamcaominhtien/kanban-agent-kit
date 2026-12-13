@@ -87,6 +87,24 @@ pub const EMBEDDED: &[Embedded] = &[
         json: include_str!("../../../bundles/limit-agents/bundle.json"),
         files: &[],
     },
+    Embedded {
+        json: include_str!("../../../bundles/finish-rule/bundle.json"),
+        files: &[(
+            "rules/finish-rule.md",
+            include_str!("../../../bundles/finish-rule/files/rules/finish-rule.md"),
+        )],
+    },
+    Embedded {
+        json: include_str!("../../../bundles/ownership/bundle.json"),
+        files: &[(
+            "rules/ownership.md",
+            include_str!("../../../bundles/ownership/files/rules/ownership.md"),
+        )],
+    },
+    Embedded {
+        json: include_str!("../../../bundles/end-check/bundle.json"),
+        files: &[],
+    },
 ];
 
 pub const DIR_ENV: &str = "KANBAN_KIT_BUNDLE_DIR";
