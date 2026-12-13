@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::time::Instant;
 
 const SETTINGS: &str = "{\n  \"model\": \"opus\",\n  \"enabledPlugins\": {\n    \"flow@flow\": true,\n    \"utsushi@utsushi\": true\n  },\n  \"permissions\": {\"allow\": [\"Bash(ls)\"]}\n}\n";
