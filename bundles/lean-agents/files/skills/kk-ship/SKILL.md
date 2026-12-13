@@ -1,39 +1,67 @@
 ---
 name: kk-ship
-description: "Take a ticket from request to shipped. First plan with the user: requirements, acceptance criteria with their checks, tests and evidence, who builds and reviews, subagents. Then write the goal the AI runs alone. Use when the user hands you a ticket to ship."
+description: "Take a ticket from request to shipped. Plan with the user so they can skim and approve: agreed decisions, acceptance criteria with checks, test scenarios with evidence, roles, cost. Then write the goal the AI runs alone, with evidence kept on the ticket."
 ---
 # Shipping a ticket
 
-Two phases. Phase 1 is a conversation and builds nothing. Phase 2 starts only when the user says go, and runs on its own from a written goal.
+Two phases. Phase 1 is a conversation and builds nothing. Phase 2 starts when the user says go, and runs from a written goal. Talk to the user in their language; tickets, code and commits follow the project's rules.
 
-## Phase 1: plan with the user
+Use the ticket you were given and open no new one unless asked. Do not ask the user to do what you can look up or run yourself. When a question is a real choice, give each option with what it costs, not a bare yes or no.
 
-Do these in order. Keep what is agreed on the ticket (description, criteria, test cases, a plan comment), not only in chat.
+## Phase 1: the plan
 
-1. **Read it back.** Read the ticket and the code it touches. Restate the request in two or three sentences and say what is out of scope.
-2. **Ask only what changes the build.** Look it up in the repo first. Put the real questions in one batch, each with the default you would take, so the user can answer "ok". Always ask one more: "what would make you reject this even if every criterion passes?" The answer is a hidden criterion. What the user already specified (scenarios, evidence, reviewers, number of subagents, models) is taken as given; propose defaults only for what they left out.
-3. **Brainstorm.** Give the approaches that differ in what they cost or risk, recommend one, and say why. Do not list options you would not pick.
-4. **Write the acceptance criteria.** Each one is something a person who did not build it can check, and the check is written next to it: the command or steps, the exact expected result, and the evidence to keep (output block, screenshot, file). Rewrite "fast", "clean", "works", "intuitive" as an observation. If a judgment cannot be turned into one, name who judges it and what they look at.
-5. **Plan the tests.** The user's scenarios come first, word for word. Then give `kk-tester-writer` the criteria and the scenarios (not your design) to add the edge cases the builder forgets, before building; it records them on the ticket. For each scenario say what evidence proves it and where it is recorded.
-6. **Plan the work.** Steps in order, each with the check that shows it is done. Who builds. Who re-runs the cases independently (`kk-tester-execute`). Who reviews (`kk-advisor`, or the user). Any subagents beyond these roles, and why each one: the default is none. Use a subagent for verbose read-only work, an independent check, or mechanical work on a cheaper model. Never two agents writing the same files. See `kk-delegate` for the brief.
-7. **Say where the AI may decide and where it must stop.** Decide alone: reversible choices inside the scope. Stop and ask: a change to scope or to a criterion, anything hard to undo, and anything the user did not authorise (commit, push, merge, closing the ticket, spending).
-8. **Show the plan and wait for a clear go.** A question the user has not answered is not a go.
+### Before writing it
+
+1. **Read it back.** Read the ticket, what the user already wrote (chat, ticket, `CLAUDE.md`, `CLAUDE.local.md`) and the code it touches. Restate the request in two or three sentences and say what is out of scope.
+2. **Ask only what changes the build.** Look it up first. Put the real questions in one batch, each with the default you would take, so the user can answer "ok". Always ask one more: "what would make you reject this even if every criterion passes?" The answer is a hidden criterion.
+3. **What the user specified is taken as given:** scenarios, evidence, reviewers, number of agents, models. Propose defaults only for what they left out.
+4. **Brainstorm** the approaches that differ in cost or risk, recommend one, say why. Do not list options you would not pick.
+
+### The plan itself
+
+Review it in place: use the harness's own plan feature (Claude Code's plan mode) so the user reads, questions and changes the plan right there, not on another page. When it is approved, save that version on a Docs page of the board linked to the ticket (`kb doc new`) as the record the run reads; if the project has no board, one plan file where the user said, never several. A change after approval goes into the same page with a note of what changed. Conclusion first, then headings and nested bullets, one idea per bullet. The sections, in this order:
+
+1. **Check these first.** The few decisions to make or things to look at. If the user reads only this and approves, the rest must be safe to proceed on.
+2. **Agreed.** Each decision already made, in the user's words with where and when. Every change to one of them gets a line: "changed X to Y because Z, needs your OK". Never drop, rename or replace something that already ships without asking.
+3. **Scope and acceptance criteria.** Each criterion can be checked by someone who did not build it, with the check beside it: command or steps, exact expected result, and the evidence to keep. Rewrite "fast", "clean", "works" as an observation; if a judgment cannot become one, name who judges and what they look at. Turn "full", "all" and "every" into criteria in the user's words. Do not call work large or risky without a measurement or source in the same sentence. Do not narrow the user's stated scope and call it caution; a narrower option goes under "Proposed additions" with its reason.
+4. **Approach.** The one chosen and why.
+5. **Tests.** See below.
+6. **Roles and cost.** Builder; case writer (`kk-tester-writer`); independent re-check (`kk-tester-execute`); reviewer (`kk-advisor` or the user). For each: model and effort, taken from what the user already set, and the number of runs or agents with its cost. Use the fewest that answer the question, and measure one run before multiplying. Subagents beyond these roles: the default is none, never two writers on the same files (`kk-delegate`).
+7. **Steps.** In order, each with the check that shows it is done.
+8. **Decide alone or stop.** Alone: reversible choices inside the scope. Stop and ask: a change to scope or to a criterion, anything hard to undo, anything not authorised (commit, push, merge, closing the ticket, spending).
+9. **Proposed additions, not included.** Anything not agreed goes only here.
+
+Then submit it through the plan feature (if there is none, paste "Check these first" in chat) and wait for a clear go. A question not yet answered is not a go. After the go, do not ask again about anything the plan covers; ask only about what it left out and is expensive or hard to undo.
+
+### Tests
+
+Start from one line: which behaviour must these tests show? Test that, not what is easy to test.
+
+- **Scenarios first, in Phase 1.** The user's own scenarios, word for word. Then `kk-tester-writer` adds the edge cases the builder forgets, and all cases are written on the ticket before the go. Give it the criteria, the agreed decisions and the scenarios, not your design. A case that depends on an undecided point is marked "decision needed", not guessed. List the cases in the plan as a table (code, scenario, expected result, evidence) so the user can approve them in one read.
+- **Each case:** scenario, steps, exact expected result, the evidence artifact (what kind, its file name, where it is attached), who runs it.
+- **Real tool, real environment.** At least one end-to-end run with the real tool or app, in a sandbox that cannot touch real data. A case is never passed by reading code.
+- **Evidence is a file,** not a sentence: command output saved to a file, a screenshot of the real screen, a video for a flow or demo, the data used. Choose the kind that lets the user see it without rerunning. Save it outside any hidden (dot) folder so it can be attached; if it still cannot be attached, say so in the proof and paste the decisive lines.
 
 ## Phase 2: the goal
 
-Write the goal as text the AI can follow with no one to ask, and give it to the run (as the goal if the harness has one, otherwise as the prompt). It contains:
+Write it so the AI can follow it with no one to ask, and give it to the run (as the goal if the harness has one, otherwise as the prompt). It contains:
 
 - **Outcome:** one sentence, and who it is for.
-- **Done means:** every acceptance criterion with its check, and the rule that done is shown, not claimed: each check was run after the last change and its output is on the ticket (`kk-verify`).
-- **Scope:** the files and areas it may change, and what it must not touch.
-- **Plan and roles:** the steps, the agents, the reviewer, as agreed.
-- **Finish:** after every check passes, the independent re-check (`kk-tester-execute`) and the reviewer run, inside this goal. A finding that fails a criterion is fixed and goes back through the checks it touches. A finding that breaks no criterion is listed in the final report and not fixed, unless it is a defect that loses data or breaks what used to work; then stop and ask. The run ends when the re-check agrees with every result and the reviewer has no finding that fails a criterion. The ticket then goes to review for the user to close.
+- **Done means:** every criterion with its check. Done is shown, not claimed: each check ran after the last change and its evidence is on the ticket (`kk-verify`).
+- **Scope:** what it may change and what it must not touch.
+- **Plan and roles:** the steps and agents as agreed, with the Docs page to read.
+- **Finish:** after every check passes, the independent re-check and the reviewer run, inside this goal. A defect in what this ticket changed is fixed and goes back through the checks it touches. A suggestion beyond the agreed scope goes in the final report as a proposed addition and is not built. If a fix would change the scope, a criterion or something already shipped, stop and ask. The run ends when the re-check agrees with every result and the reviewer has no defect left in what this ticket changed. The ticket then goes to review for the user to close.
+- **Keeping the record while it works:**
+  - Each test result is a run with its role: the builder records `--role executor`, `kk-tester-execute` records `--role tester`. The evidence file is attached to the ticket and named in the proof (`kb attach KEY FILE --no-post`, then `kb test KEY TC-n run pass|fail --proof ... --role ...`). A case that failed and was fixed is updated in the same step as the fix.
+  - One work-log entry per step: what was run, what it printed, what failed and why, what fixed it, including its own mistakes.
+  - Plans, research and write-ups go on Docs pages (a single file where the user said if there is no board), not as a pile of local `.md` files. Comment only when there is something for the user to see: one comment for a group of results with all its files attached, never one per file.
+  - The ticket status stays true while it works.
 - **Stop rules:**
   - Before each new attempt at the same failure, write what the attempt tests that the last one did not. If you cannot name something new, stop: write what was tried, what you think is wrong, and ask.
   - Never change a criterion, its check or its expected result to make it pass. If a check itself looks wrong, stop and say why.
   - When a criterion turns out to be ambiguous, do not pick silently and do not loop. If the choice is cheap to reverse, take the likelier reading, record it on the ticket and go on. If not, stop and ask.
-  - When it would need something outside the scope or the authority given, stop.
-- **Allowed actions:** besides changing files inside the scope, running the checks and using the agreed agents, what it may do without asking (for example commit, push, open a pull request, move the ticket to review). Anything else is not allowed.
-- **Final report:** news first. Each criterion with pass or fail and its evidence, what was not verified, and every decision that was not obvious.
+  - When the plan turns out wrong, or it would need something outside the scope or the authority given, stop and say what and why. Do not change what was agreed.
+- **Allowed actions:** what it may do without asking beyond the work itself (for example commit, push to the open PR branch, move the ticket to review). Anything else is not allowed.
+- **Final report:** news first. Each criterion pass or fail with its evidence, what was not verified, every decision that was not obvious. No unverified list at the end: verify it, or say why it cannot be.
 
-Before sending, read the goal as the AI that will run it: for each criterion, can it tell when it is met, and what it does if the check cannot run? Fix what it cannot answer.
+Before sending, read the goal as the AI that will run it: for each criterion, can it tell when it is met, and what does it do if the check cannot run? Fix what it cannot answer.
