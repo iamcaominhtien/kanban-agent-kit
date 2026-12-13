@@ -10,11 +10,12 @@ A fresh Claude Code session spent about 87k tokens on what is loaded at start, a
 
 ## Install
 
-Download the archive for your system from the [releases](https://github.com/iamcaominhtien/kanban-agent-kit/releases) (Linux and macOS today; a Windows archive comes with the first release after the Windows build is merged), or build it:
-
 ```bash
-cargo build --release      # target/release/kanban-kit
+npm i -g kanban-kit      # macOS (arm64, x64), Linux x64, Windows x64; needs Node 18+
+npx kanban-kit tui       # or just try it, without installing
 ```
+
+Install it with `-g` before `kanban-kit install` adds a hook: `npx` keeps the binary in a cache it cleans, and `install` refuses to name a binary there. Without Node: download the archive for your system from the [releases](https://github.com/iamcaominhtien/kanban-agent-kit/releases) (a Windows archive comes with the first release after the Windows build is merged), or `cargo build --release` (`target/release/kanban-kit`).
 
 ## Use
 
