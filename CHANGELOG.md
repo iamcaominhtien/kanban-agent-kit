@@ -4,6 +4,17 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.5.0] - 2026-12-13
+
+### Added
+
+- Choose model and effort when spawning subagents, and require a final review in kk-ship ([#10](https://github.com/iamcaominhtien/kanban-agent-kit/pull/10))
+
+  - The `lean-agents` bundle (2.2.0) tells an AI which model and effort to pick when it starts a subagent, and to ask you before naming a costlier model than its own.
+  - `kk-advisor` now runs at effort `medium` by default instead of following the session's level.
+  - `kk-ship` no longer lets a ticket move to review until the last re-check and review ran on the final change.
+  - Upgrade with `kanban-kit install lean-agents`. A skill or agent file you edited by hand stops the upgrade (exit 3, nothing written); restore it or uninstall first.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

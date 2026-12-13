@@ -62,7 +62,7 @@ fn the_bundle_ships_five_agents_with_the_models_and_efforts_it_promises() {
         ("kk-test-runner", "haiku", "low"),
         ("kk-tester-writer", "sonnet", "high"),
         ("kk-tester-execute", "sonnet", "medium"),
-        ("kk-advisor", "opus", ""),
+        ("kk-advisor", "opus", "medium"),
     ] {
         let h = head(&sb, n);
         assert!(h.contains(&format!("model: {model}")), "{n}: {h}");
@@ -843,6 +843,61 @@ fn a_project_install_is_not_reported_as_installed_in_another_project() {
     );
 }
 
+#[test]
+fn the_delegate_skill_carries_the_model_and_effort_table_and_the_approval_rule() {
+    let sb = sb();
+    let t = sb.read(&skill_file(&sb, "kk-delegate"));
+    assert!(t.contains("## Choosing the model and effort"), "{t}");
+    // the shipped text must not point at the local research notes, which are not shipped
+    assert!(!t.contains("docs/research"), "{t}");
+    // the table rows that carry the cost rule, and the approval rule itself
+    for row in [
+        "| haiku | low |",
+        "| sonnet | low |",
+        "| opus | medium (high if subtle or risky) |",
+        "| opus | high (xhigh only if high falls short, and with the user's approval) |",
+    ] {
+        assert!(t.contains(row), "missing table row {row}: {t}");
+    }
+    // the skill loads for any subagent, not only for edits: the description is what loads it
+    let head = t.split("---").nth(1).unwrap();
+    assert!(
+        head.contains("Read it before you start any subagent"),
+        "{head}"
+    );
+    assert!(t.contains("without the user's approval"), "{t}");
+    assert!(
+        t.contains("`kk-advisor`") && t.contains("needs no approval to review"),
+        "{t}"
+    );
+    assert!(t.contains("Do not set `max` unless the user asks"), "{t}");
+}
+
+#[test]
+fn the_ship_skill_requires_the_last_review_after_the_last_change() {
+    let sb = sb();
+    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    for lead in [
+        "**The last review comes after the last change.**",
+        "**Before moving the ticket to review,**",
+        "**Case text stays true.**",
+    ] {
+        assert!(t.contains(lead), "missing {lead}: {t}");
+    }
+    // the proof must survive commits and staging
+    assert!(
+        t.contains("git merge-base HEAD $b")
+            && t.contains("--binary | shasum")
+            && t.contains("GIT_INDEX_FILE=\"$t\" git add -N ."),
+        "{t}"
+    );
+    assert!(
+        t.contains("moving the ticket to review is the request for that review"),
+        "{t}"
+    );
+    assert!(t.contains("never review your own work in its place"), "{t}");
+}
+
 // ---- kk-idea: the skill that grows a rough idea (KAK-13) ----
 
 fn idea_text(sb: &Sb) -> String {
@@ -850,14 +905,18 @@ fn idea_text(sb: &Sb) -> String {
 }
 
 #[test]
-fn kk_idea_ships_in_lean_agents_2_1_0_and_the_bundle_lists_it() {
+fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../bundles/lean-agents/bundle.json");
     let b: Value = serde_json::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
-    assert_eq!(
-        b["version"], "2.1.0",
-        "the new skill is a minor change of the bundle"
-    );
+    // kk-idea arrived in 2.1.0; later versions keep it
+    let v: Vec<u32> = b["version"]
+        .as_str()
+        .unwrap()
+        .split('.')
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(v >= vec![2, 1, 0], "{v:?}");
     let files = b["files"].as_array().unwrap();
     assert!(
         files
@@ -892,7 +951,9 @@ fn kk_idea_ships_in_lean_agents_2_1_0_and_the_bundle_lists_it() {
         .iter()
         .find(|b| b["name"] == "lean-agents")
         .unwrap();
-    assert_eq!(lean["version"], "2.1.0");
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    assert_eq!(lean["version"], manifest["version"]);
 }
 
 #[test]

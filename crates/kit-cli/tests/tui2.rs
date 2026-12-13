@@ -73,6 +73,16 @@ fn skills_sb() -> Sb {
     sb
 }
 
+/// The version lean-agents ships, read from its bundle.json so a version bump does not break tests.
+fn lean_agents_version() -> String {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    manifest["version"]
+        .as_str()
+        .expect("bundle.json has a version")
+        .to_string()
+}
+
 #[test]
 fn tc52_header_shows_now_and_after_and_updates_live() {
     let sb = skills_sb();
@@ -616,7 +626,10 @@ fn bundles_tab_installs_and_removes_with_a_diff_first() {
         assert!(sb.home().join(f).is_file(), "{f} was not written");
     }
     let t = text(&render(&mut app, 130, 30));
-    assert!(t.contains("installed 2.1.0"), "{t}");
+    assert!(
+        t.contains(&format!("installed {}", lean_agents_version())),
+        "{t}"
+    );
 
     // space again stages the removal, `y` removes what the install added
     press(&mut app, " ");
@@ -868,7 +881,7 @@ fn the_bundles_tab_is_a_table_with_a_detail_of_the_selected_bundle() {
     }
     let (y, line) = row_of(&b, "lean-agents  ");
     assert!(
-        y > hy && line.contains("2.1.0") && line.contains("not installed"),
+        y > hy && line.contains(&lean_agents_version()) && line.contains("not installed"),
         "{line}"
     );
     assert!(
