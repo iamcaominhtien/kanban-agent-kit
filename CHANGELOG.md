@@ -4,6 +4,20 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.4.0] - 2026-12-13
+
+### Added
+
+- Add the kk-idea skill to grow a rough idea into a researched, debated report ([#8](https://github.com/iamcaominhtien/kanban-agent-kit/pull/8))
+
+  - New skill `kk-idea` in `lean-agents` (now 2.1.0): develops a rough idea into a researched, debated report. In two measured runs on sonnet it cost 2.08 and 1.51 USD (14 and 3 minutes). The debate needs a model that starts subagents; haiku wrote it itself in its runs.
+  - A denied read or write now exits 1 (was 2) and tells you to check the permissions and run the command again.
+
+
+### Fixed
+
+- Name the Windows npm package kanban-kit-windows-x64, npm refused the win32 name as spam ([#7](https://github.com/iamcaominhtien/kanban-agent-kit/pull/7))
+
 ## [0.3.0] - 2026-12-13
 
 ### Added
