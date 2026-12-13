@@ -403,10 +403,7 @@ impl Engine {
         if f.old.is_some() {
             let md = fs::metadata(&f.write_path).map_err(|e| KitError::io(&f.path, e))?;
             if md.permissions().readonly() {
-                return Err(KitError::User(format!(
-                    "permission denied: {}",
-                    f.path.display()
-                )));
+                return Err(KitError::denied(&f.path));
             }
         }
         let dir = f.write_path.parent().unwrap_or_else(|| Path::new("."));

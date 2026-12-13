@@ -68,7 +68,7 @@ fn doctor_finds_files_without_a_record_and_adopt_records_them() {
     sb.ok(&["install", "lean-agents", "--scope", "user", "--adopt"]);
     let t = sb.ok(&["doctor"]);
     assert!(!t.contains("no install record"), "{t}");
-    assert!(t.contains("lean-agents 2.0.0  user  ok"), "{t}");
+    assert!(t.contains("lean-agents 2.1.0  user  ok"), "{t}");
 }
 
 #[test]
