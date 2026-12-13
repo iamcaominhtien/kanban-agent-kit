@@ -1,7 +1,7 @@
 {
   "name": "lean-agents",
   "version": "2.0.0",
-  "description": "Subagents and skills for work that floods the main context: test and build runs on a cheap model, an Opus adviser with the review views built into its prompt, a test writer and re-checker, a wide-search agent, and skills for delegating, verifying and writing for a reader",
+  "description": "Subagents and skills for work that floods the main context: test and build runs on a cheap model, an Opus adviser with the review views built into its prompt, a test writer and a separate test executor, a wide-search agent, and skills for delegating, verifying and writing for a reader",
   "files": [
     {
       "dest": "agents",
@@ -13,7 +13,11 @@
     },
     {
       "dest": "agents",
-      "path": "kk-tester.md"
+      "path": "kk-tester-writer.md"
+    },
+    {
+      "dest": "agents",
+      "path": "kk-tester-execute.md"
     },
     {
       "dest": "agents",

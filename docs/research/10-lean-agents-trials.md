@@ -79,7 +79,7 @@ Not measured: the saving in a long real session, and `Explore`'s own answer qual
 | Cost, turns | $1.11, 39 turns | $0.44, 16 turns |
 | Search | about 37 Bash greps and seds by the main agent | Bash greps by the main agent |
 | Subagents | none | two built-in `web-fetch` agents (7 page reads) |
-| `kk-explorer`, `kk-advisor`, `kk-tester`, `kk-test-runner` | none | none |
+| `kk-explorer`, `kk-advisor`, `kk-tester-writer`, `kk-tester-execute`, `kk-test-runner` | none | none |
 | Tests | run by the main agent, output cut with `tail` and `grep` | not applicable |
 
 Asked afterwards (`--resume`), both said all four agents were in their list and that they had not weighed them. A named the project's "no reflex subagents" rule, small lookups and files it already knew, and called skipping the advisor and the tester a gap. B said `kk-explorer` would have fit the open search and it used greps instead. These are after-the-fact accounts, not evidence of the cause.

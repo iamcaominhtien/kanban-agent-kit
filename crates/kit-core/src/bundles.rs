@@ -50,8 +50,12 @@ pub const EMBEDDED: &[Embedded] = &[
                 include_str!("../../../bundles/lean-agents/files/agents/kk-test-runner.md"),
             ),
             (
-                "agents/kk-tester.md",
-                include_str!("../../../bundles/lean-agents/files/agents/kk-tester.md"),
+                "agents/kk-tester-writer.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-tester-writer.md"),
+            ),
+            (
+                "agents/kk-tester-execute.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-tester-execute.md"),
             ),
             (
                 "agents/kk-advisor.md",

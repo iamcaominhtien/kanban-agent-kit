@@ -46,11 +46,12 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
 const SKILLS: [&str; 3] = ["kk-no-slop", "kk-delegate", "kk-verify"];
 
 #[test]
-fn the_bundle_ships_four_agents_with_the_models_and_efforts_it_promises() {
+fn the_bundle_ships_five_agents_with_the_models_and_efforts_it_promises() {
     let sb = sb();
     for (n, model, effort) in [
         ("kk-test-runner", "haiku", "low"),
-        ("kk-tester", "sonnet", "high"),
+        ("kk-tester-writer", "sonnet", "high"),
+        ("kk-tester-execute", "sonnet", "medium"),
         ("kk-advisor", "opus", ""),
     ] {
         let h = head(&sb, n);
@@ -65,7 +66,13 @@ fn the_bundle_ships_four_agents_with_the_models_and_efforts_it_promises() {
         e.contains("model: haiku") && e.contains("effort: medium"),
         "{e}"
     );
-    for n in ["kk-explorer", "kk-test-runner", "kk-tester", "kk-advisor"] {
+    for n in [
+        "kk-explorer",
+        "kk-test-runner",
+        "kk-tester-writer",
+        "kk-tester-execute",
+        "kk-advisor",
+    ] {
         let h = head(&sb, n);
         assert!(h.contains("name: "), "{n}");
         assert!(!h.contains("\ntools:"), "{n} has an allow list");
@@ -79,10 +86,16 @@ fn the_bundle_ships_four_agents_with_the_models_and_efforts_it_promises() {
 #[test]
 fn no_agent_or_skill_text_sets_a_numeric_limit_on_lines() {
     let sb = sb();
-    let mut files: Vec<_> = ["kk-explorer", "kk-test-runner", "kk-tester", "kk-advisor"]
-        .iter()
-        .map(|n| agent_file(&sb, n))
-        .collect();
+    let mut files: Vec<_> = [
+        "kk-explorer",
+        "kk-test-runner",
+        "kk-tester-writer",
+        "kk-tester-execute",
+        "kk-advisor",
+    ]
+    .iter()
+    .map(|n| agent_file(&sb, n))
+    .collect();
     files.extend(SKILLS.iter().map(|n| skill_file(&sb, n)));
     for f in files {
         let t = sb.read(&f).to_lowercase();
