@@ -520,7 +520,7 @@ fn tc60_existing_keys_still_work() {
     let sb = skills_sb();
     let mut app = app_for(&sb, Scope::User);
     app.on_key(key(KeyCode::BackTab));
-    assert_eq!(app.tab, 6); // the Limits tab is last
+    assert_eq!(app.tab, 7); // the Bundles tab is last
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.tab, 0);
     tab_to(&mut app, 2);
@@ -567,4 +567,79 @@ fn tc72_help_leaves_no_header_cells_behind() {
     let r = rows(t.backend().buffer());
     let first = r.iter().find(|l| l.contains("switch tab")).unwrap();
     assert!(!first.contains("switch tabs"), "{first}");
+}
+
+/// Put the cursor on the named bundle of the Bundles tab.
+fn bundle_row(app: &mut App, name: &str) {
+    tab_to(app, 7);
+    let i = kit_core::bundles::all()
+        .unwrap()
+        .iter()
+        .position(|b| b.name == name)
+        .unwrap();
+    app.sel[7] = i;
+}
+
+#[test]
+fn bundles_tab_installs_and_removes_with_a_diff_first() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "lean-agents");
+    let t = text(&render(&mut app, 130, 30));
+    assert!(
+        t.contains("lean-agents") && t.contains("not installed"),
+        "{t}"
+    );
+    assert!(
+        t.contains("rules/kk-delegation.md"),
+        "the file list is shown\n{t}"
+    );
+
+    // staging writes nothing; `n` at the diff cancels
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 1);
+    press(&mut app, "w");
+    let diff = text(&render(&mut app, 130, 40));
+    assert!(diff.contains("kk-advisor"), "{diff}");
+    press(&mut app, "n");
+    assert!(!sb.home().join(".claude/agents/kk-advisor.md").exists());
+
+    // `y` at the diff installs the agents, the skills and the rule file
+    press(&mut app, "wy");
+    press(&mut app, "x"); // dismiss the "saved" message
+    assert_eq!(app.pending_count(), 0);
+    for f in [
+        ".claude/agents/kk-advisor.md",
+        ".claude/skills/kk-ship/SKILL.md",
+        ".claude/rules/kk-delegation.md",
+    ] {
+        assert!(sb.home().join(f).is_file(), "{f} was not written");
+    }
+    let t = text(&render(&mut app, 130, 30));
+    assert!(t.contains("installed 2.0.0"), "{t}");
+
+    // space again stages the removal, `y` removes what the install added
+    press(&mut app, " ");
+    assert!(text(&render(&mut app, 130, 30)).contains("[-]"));
+    press(&mut app, "wy");
+    press(&mut app, "x");
+    assert!(!sb.home().join(".claude/agents/kk-advisor.md").exists());
+    assert!(!sb.home().join(".claude/rules/kk-delegation.md").exists());
+    assert!(text(&render(&mut app, 130, 30)).contains("not installed"));
+}
+
+#[test]
+fn bundles_tab_space_twice_stages_nothing_and_project_scope_needs_shared() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "lean-agents");
+    press(&mut app, "  ");
+    assert_eq!(app.pending_count(), 0, "a second space unstages");
+
+    // project scope without --shared: files go in the committed .claude/, so it says so
+    press(&mut app, "p ");
+    assert_eq!(app.pending_count(), 0);
+    let t = text(&render(&mut app, 130, 30));
+    assert!(t.contains("--shared"), "{t}");
+    assert!(!sb.proj().join(".claude/agents").exists());
 }

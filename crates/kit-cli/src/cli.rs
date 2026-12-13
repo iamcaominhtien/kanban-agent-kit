@@ -732,25 +732,24 @@ fn verify_hook_binary(bin: &std::path::Path) -> Result<(), KitError> {
     Ok(())
 }
 
-pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
-    let bundle = kit_core::bundles::find(&a.bundle)?;
-    let target = cli.target()?;
-    let eng = engine(cli)?;
-    guard_project(
-        &eng,
-        target,
-        "run kanban-kit inside a project or use --scope user",
-    )?;
+/// The operation that installs a bundle: finds the binary its hooks or its files name and
+/// checks it. Shared by the `install` command and the TUI's Bundles tab.
+pub fn install_op(
+    bundle: kit_core::Bundle,
+    target: Target,
+    adopt: bool,
+    hook_command: &Option<std::path::PathBuf>,
+) -> Result<Op, KitError> {
     let names_kit = bundle
         .files
         .iter()
         .any(|f| f.content.contains(kit_core::install::KIT_PLACEHOLDER));
     let hook_binary = if bundle.hooks.is_empty() && names_kit {
-        skill_binary(&a.hook_command)?
+        skill_binary(hook_command)?
     } else if bundle.hooks.is_empty() {
         std::path::PathBuf::new()
     } else {
-        let b = resolve_hook_binary(&a.hook_command)?;
+        let b = resolve_hook_binary(hook_command)?;
         // The kit's own hook command is checked against the binary it will run.
         if bundle
             .hooks
@@ -761,13 +760,25 @@ pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
         }
         b
     };
-    let version = bundle.version.clone();
-    let op = Op::Install(kit_core::Install {
+    Ok(Op::Install(kit_core::Install {
         bundle,
         target,
-        adopt: a.adopt,
+        adopt,
         hook_binary,
-    });
+    }))
+}
+
+pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
+    let bundle = kit_core::bundles::find(&a.bundle)?;
+    let target = cli.target()?;
+    let eng = engine(cli)?;
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project or use --scope user",
+    )?;
+    let version = bundle.version.clone();
+    let op = install_op(bundle, target, a.adopt, &a.hook_command)?;
     run_ops(cli, &eng, &[op], "install", &a.bundle, &version)
 }
 

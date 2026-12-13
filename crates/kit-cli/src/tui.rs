@@ -15,7 +15,7 @@ use ratatui::widgets::{
 use ratatui::{Frame, Terminal};
 use std::collections::BTreeMap;
 
-pub const TABS: [&str; 7] = [
+pub const TABS: [&str; 8] = [
     "Plugins",
     "MCP",
     "Skills",
@@ -23,6 +23,7 @@ pub const TABS: [&str; 7] = [
     "Desktop tools",
     "Built-in tools",
     "Limits",
+    "Bundles",
 ];
 
 fn tab_kinds(tab: usize) -> &'static [Kind] {
@@ -32,7 +33,7 @@ fn tab_kinds(tab: usize) -> &'static [Kind] {
         2 => &[Kind::Skill],
         3 => &[Kind::Agent],
         4 => &[Kind::Desktop],
-        6 => &[],
+        6 | 7 => &[],
         _ => &[Kind::Tool],
     }
 }
@@ -98,7 +99,7 @@ pub struct App {
     pub engine: Engine,
     pub scope: Scope,
     pub tab: usize,
-    pub sel: [usize; 7],
+    pub sel: [usize; 8],
     pub mode: Mode,
     pub sort: Sort,
     pub filter: String,
@@ -110,6 +111,8 @@ pub struct App {
     pub force_model: Option<Option<String>>,
     /// Staged `limits.json` (the whole file as it will be).
     pub limits_edit: Option<kit_core::limits::Limits>,
+    /// Staged installs and removals of bundles, per (scope, bundle name): the operation to run.
+    bundle_ops: BTreeMap<(Scope, String), Op>,
     cache: BTreeMap<Scope, Vec<Item>>,
     cal: Calibration,
     pub error: Option<String>,
@@ -134,7 +137,7 @@ impl App {
             engine,
             scope,
             tab: 0,
-            sel: [0; 7],
+            sel: [0; 8],
             mode: Mode::List,
             sort: Sort::Tokens,
             filter: String::new(),
@@ -142,6 +145,7 @@ impl App {
             agent_edits: BTreeMap::new(),
             force_model: None,
             limits_edit: None,
+            bundle_ops: BTreeMap::new(),
             cache: BTreeMap::new(),
             cal,
             error: None,
@@ -228,6 +232,7 @@ impl App {
             + self.agent_edits.len()
             + usize::from(self.force_model.is_some())
             + usize::from(self.limits_edit.is_some())
+            + self.bundle_ops.len()
     }
 
     fn target_of(&self, scope: Scope) -> Target {
@@ -454,12 +459,83 @@ impl App {
         (context::snapshot(now, &WINDOWS), after, method)
     }
 
-    fn clamp(&mut self) {
-        let n = if self.tab == 6 {
-            Self::LIMIT_ROWS
-        } else {
-            self.visible().len()
+    /// Rows of the current tab: settings rows, bundles, or the filtered items.
+    fn row_count(&mut self) -> usize {
+        match self.tab {
+            6 => Self::LIMIT_ROWS,
+            7 => kit_core::bundles::all().map(|b| b.len()).unwrap_or(0),
+            _ => self.visible().len(),
+        }
+    }
+
+    /// The version of a bundle installed in this scope, if it is.
+    fn bundle_version(&self, scope: Scope, name: &str) -> Option<String> {
+        let target = kit_core::install::target_str(self.target_of(scope));
+        let mut docs = kit_core::plan::Docs::new(&self.engine.env, false);
+        kit_core::install::installed(&mut docs)
+            .ok()?
+            .into_iter()
+            .find(|(n, _, t)| n == name && t == target)
+            .map(|(_, v, _)| v)
+    }
+
+    /// Stage the install (or upgrade) of the bundle under the cursor, or say why not.
+    fn stage_bundle_install(&mut self, b: &kit_core::Bundle) {
+        let scope = self.scope;
+        let target = self.target_of(scope);
+        if target == Target::Local && !b.files.is_empty() {
+            self.mode = Mode::Message(format!(
+                "{}: skills, agents and rules go in the committed .claude/ folder: start with --shared, or press u for user scope",
+                b.name
+            ));
+            return;
+        }
+        match crate::cli::install_op(b.clone(), target, false, &None) {
+            Ok(op) => {
+                self.bundle_ops.insert((scope, b.name.clone()), op);
+            }
+            Err(e) => self.mode = Mode::Message(format!("not staged: {e}")),
+        }
+    }
+
+    /// Space on the Bundles tab: stage an install, or a removal when it is installed here.
+    fn toggle_bundle(&mut self, upgrade: bool) {
+        let bundles = match kit_core::bundles::all() {
+            Ok(b) => b,
+            Err(e) => {
+                self.mode = Mode::Message(format!("error: {e}"));
+                return;
+            }
         };
+        let Some(b) = bundles.get(self.sel[7]) else {
+            return;
+        };
+        let scope = self.scope;
+        let key = (scope, b.name.clone());
+        if self.bundle_ops.remove(&key).is_some() {
+            return;
+        }
+        let have = self.bundle_version(scope, &b.name);
+        if have.is_some() && !upgrade {
+            self.bundle_ops.insert(
+                key,
+                Op::Uninstall(kit_core::Uninstall {
+                    bundle: b.name.clone(),
+                    target: self.target_of(scope),
+                }),
+            );
+        } else if have.is_none() && upgrade {
+            self.mode = Mode::Message(format!(
+                "{} is not installed here: space installs it",
+                b.name
+            ));
+        } else {
+            self.stage_bundle_install(b);
+        }
+    }
+
+    fn clamp(&mut self) {
+        let n = self.row_count();
         self.sel[self.tab] = if n == 0 {
             0
         } else {
@@ -468,6 +544,10 @@ impl App {
     }
 
     fn toggle(&mut self) {
+        if self.tab == 7 {
+            self.toggle_bundle(false);
+            return;
+        }
         let vis = self.visible();
         let Some(item) = vis.get(self.sel[self.tab]) else {
             return;
@@ -599,6 +679,7 @@ impl App {
         if let Some(l) = &self.limits_edit {
             ops.push(Op::Limits(Some(l.clone())));
         }
+        ops.extend(self.bundle_ops.values().cloned());
         if let Some(f) = &self.force_model {
             let target = self.target_of(self.scope);
             // "off" drops the force flag only: the model itself stays as it is
@@ -679,10 +760,19 @@ impl App {
                     .filter_map(|w| w.backup.as_ref())
                     .map(|b| b.display().to_string())
                     .collect();
+                // like the `uninstall` command: remove the limit hook's session state files
+                if self
+                    .bundle_ops
+                    .iter()
+                    .any(|(k, op)| k.1 == "limit-agents" && matches!(op, Op::Uninstall(_)))
+                {
+                    kit_core::limits::clear_state(&self.engine.env.home);
+                }
                 self.pending.clear();
                 self.agent_edits.clear();
                 self.force_model = None;
                 self.limits_edit = None;
+                self.bundle_ops.clear();
                 self.cache.clear();
                 self.mode = Mode::Message(format!(
                     "saved {} file(s). backups: {}",
@@ -767,11 +857,7 @@ impl App {
                 self.clamp();
             }
             Mode::List => {
-                let n = if self.tab == 6 {
-                    Self::LIMIT_ROWS
-                } else {
-                    self.visible().len()
-                };
+                let n = self.row_count();
                 let tab = self.tab;
                 match k.code {
                     KeyCode::Char('q') | KeyCode::Esc => {
@@ -801,6 +887,7 @@ impl App {
                     KeyCode::End => self.sel[tab] = n.saturating_sub(1),
                     KeyCode::Char(' ') if tab != 6 => self.toggle(),
                     KeyCode::Char('K') => self.kanban_switch(),
+                    KeyCode::Char('U') if tab == 7 => self.toggle_bundle(true),
                     KeyCode::Char('m') if tab == 3 => self.cycle_agent_model(),
                     KeyCode::Char('d') if tab == 3 => {
                         if let Some(name) = self.current_agent() {
@@ -822,7 +909,7 @@ impl App {
                     }
                     KeyCode::Char('u') => self.scope = Scope::User,
                     KeyCode::Char('p') => self.scope = Scope::Project,
-                    KeyCode::Char('s') if tab != 6 => {
+                    KeyCode::Char('s') if tab < 6 => {
                         // The cursor stays on the same item after the re-sort.
                         let keep = self
                             .visible()
@@ -848,7 +935,7 @@ impl App {
                             self.mode = Mode::Message("nothing to write".into());
                         }
                     }
-                    KeyCode::Char('/') if tab != 6 => self.mode = Mode::Filter(self.filter.clone()),
+                    KeyCode::Char('/') if tab < 6 => self.mode = Mode::Filter(self.filter.clone()),
                     KeyCode::Char('?') => self.mode = Mode::Help,
                     KeyCode::Char('w') | KeyCode::Enter => self.preview(),
                     _ => {}
@@ -926,7 +1013,7 @@ impl App {
                          /                            filter (Enter keep, Esc clear)\n\
                          w or Enter                   review the diff, then y or n\n\
                          q or Esc                     quit (asks if unsaved)\n\
-                         Agents tab: m model, d deny, F force.  Limits tab: + - x r\n\
+                         Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade\n\
                          ? help, Ctrl+C quit at once and never write\n\n\
                          Colours: green [x] on, grey off, yellow experimental,\n\
                          yellow bold * pending, red error, reversed row = cursor.\n\
@@ -948,6 +1035,7 @@ impl App {
                 );
             }
             Mode::List if self.tab == 6 => self.draw_limits(f, rows[2]),
+            Mode::List if self.tab == 7 => self.draw_bundles(f, rows[2]),
             Mode::List | Mode::Filter(_) | Mode::Deny(_) => self.draw_table(f, rows[2]),
         }
         self.draw_footer(f, rows[3]);
@@ -984,6 +1072,76 @@ impl App {
             )
             .block(Block::default().borders(Borders::ALL).title(title));
         f.render_widget(tabs, area);
+    }
+
+    /// The Bundles tab: what kanban-kit can install, and what is installed in this scope.
+    fn draw_bundles(&mut self, f: &mut Frame, area: Rect) {
+        let bundles = kit_core::bundles::all().unwrap_or_default();
+        let sel = self.sel[7].min(bundles.len().saturating_sub(1));
+        let mut lines: Vec<Line> = vec![
+            Line::from(format!(
+                " Bundles in {} scope.  space installs or removes, U upgrades, w reviews the diff and applies.",
+                self.scope.as_str()
+            )),
+            Line::from(""),
+        ];
+        for (i, b) in bundles.iter().enumerate() {
+            let have = self.bundle_version(self.scope, &b.name);
+            let staged = self.bundle_ops.get(&(self.scope, b.name.clone()));
+            let mark = match (staged, &have) {
+                (Some(Op::Uninstall(_)), _) => "[-]",
+                (Some(_), Some(_)) => "[^]",
+                (Some(_), None) => "[+]",
+                (None, Some(_)) => "[x]",
+                (None, None) => "[ ]",
+            };
+            let state = match &have {
+                Some(v) if *v == b.version => format!("installed {v}"),
+                Some(v) => format!("installed {v}, {} available (U upgrades)", b.version),
+                None => "not installed".to_string(),
+            };
+            let count = |d: kit_core::install::Dest| b.files.iter().filter(|f| f.dest == d).count();
+            use kit_core::install::Dest;
+            let counts = format!(
+                "agents {}, skills {}, rules {}, hooks {}",
+                count(Dest::Agents),
+                count(Dest::Skills),
+                count(Dest::Rules),
+                b.hooks.len()
+            );
+            let style = if i == sel {
+                Style::default().add_modifier(Modifier::REVERSED)
+            } else if staged.is_some() {
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            };
+            lines.push(Line::from(Span::styled(
+                format!(
+                    " {mark} {:<18} {:<8} {state}   ({counts})",
+                    b.name, b.version
+                ),
+                style,
+            )));
+        }
+        if let Some(b) = bundles.get(sel) {
+            lines.push(Line::from(""));
+            lines.push(Line::from(format!(" {}", b.description)));
+            lines.push(Line::from(""));
+            for file in &b.files {
+                lines.push(Line::from(format!(
+                    "   {}/{}",
+                    file.dest.as_str(),
+                    file.path
+                )));
+            }
+            for h in &b.hooks {
+                lines.push(Line::from(format!("   hook {} -> {}", h.event, h.args)));
+            }
+        }
+        f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
     }
 
     /// The Limits tab: how many subagents may run at once in one session.
