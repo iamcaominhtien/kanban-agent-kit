@@ -16,7 +16,7 @@ test('each supported system names its package, and the binary inside it', () => 
     return '/x/' + p;
   };
   assert.strictEqual(binaryPath('darwin', 'arm64', resolve), '/x/kanban-kit-darwin-arm64/bin/kanban-kit');
-  assert.strictEqual(binaryPath('win32', 'x64', resolve), '/x/kanban-kit-win32-x64/bin/kanban-kit.exe');
+  assert.strictEqual(binaryPath('win32', 'x64', resolve), '/x/kanban-kit-windows-x64/bin/kanban-kit.exe');
   assert.strictEqual(Object.keys(PACKAGES).length, 4);
 });
 

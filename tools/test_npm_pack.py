@@ -98,6 +98,13 @@ class NpmPackTest(unittest.TestCase):
         self.assertTrue((out / "kanban-kit" / "LICENSE").is_file())
         self.assertFalse((out / "kanban-kit" / "test").exists())
 
+    def test_no_package_is_named_after_the_node_platform_win32(self):
+        # npm refused `kanban-kit-win32-x64` as spam (403, "Package name triggered spam
+        # detection"); the launcher still maps Node's `win32` to the package
+        for p in npm_pack.PLATFORMS:
+            self.assertNotIn("win32", p["package"])
+        self.assertIn("kanban-kit-windows-x64", [p["package"] for p in npm_pack.PLATFORMS])
+
     def test_the_launcher_and_the_tool_agree_on_the_platform_packages(self):
         launcher = (ROOT / "npm/kanban-kit/bin/kanban-kit.js").read_text()
         for p in npm_pack.PLATFORMS:
