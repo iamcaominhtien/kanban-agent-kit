@@ -712,3 +712,23 @@ fn bundles_tab_says_which_binary_the_hooks_run_and_whether_it_is_usable() {
     let t = text(&render(&mut app, 200, 34));
     assert!(t.contains("MISSING"), "{t}");
 }
+
+#[test]
+fn every_tab_is_visible_in_an_80_column_terminal() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    for width in [80u16, 78, 76] {
+        let t = rows(&render(&mut app, width, 24))[..3].join("\n");
+        for name in [
+            "Plugins", "MCP", "Skills", "Agents", "Desktop", "Built-in", "Limits", "Bundles",
+        ] {
+            assert!(
+                t.contains(name),
+                "{name} is cut off at {width} columns\n{t}"
+            );
+        }
+    }
+    // with room, the full names are used
+    let t = text(&render(&mut app, 120, 24));
+    assert!(t.contains("Desktop tools") && t.contains("Built-in tools"));
+}

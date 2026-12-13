@@ -26,6 +26,11 @@ pub const TABS: [&str; 8] = [
     "Bundles",
 ];
 
+/// The tab names for a narrow terminal (80 columns).
+const TABS_SHORT: [&str; 8] = [
+    "Plugins", "MCP", "Skills", "Agents", "Desktop", "Built-in", "Limits", "Bundles",
+];
+
 fn tab_kinds(tab: usize) -> &'static [Kind] {
     match tab {
         0 => &[Kind::Plugin],
@@ -1097,7 +1102,16 @@ impl App {
             self.scope.as_str(),
             self.pending_count()
         );
-        let tabs = Tabs::new(TABS.iter().map(|t| Line::from(*t)).collect::<Vec<_>>())
+        // Each title gets a space on both sides and a divider between them; in a narrow
+        // terminal the long names are shortened so that the last tab is never cut off.
+        let full: usize =
+            TABS.iter().map(|t| t.chars().count() + 2).sum::<usize>() + TABS.len() + 1;
+        let names: Vec<&str> = if (area.width as usize) < full {
+            TABS_SHORT.to_vec()
+        } else {
+            TABS.to_vec()
+        };
+        let tabs = Tabs::new(names.into_iter().map(Line::from).collect::<Vec<_>>())
             .select(self.tab)
             .highlight_style(
                 Style::default()
