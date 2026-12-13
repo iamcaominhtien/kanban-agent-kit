@@ -1,6 +1,6 @@
 ---
 name: kanban-ticket
-description: Work the Kanban board with short commands: tickets (key like KAK-6), comments, work log, criteria, test cases, docs pages, projects, drawings, batches. Use when asked to create, find, start, log or finish a ticket or write a doc. Not for AI-team runs.
+description: "Work the Kanban board with short commands: tickets (key like KAK-6), comments, work log, criteria, test cases, docs pages, projects, drawings, batches. Use when asked to create, find, start, log or finish a ticket or write a doc. Not for AI-team runs."
 ---
 
 Run `{{KANBAN_KIT}} kb <command>` (the board app must be running). Below, `kb` stands for `{{KANBAN_KIT}} kb`. Write the full path each time, or a one-word `K={{KANBAN_KIT}}` then `$K kb ...`; never put the two words `... kb` in one variable (zsh does not split it).

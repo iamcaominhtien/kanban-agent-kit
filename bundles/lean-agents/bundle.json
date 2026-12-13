@@ -1,10 +1,35 @@
 {
   "name": "lean-agents",
-  "version": "1.0.0",
-  "description": "Three subagents for work that floods the main context: wide read-only search, test and build runs, clean-context review. No model or tool list is pinned: they inherit the caller's model and every tool",
+  "version": "2.0.0",
+  "description": "Subagents and skills for work that floods the main context: test and build runs on a cheap model, an Opus adviser with the review views built into its prompt, a test writer and re-checker, a wide-search agent, and skills for delegating, verifying and writing for a reader",
   "files": [
-    {"dest": "agents", "path": "kk-explorer.md"},
-    {"dest": "agents", "path": "kk-test-runner.md"},
-    {"dest": "agents", "path": "kk-reviewer.md"}
+    {
+      "dest": "agents",
+      "path": "kk-explorer.md"
+    },
+    {
+      "dest": "agents",
+      "path": "kk-test-runner.md"
+    },
+    {
+      "dest": "agents",
+      "path": "kk-tester.md"
+    },
+    {
+      "dest": "agents",
+      "path": "kk-advisor.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-no-slop/SKILL.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-delegate/SKILL.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-verify/SKILL.md"
+    }
   ]
 }

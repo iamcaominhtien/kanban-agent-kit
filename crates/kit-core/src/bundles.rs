@@ -50,8 +50,24 @@ pub const EMBEDDED: &[Embedded] = &[
                 include_str!("../../../bundles/lean-agents/files/agents/kk-test-runner.md"),
             ),
             (
-                "agents/kk-reviewer.md",
-                include_str!("../../../bundles/lean-agents/files/agents/kk-reviewer.md"),
+                "agents/kk-tester.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-tester.md"),
+            ),
+            (
+                "agents/kk-advisor.md",
+                include_str!("../../../bundles/lean-agents/files/agents/kk-advisor.md"),
+            ),
+            (
+                "skills/kk-no-slop/SKILL.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-no-slop/SKILL.md"),
+            ),
+            (
+                "skills/kk-delegate/SKILL.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-delegate/SKILL.md"),
+            ),
+            (
+                "skills/kk-verify/SKILL.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-verify/SKILL.md"),
             ),
         ],
     },
@@ -110,4 +126,35 @@ pub fn find(name: &str) -> Result<Bundle> {
             "unknown bundle {name:?}; `kanban-kit bundles` lists the available ones"
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A front matter line `description: a: b` is not valid YAML (a colon followed by a space
+    /// starts a mapping); Claude Code tolerates it, a strict parser does not.
+    #[test]
+    fn a_description_with_a_colon_and_a_space_is_quoted_in_every_shipped_file() {
+        let mut bad = Vec::new();
+        for e in EMBEDDED {
+            for (key, text) in e.files {
+                if !(key.starts_with("agents/") || key.ends_with("SKILL.md")) {
+                    continue;
+                }
+                let head = text.split("---").nth(1).unwrap_or("");
+                if let Some(d) = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("description:"))
+                    .map(str::trim)
+                {
+                    let quoted = d.starts_with('"') || d.starts_with('\'');
+                    if !quoted && d.contains(": ") {
+                        bad.push(*key);
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "unquoted `: ` in description of {bad:?}");
+    }
 }
