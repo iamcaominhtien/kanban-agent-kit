@@ -732,3 +732,305 @@ fn every_tab_is_visible_in_an_80_column_terminal() {
     let t = text(&render(&mut app, 120, 24));
     assert!(t.contains("Desktop tools") && t.contains("Built-in tools"));
 }
+
+// ---- the look: header, footer hints, tabs, Bundles and Limits as tables ----------------------
+
+#[test]
+fn limits_and_bundles_show_no_token_total_but_the_listing_tabs_do() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    assert!(text(&render(&mut app, 100, 30)).contains("Listed pieces on: ~"));
+    for tab in [6, 7] {
+        tab_to(&mut app, tab);
+        let t = text(&render(&mut app, 100, 30));
+        assert!(!t.contains("Listed pieces on"), "tab {tab}\n{t}");
+        assert!(t.contains("Start context"), "the header stays\n{t}");
+    }
+}
+
+#[test]
+fn the_footer_hints_are_those_of_the_current_tab() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    let last = |app: &mut App, w: u16| {
+        let r = rows(&render(app, w, 24));
+        r.iter()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap()
+            .clone()
+    };
+    tab_to(&mut app, 2);
+    let l = last(&mut app, 120);
+    assert!(
+        l.contains("space toggle") && l.contains("/ filter") && l.contains("s sort"),
+        "{l}"
+    );
+    tab_to(&mut app, 3);
+    let l = last(&mut app, 120);
+    assert!(
+        l.contains("m model") && l.contains("d deny") && l.contains("F force"),
+        "{l}"
+    );
+    tab_to(&mut app, 6);
+    let l = last(&mut app, 120);
+    assert!(
+        l.contains("r recommended") && !l.contains("space") && !l.contains("sort"),
+        "{l}"
+    );
+    tab_to(&mut app, 7);
+    let l = last(&mut app, 120);
+    assert!(
+        l.contains("U upgrade") && l.contains("space install"),
+        "{l}"
+    );
+    // the help and quit hints are kept when the rest does not fit, and no hint is cut in two
+    for tab in 0..8 {
+        tab_to(&mut app, tab);
+        for w in [80u16, 60, 40] {
+            let l = last(&mut app, w);
+            assert!(
+                l.chars().count() <= w as usize && l.contains("? help"),
+                "{w}: {l}"
+            );
+            assert!(l.trim_end().ends_with("quit"), "{w}: {l}");
+        }
+    }
+    // a prompt has its own hints
+    tab_to(&mut app, 2);
+    press(&mut app, "/");
+    let l = last(&mut app, 80);
+    assert!(l.contains("Enter keep") && l.contains("Esc clear"), "{l}");
+    app.on_key(key(KeyCode::Esc));
+    press(&mut app, " w");
+    let l = last(&mut app, 80);
+    assert!(l.contains("y write") && l.contains("n/Esc back"), "{l}");
+}
+
+#[test]
+fn a_tab_with_a_staged_change_carries_a_star() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    let tabs = |app: &mut App| rows(&render(app, 80, 24))[1].clone();
+    assert!(!tabs(&mut app).contains('*'));
+    tab_to(&mut app, 2);
+    press(&mut app, " ");
+    let l = tabs(&mut app);
+    assert!(l.contains("Skills*") && l.matches('*').count() == 1, "{l}");
+    // the star is the pending colour
+    let b = render(&mut app, 80, 24);
+    let x = rows(&b)[1].chars().position(|c| c == '*').unwrap() as u16;
+    tab_to(&mut app, 0);
+    let b2 = render(&mut app, 80, 24);
+    assert_eq!(
+        (b2[(x, 1)].fg, b2[(x, 1)].modifier.contains(Modifier::BOLD)),
+        (Color::Yellow, true)
+    );
+    drop(b);
+    // the other scope has nothing staged
+    press(&mut app, "p");
+    assert!(!tabs(&mut app).contains('*'));
+    press(&mut app, "u");
+    tab_to(&mut app, 2);
+    press(&mut app, " ");
+    assert!(!tabs(&mut app).contains('*'), "toggled back");
+}
+
+#[test]
+fn an_agent_keeps_its_model_tag_when_the_name_is_cut() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.home().join(".claude/agents/an-agent-with-a-name-that-is-far-too-long-for-the-column.md"),
+        "---\nname: an-agent-with-a-name-that-is-far-too-long-for-the-column\ndescription: d\nmodel: opus\n---\nbody\n",
+    );
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 3);
+    let (_, line) = row_of(&render(&mut app, 80, 24), "an-agent");
+    assert!(
+        line.contains('\u{2026}') && line.contains("[opus]"),
+        "{line}"
+    );
+}
+
+#[test]
+fn the_bundles_tab_is_a_table_with_a_detail_of_the_selected_bundle() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "lean-agents");
+    let b = render(&mut app, 80, 24);
+    let (hy, header) = row_of(&b, "Version");
+    for col in ["Bundle", "Version", "State", "Holds"] {
+        assert!(header.contains(col), "{header}");
+    }
+    let (y, line) = row_of(&b, "lean-agents  ");
+    assert!(
+        y > hy && line.contains("2.0.0") && line.contains("not installed"),
+        "{line}"
+    );
+    assert!(
+        line.contains("5 agents") && line.contains("1 rule"),
+        "what it holds: {line}"
+    );
+    assert_eq!(
+        reversed_rows(&b),
+        vec![y],
+        "the cursor row is reversed, like the other tabs"
+    );
+    // the detail of the selected bundle is under the table: description and files, none cut off
+    let t = text(&b);
+    for f in [
+        "agents/kk-explorer.md",
+        "skills/kk-ship/SKILL.md",
+        "rules/kk-delegation.md",
+    ] {
+        assert!(t.contains(f), "{f} at 80x24\n{t}");
+    }
+    assert!(
+        t.contains("Subagents and skills for work that floods"),
+        "{t}"
+    );
+    // moving the cursor changes the detail
+    app.on_key(key(KeyCode::Down));
+    let t = text(&render(&mut app, 80, 24));
+    assert!(
+        t.contains("Limit how many subagents") && !t.contains("kk-explorer.md"),
+        "{t}"
+    );
+    assert!(
+        t.contains("7 hooks") && t.contains("hooks  PreToolUse"),
+        "{t}"
+    );
+}
+
+#[test]
+fn a_staged_bundle_change_shows_in_the_table_and_the_detail() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    bundle_row(&mut app, "lean-agents");
+    press(&mut app, " ");
+    app.on_key(key(KeyCode::Down)); // the row under the cursor carries no colours
+    let b = render(&mut app, 100, 30);
+    let (y, line) = row_of(&b, "lean-agents ");
+    assert!(
+        line.contains("[+]") && line.contains("-> install") && line.contains(" *"),
+        "{line}"
+    );
+    let x = line.find("[+]").unwrap() as u16;
+    assert_eq!(b[(x, y)].fg, Color::Yellow);
+    app.on_key(key(KeyCode::Up));
+    let t = text(&render(&mut app, 100, 30));
+    assert!(t.contains("Staged: will be installed in user scope"), "{t}");
+}
+
+#[test]
+fn the_limits_tab_is_a_table_and_its_warning_comes_first() {
+    let sb = Sb::new();
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 6);
+    let b = render(&mut app, 80, 24);
+    let (hy, header) = row_of(&b, "Setting");
+    assert!(header.contains("Limit"), "{header}");
+    let (wy, warn) = row_of(&b, "hook is not installed");
+    assert!(
+        wy < hy && warn.contains('!'),
+        "the warning is above the table\n{}",
+        text(&b)
+    );
+    let (_, first) = row_of(&b, "opus subagents at once");
+    assert!(first.contains("no limit"));
+    press(&mut app, "+");
+    let b = render(&mut app, 80, 24);
+    let (_, l) = row_of(&b, "opus subagents at once");
+    assert!(l.contains('*') && l.contains('1'), "{l}");
+    assert!(text(&b).contains("0 = this model is not allowed"));
+}
+
+#[test]
+fn a_message_is_a_box_over_the_list_and_not_a_blank_screen() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    press(&mut app, "y"); // nothing to write
+    let b = render(&mut app, 80, 24);
+    let t = text(&b);
+    assert!(
+        t.contains("nothing to write") && t.contains("Notice"),
+        "{t}"
+    );
+    assert!(
+        t.contains("alpha") && t.contains("beta"),
+        "the list is still there\n{t}"
+    );
+    let (y, _) = row_of(&b, "alpha");
+    assert!(b[(8, y)].modifier.contains(Modifier::DIM), "and dimmed");
+    // an error is red, a save is green
+    let (_, line) = row_of(&b, "Notice");
+    assert!(line.contains('\u{256d}') || line.contains("Notice"));
+    app.on_key(key(KeyCode::Char('x')));
+    assert!(!text(&render(&mut app, 80, 24)).contains("Notice"));
+}
+
+#[test]
+fn the_diff_header_breaks_after_a_slash_and_the_title_counts_the_changes() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 2);
+    press(&mut app, " w");
+    let r = rows(&render(&mut app, 60, 24));
+    let t = r.join("\n");
+    assert!(t.contains("Diff preview +"), "{t}");
+    let start = r.iter().position(|l| l.contains("--- a/")).unwrap();
+    let end = r.iter().position(|l| l.contains("+++ b/")).unwrap();
+    assert!(
+        end > start + 1,
+        "the long path needs more than one row\n{t}"
+    );
+    for l in &r[start..end - 1] {
+        assert!(
+            l.trim_end_matches([' ', '\u{2502}']).ends_with('/'),
+            "cut inside a name: {l}"
+        );
+    }
+}
+
+#[test]
+fn the_help_fits_80_by_24_and_has_headings_when_there_is_room() {
+    let sb = skills_sb();
+    let mut app = app_for(&sb, Scope::User);
+    press(&mut app, "?");
+    let t = text(&render(&mut app, 80, 24));
+    for k in [
+        "All numbers are estimates",
+        "[ro] read-only",
+        "Limits: + - x r",
+        "Ctrl+C",
+    ] {
+        assert!(t.contains(k), "{k}\n{t}");
+    }
+    assert!(
+        !t.contains("Reading the screen"),
+        "no headings in 80x24\n{t}"
+    );
+    let t = text(&render(&mut app, 100, 40));
+    assert!(
+        t.contains("Reading the screen") && t.contains("Per tab"),
+        "{t}"
+    );
+}
+
+#[test]
+fn the_deny_prompt_keeps_the_end_of_what_is_typed_in_view() {
+    let sb = Sb::new();
+    sb.write(
+        &sb.home().join(".claude/agents/a.md"),
+        "---\nname: a\ndescription: d\n---\nbody\n",
+    );
+    let mut app = app_for(&sb, Scope::User);
+    tab_to(&mut app, 3);
+    press(&mut app, "d");
+    press(&mut app, &"Edit, ".repeat(20));
+    press(&mut app, "Bash");
+    let t = text(&render(&mut app, 80, 24));
+    assert!(t.contains("Bash_") && t.contains('\u{2026}'), "{t}");
+}

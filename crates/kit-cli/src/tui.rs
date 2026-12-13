@@ -10,7 +10,8 @@ use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, Borders, Cell, Clear, Paragraph, Row, Table, TableState, Tabs, Wrap,
+    Block, BorderType, Borders, Cell, Clear, Padding, Paragraph, Row, Scrollbar,
+    ScrollbarOrientation, ScrollbarState, Table, TableState, Wrap,
 };
 use ratatui::{Frame, Terminal};
 use std::collections::BTreeMap;
@@ -984,6 +985,32 @@ impl App {
         Action::None
     }
 
+    /// Rows under the header: the totals line only on the tabs that list switchable pieces.
+    fn footer_height(&self) -> u16 {
+        match self.mode {
+            Mode::List | Mode::Filter(_) | Mode::Deny(_) if self.tab < 6 => 2,
+            _ => 1,
+        }
+    }
+
+    /// Does this tab hold a staged change (in the current scope)?
+    fn tab_pending(&self, tab: usize) -> bool {
+        let s = self.scope;
+        match tab {
+            0..=5 => {
+                let kinds = tab_kinds(tab);
+                self.pending
+                    .keys()
+                    .any(|(sc, k, _)| *sc == s && kinds.contains(k))
+                    || (tab == 3
+                        && (self.force_model.is_some()
+                            || self.agent_edits.keys().any(|(sc, _)| *sc == s)))
+            }
+            6 => self.limits_edit.is_some(),
+            _ => self.bundle_ops.keys().any(|(sc, _)| *sc == s),
+        }
+    }
+
     pub fn draw(&mut self, f: &mut Frame) {
         let area = f.area();
         let rows = Layout::default()
@@ -992,93 +1019,57 @@ impl App {
                 Constraint::Length(3),
                 Constraint::Length(2),
                 Constraint::Min(3),
-                Constraint::Length(3),
+                Constraint::Length(self.footer_height()),
             ])
             .split(area);
         self.draw_tabs(f, rows[0]);
         self.draw_context(f, rows[1]);
-        // Full-screen modes draw over what the header left in the same cells.
-        match self.mode {
-            Mode::Help => f.render_widget(
-                Clear,
-                Rect {
+        match self.mode.clone() {
+            Mode::Help => {
+                // the help takes everything under the tab bar, the footer included
+                let under = Rect {
                     x: area.x,
                     y: rows[1].y,
                     width: area.width,
-                    height: rows[1].height + rows[2].height + rows[3].height,
-                },
-            ),
-            Mode::List | Mode::Filter(_) | Mode::Deny(_) => {}
-            _ => f.render_widget(Clear, rows[2]),
-        }
-        match self.mode.clone() {
+                    height: area.bottom().saturating_sub(rows[1].y),
+                };
+                f.render_widget(Clear, under);
+                self.draw_help(f, under);
+                return;
+            }
             Mode::Preview(text) => {
-                let p = Paragraph::new(diff_lines(&text))
-                    .wrap(Wrap { trim: false })
-                    .block(
-                        Block::default()
-                            .borders(Borders::ALL)
-                            .title(" Diff preview: y = write, n/Esc = back "),
-                    );
-                f.render_widget(p, rows[2]);
+                f.render_widget(Clear, rows[2]);
+                draw_preview(f, rows[2], &text);
             }
             Mode::Message(m) => {
-                f.render_widget(
-                    Paragraph::new(m).wrap(Wrap { trim: false }).block(
-                        Block::default()
-                            .borders(Borders::ALL)
-                            .title(" Message (any key) "),
-                    ),
-                    rows[2],
-                );
+                self.draw_body(f, rows[2]);
+                let (title, color) = message_kind(&m);
+                popup(f, rows[2], title, color, &m);
             }
             Mode::ConfirmQuit => {
-                f.render_widget(
-                    Paragraph::new("You have unsaved changes. Discard them and quit? y = discard, any other key = keep editing")
-                        .style(Style::default().fg(Color::Yellow))
-                        .block(Block::default().borders(Borders::ALL).title(" Unsaved changes ")),
+                self.draw_body(f, rows[2]);
+                popup(
+                    f,
                     rows[2],
+                    "Unsaved changes",
+                    Color::Yellow,
+                    "You have unsaved changes. Discard them and quit? y = discard, any other key = keep editing",
                 );
             }
-            Mode::Help => {
-                let t = "Tab / Shift+Tab / Left / Right   switch tab\n\
-                         Up / Down / j / k            move\n\
-                         PageUp / PageDown, Home / End   page, first / last row\n\
-                         space                        toggle the row\n\
-                         K                            Kanban: both, skill only, MCP only\n\
-                         u / p                        user / project scope\n\
-                         s                            sort: tokens / name\n\
-                         /                            filter (Enter keep, Esc clear)\n\
-                         w or Enter                   review the diff, then y or n\n\
-                         q or Esc                     quit (asks if unsaved)\n\
-                         Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade\n\
-                         ? help, Ctrl+C quit at once and never write\n\n\
-                         Colours: green [x] on, grey off, yellow experimental,\n\
-                         yellow bold * pending, red error, reversed row = cursor.\n\
-                         Tokens: m measured, f listing line, r research, ? unknown.\n\
-                         All numbers are estimates (characters / 3.18).";
-                f.render_widget(
-                    Paragraph::new(t).wrap(Wrap { trim: false }).block(
-                        Block::default()
-                            .borders(Borders::ALL)
-                            .title(" Keys (any key to close) "),
-                    ),
-                    // the help takes everything under the tab bar
-                    Rect {
-                        x: area.x,
-                        y: rows[1].y,
-                        width: area.width,
-                        height: rows[1].height + rows[2].height + rows[3].height,
-                    },
-                );
-            }
-            Mode::List if self.tab == 6 => self.draw_limits(f, rows[2]),
-            Mode::List if self.tab == 7 => self.draw_bundles(f, rows[2]),
-            Mode::List | Mode::Filter(_) | Mode::Deny(_) => self.draw_table(f, rows[2]),
+            Mode::List | Mode::Filter(_) | Mode::Deny(_) => self.draw_body(f, rows[2]),
         }
         self.draw_footer(f, rows[3]);
     }
 
+    fn draw_body(&mut self, f: &mut Frame, area: Rect) {
+        match self.tab {
+            6 => self.draw_limits(f, area),
+            7 => self.draw_bundles(f, area),
+            _ => self.draw_table(f, area),
+        }
+    }
+
+    /// Three lines: the title with scope and pending count, the tabs, a rule.
     fn draw_tabs(&mut self, f: &mut Frame, area: Rect) {
         let t = self.target_of(self.scope);
         let on_disk =
@@ -1089,53 +1080,117 @@ impl App {
                         == Some("1")
                 },
             );
-        let forced = match &self.force_model {
-            Some(Some(m)) => format!("  forced model: {m} (staged)"),
-            Some(None) => "  forced model: off (staged)".to_string(),
-            None => on_disk
-                .map(|m| format!("  forced model: {m}"))
-                .unwrap_or_default(),
+        let (forced, forced_style) = match &self.force_model {
+            Some(Some(m)) => (format!("  forced model: {m} (staged)"), st_pend()),
+            Some(None) => ("  forced model: off (staged)".to_string(), st_pend()),
+            None => (
+                on_disk
+                    .map(|m| format!("  forced model: {m}"))
+                    .unwrap_or_default(),
+                Style::default(),
+            ),
         };
-        let title = format!(
-            " kanban-kit {}  Scope: {}  pending: {}{forced} ",
-            env!("CARGO_PKG_VERSION"),
-            self.scope.as_str(),
-            self.pending_count()
-        );
-        // Each title gets a space on both sides and a divider between them; in a narrow
-        // terminal the long names are shortened so that the last tab is never cut off.
+        let pending = self.pending_count();
+        let title = Line::from(vec![
+            Span::raw(" "),
+            Span::styled("kanban-kit", st_bold()),
+            Span::styled(format!(" {}", env!("CARGO_PKG_VERSION")), st_dim()),
+            Span::styled("  Scope: ", st_dim()),
+            Span::styled(
+                self.scope.as_str(),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  pending: ", st_dim()),
+            Span::styled(
+                pending.to_string(),
+                if pending > 0 { st_pend() } else { st_dim() },
+            ),
+            Span::styled(forced, forced_style),
+        ]);
+        // Each tab is a padded chip; in a narrow terminal the long names are shortened
+        // so that the last tab is never cut off.
         let full: usize =
-            TABS.iter().map(|t| t.chars().count() + 2).sum::<usize>() + TABS.len() + 1;
+            TABS.iter().map(|t| t.chars().count() + 2).sum::<usize>() + TABS.len() - 1 + 1;
         let names: Vec<&str> = if (area.width as usize) < full {
             TABS_SHORT.to_vec()
         } else {
             TABS.to_vec()
         };
-        let tabs = Tabs::new(names.into_iter().map(Line::from).collect::<Vec<_>>())
-            .select(self.tab)
-            .highlight_style(
+        let mut tabs = vec![Span::raw(" ")];
+        for (i, n) in names.iter().enumerate() {
+            if i > 0 {
+                tabs.push(Span::raw(" "));
+            }
+            let chip = if i == self.tab {
                 Style::default()
                     .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD | Modifier::REVERSED),
-            )
-            .block(Block::default().borders(Borders::ALL).title(title));
-        f.render_widget(tabs, area);
+                    .add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            } else {
+                Style::default()
+            };
+            tabs.push(Span::styled(format!(" {n}"), chip));
+            // the last cell of the chip carries a star when the tab holds a staged change
+            if self.tab_pending(i) {
+                tabs.push(Span::styled(
+                    "*",
+                    if i == self.tab { chip } else { st_pend() },
+                ));
+            } else {
+                tabs.push(Span::styled(" ", chip));
+            }
+        }
+        let line_at = |dy: u16| Rect {
+            x: area.x,
+            y: area.y + dy,
+            width: area.width,
+            height: u16::from(area.height > dy),
+        };
+        f.render_widget(Paragraph::new(title), line_at(0));
+        f.render_widget(Paragraph::new(Line::from(tabs)), line_at(1));
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                "\u{2500}".repeat(area.width as usize),
+                st_dim(),
+            )),
+            line_at(2),
+        );
     }
 
     /// The Bundles tab: what kanban-kit can install, and what is installed in this scope.
     fn draw_bundles(&mut self, f: &mut Frame, area: Rect) {
+        use kit_core::install::Dest;
         let bundles = kit_core::bundles::all().unwrap_or_default();
-        let sel = self.sel[7].min(bundles.len().saturating_sub(1));
-        let mut lines: Vec<Line> = vec![
-            Line::from(format!(
-                " Bundles in {} scope.  space installs or removes, U upgrades, w reviews the diff and applies.",
-                self.scope.as_str()
-            )),
-            Line::from(""),
-        ];
-        for (i, b) in bundles.iter().enumerate() {
-            let have = self.bundle_version(self.scope, &b.name);
-            let staged = self.bundle_ops.get(&(self.scope, b.name.clone()));
+        let n = bundles.len();
+        let sel = self.sel[7].min(n.saturating_sub(1));
+        let scope = self.scope;
+        let title = Line::from(vec![
+            Span::styled(" Bundles ", st_bold()),
+            Span::styled(
+                format!(
+                    " {} scope  row {}/{n} ",
+                    scope.as_str(),
+                    if n == 0 { 0 } else { sel + 1 }
+                ),
+                st_dim(),
+            ),
+        ]);
+        let block = panel(title);
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+
+        struct Row3 {
+            mark: &'static str,
+            mark_style: Style,
+            staged: bool,
+            state: Vec<(String, Style)>,
+            holds: String,
+        }
+        let mut info: Vec<Row3> = Vec::new();
+        for b in &bundles {
+            let have = self.bundle_version(scope, &b.name);
+            let staged = self.bundle_ops.get(&(scope, b.name.clone()));
             let mark = match (staged, &have) {
                 (Some(Op::Uninstall(_)), _) => "[-]",
                 (Some(_), Some(_)) => "[^]",
@@ -1143,65 +1198,291 @@ impl App {
                 (None, Some(_)) => "[x]",
                 (None, None) => "[ ]",
             };
-            let state = match &have {
-                Some(v) if *v == b.version => format!("installed {v}"),
-                Some(v) => format!("installed {v}, {} available (U upgrades)", b.version),
-                None => "not installed".to_string(),
-            };
-            let count = |d: kit_core::install::Dest| b.files.iter().filter(|f| f.dest == d).count();
-            use kit_core::install::Dest;
-            let counts = format!(
-                "agents {}, skills {}, rules {}, hooks {}",
-                count(Dest::Agents),
-                count(Dest::Skills),
-                count(Dest::Rules),
-                b.hooks.len()
-            );
-            let style = if i == sel {
-                Style::default().add_modifier(Modifier::REVERSED)
-            } else if staged.is_some() {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+            let mark_style = if staged.is_some() {
+                st_pend()
+            } else if have.is_some() {
+                st_on()
             } else {
-                Style::default()
+                st_dim()
             };
-            lines.push(Line::from(Span::styled(
-                format!(
-                    " {mark} {:<18} {:<8} {state}   ({counts})",
-                    b.name, b.version
+            // a staged change replaces the state: the mark and the star say it is not written yet
+            let state = match (staged, &have) {
+                (Some(Op::Uninstall(_)), _) => vec![("-> remove".to_string(), st_pend())],
+                (Some(_), Some(_)) => vec![("-> upgrade".to_string(), st_pend())],
+                (Some(_), None) => vec![("-> install".to_string(), st_pend())],
+                (None, Some(v)) if *v == b.version => {
+                    vec![(format!("installed {v}"), st_on())]
+                }
+                (None, Some(v)) => vec![(format!("installed {v} (old)"), st_warn())],
+                (None, None) => vec![("not installed".to_string(), st_dim())],
+            };
+            let count = |d: Dest| b.files.iter().filter(|f| f.dest == d).count();
+            let holds = [
+                (count(Dest::Agents), "agent"),
+                (count(Dest::Skills), "skill"),
+                (count(Dest::Rules), "rule"),
+                (b.hooks.len(), "hook"),
+            ]
+            .iter()
+            .filter(|(c, _)| *c > 0)
+            .map(|(c, w)| format!("{c} {w}{}", if *c == 1 { "" } else { "s" }))
+            .collect::<Vec<_>>()
+            .join(", ");
+            info.push(Row3 {
+                mark,
+                mark_style,
+                staged: staged.is_some(),
+                state,
+                holds,
+            });
+        }
+        let state_w = info
+            .iter()
+            .map(|r| {
+                r.state
+                    .iter()
+                    .map(|(s, _)| s.chars().count())
+                    .sum::<usize>()
+            })
+            .max()
+            .unwrap_or(0)
+            .max("State".len())
+            .min(28) as u16;
+        let ver_w = bundles
+            .iter()
+            .map(|b| b.version.chars().count())
+            .max()
+            .unwrap_or(0)
+            .max("Version".len()) as u16;
+        let holds_w = info
+            .iter()
+            .map(|r| r.holds.chars().count())
+            .max()
+            .unwrap_or(0)
+            .max(5);
+        let want_name = bundles
+            .iter()
+            .map(|b| b.name.chars().count() + 2)
+            .max()
+            .unwrap_or(10)
+            .max(10);
+        // the name gives way to the "Holds" column, but never below 10 columns
+        let room = inner.width.saturating_sub(4 + ver_w + state_w + 8) as usize;
+        let name_w = want_name.min(room.saturating_sub(holds_w)).max(10);
+        let holds_col = room.saturating_sub(name_w).max(8);
+        let table_h = ((n + 1) as u16).min((inner.height * 2 / 5).max(2));
+        let table_area = Rect {
+            height: table_h.min(inner.height),
+            ..inner
+        };
+        let rows: Vec<Row> = bundles
+            .iter()
+            .zip(&info)
+            .enumerate()
+            .map(|(i, (b, r))| {
+                let is_sel = i == sel;
+                let st = |x: Style| if is_sel { Style::default() } else { x };
+                let name_style = if r.staged {
+                    st_pend()
+                } else {
+                    Style::default()
+                };
+                let mut name = vec![(truncate(&b.name, name_w.saturating_sub(2)), st(name_style))];
+                if r.staged {
+                    name.push((" *".to_string(), st(st_pend())));
+                }
+                let state: Vec<Span> = r
+                    .state
+                    .iter()
+                    .map(|(s, x)| Span::styled(s.clone(), st(*x)))
+                    .collect();
+                Row::new(vec![
+                    Cell::from(format!(" {}", r.mark)).style(st(r.mark_style)),
+                    Cell::from(Line::from(fit_spans(name, name_w))),
+                    Cell::from(b.version.clone()).style(st(st_dim())),
+                    Cell::from(Line::from(state)),
+                    Cell::from(truncate(&r.holds, holds_col)).style(st(st_dim())),
+                ])
+            })
+            .collect();
+        let table = Table::new(
+            rows,
+            [
+                Constraint::Length(4),
+                Constraint::Length(name_w as u16),
+                Constraint::Length(ver_w),
+                Constraint::Length(state_w),
+                Constraint::Min(8),
+            ],
+        )
+        .column_spacing(2)
+        .header(Row::new(["", "Bundle", "Version", "State", "Holds"]).style(st_head()))
+        .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+        let mut ts = TableState::default();
+        if n > 0 {
+            ts.select(Some(sel));
+        }
+        f.render_stateful_widget(table, table_area, &mut ts);
+
+        let Some(b) = bundles.get(sel) else {
+            return;
+        };
+        let sep_y = inner.y + table_h;
+        if sep_y >= inner.bottom() {
+            return;
+        }
+        // a rule that joins the frame, with the name of the selected bundle in it
+        let head = format!(" {} {} ", b.name, b.version);
+        let fill = (area.width as usize).saturating_sub(head.chars().count() + 3);
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw("\u{251c}\u{2500}"),
+                Span::styled(head, st_bold()),
+                Span::raw(format!("{}\u{2524}", "\u{2500}".repeat(fill))),
+            ])),
+            Rect {
+                x: area.x,
+                y: sep_y,
+                width: area.width,
+                height: 1,
+            },
+        );
+        let detail = Rect {
+            x: inner.x + 1,
+            y: sep_y + 1,
+            width: inner.width.saturating_sub(2),
+            height: inner.bottom().saturating_sub(sep_y + 1),
+        };
+        if detail.height == 0 || detail.width == 0 {
+            return;
+        }
+        let w = detail.width as usize;
+        let have = self.bundle_version(scope, &b.name);
+        let mut sections: Vec<Vec<Line>> = Vec::new();
+        // what changes when `w` is pressed, and an upgrade the user may have missed
+        let mut notes: Vec<Line> = Vec::new();
+        if let Some(op) = self.bundle_ops.get(&(scope, b.name.clone())) {
+            let what = match (op, &have) {
+                (Op::Uninstall(_), _) => "removed from",
+                (_, Some(_)) => "upgraded in",
+                (_, None) => "installed in",
+            };
+            notes.extend(wrap_labeled(
+                "Staged: ",
+                &format!(
+                    "will be {what} {} scope; w reviews the diff first",
+                    scope.as_str()
                 ),
-                style,
-            )));
+                w,
+                st_pend(),
+                st_pend(),
+            ));
+        } else if let Some(v) = have.as_ref().filter(|v| **v != b.version) {
+            notes.extend(wrap_labeled(
+                "",
+                &format!("installed {v}, {} available (U upgrades)", b.version),
+                w,
+                st_warn(),
+                st_warn(),
+            ));
         }
-        if let Some(b) = bundles.get(sel) {
-            lines.push(Line::from(""));
-            lines.push(Line::from(format!(" {}", b.description)));
-            lines.push(Line::from(""));
-            for file in &b.files {
-                lines.push(Line::from(format!(
-                    "   {}/{}",
-                    file.dest.as_str(),
-                    file.path
-                )));
+        sections.push(notes);
+        sections.push(
+            wrap(&b.description, w)
+                .into_iter()
+                .map(Line::from)
+                .collect(),
+        );
+        // the files, in columns
+        let items: Vec<(String, String)> = b
+            .files
+            .iter()
+            .map(|f| (format!("{}/", f.dest.as_str()), f.path.clone()))
+            .collect();
+        if !items.is_empty() {
+            let cw = items
+                .iter()
+                .map(|(a, p)| a.chars().count() + p.chars().count())
+                .max()
+                .unwrap_or(1)
+                + 2;
+            let cols = (w / cw).clamp(1, items.len());
+            let per = items.len().div_ceil(cols);
+            let mut lines = Vec::new();
+            for r in 0..per {
+                let mut spans = Vec::new();
+                for c in 0..cols {
+                    if let Some((a, p)) = items.get(c * per + r) {
+                        let text = a.chars().count() + p.chars().count();
+                        spans.push(Span::styled(a.clone(), st_dim()));
+                        spans.push(Span::raw(truncate(p, w.saturating_sub(a.chars().count()))));
+                        if c + 1 < cols {
+                            spans.push(Span::raw(" ".repeat(cw.saturating_sub(text))));
+                        }
+                    }
+                }
+                lines.push(Line::from(spans));
             }
-            for h in &b.hooks {
-                lines.push(Line::from(format!("   hook {} -> {}", h.event, h.args)));
+            sections.push(lines);
+        }
+        // hooks that share their command are listed together
+        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        for h in &b.hooks {
+            match groups.iter_mut().find(|(a, _)| *a == h.args) {
+                Some((_, ev)) => ev.push(h.event.clone()),
+                None => groups.push((h.args.clone(), vec![h.event.clone()])),
             }
-            let bins = {
-                let mut docs = kit_core::plan::Docs::new(&self.engine.env, false);
-                kit_core::install::hook_binaries(&mut docs, &b.name, self.target_of(self.scope))
-                    .unwrap_or_default()
+        }
+        let mut hooks: Vec<Line> = Vec::new();
+        for (args, ev) in groups {
+            hooks.extend(wrap_labeled(
+                "hooks  ",
+                &format!("{} -> {args}", ev.join(", ")),
+                w,
+                st_dim(),
+                Style::default(),
+            ));
+        }
+        let bins = {
+            let mut docs = kit_core::plan::Docs::new(&self.engine.env, false);
+            kit_core::install::hook_binaries(&mut docs, &b.name, self.target_of(scope))
+                .unwrap_or_default()
+        };
+        for bin in bins {
+            let status = self.binary_state(&bin);
+            hooks.extend(wrap_labeled(
+                "hook binary  ",
+                &bin.display().to_string(),
+                w,
+                st_dim(),
+                Style::default(),
+            ));
+            let color = if status.starts_with("MISSING") || status.starts_with("is not") {
+                st_err()
+            } else if status.contains("same as this one") {
+                st_on()
+            } else {
+                st_warn()
             };
-            for bin in bins {
-                let status = self.binary_state(&bin);
-                lines.push(Line::from(format!(
-                    "   hook binary {}  {status}",
-                    bin.display()
-                )));
-            }
+            hooks.extend(wrap_labeled("             ", &status, w, st_dim(), color));
         }
-        f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
+        sections.push(hooks);
+        sections.retain(|s| !s.is_empty());
+        let h = detail.height as usize;
+        let body: usize = sections.iter().map(Vec::len).sum();
+        let gaps = sections.len().saturating_sub(1);
+        let mut lines: Vec<Line> = Vec::new();
+        for (i, s) in sections.into_iter().enumerate() {
+            if i > 0 && body + gaps <= h {
+                lines.push(Line::from(""));
+            }
+            lines.extend(s);
+        }
+        if lines.len() > h {
+            lines.truncate(h.saturating_sub(1));
+            lines.push(Line::styled("\u{2026}", st_dim()));
+        }
+        f.render_widget(Paragraph::new(lines), detail);
     }
 
     /// The Limits tab: how many subagents may run at once in one session.
@@ -1215,8 +1496,60 @@ impl App {
                 .unwrap_or(false)
         };
         let fams = ["opus", "sonnet", "haiku", "fable"];
-        let mut lines: Vec<Line> = Vec::new();
         let sel = self.sel[6].min(Self::LIMIT_ROWS - 1);
+        let title = Line::from(vec![
+            Span::styled(" Limits ", st_bold()),
+            Span::styled(
+                format!(
+                    " subagents at once, per session  row {}/{} ",
+                    sel + 1,
+                    Self::LIMIT_ROWS
+                ),
+                st_dim(),
+            ),
+        ]);
+        let block = panel(title);
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+        let w = inner.width.saturating_sub(2) as usize;
+        // what needs the user's attention comes first
+        let mut banner: Vec<Line> = Vec::new();
+        if self.limits_broken() {
+            banner.extend(wrap_labeled(
+                "! ",
+                "limits.json cannot be read: no limit applies. Press r to replace it, or fix it by hand.",
+                w,
+                st_err().add_modifier(Modifier::BOLD),
+                st_err(),
+            ));
+        }
+        if !installed {
+            banner.extend(wrap_labeled(
+                "! ",
+                "The hook is not installed, so nothing is limited yet: kanban-kit install limit-agents --scope user",
+                w,
+                st_warn().add_modifier(Modifier::BOLD),
+                st_warn(),
+            ));
+        }
+        let banner_h = if banner.is_empty() {
+            0
+        } else {
+            banner.len() as u16 + 1
+        };
+        let parts = Layout::default()
+            .direction(Direction::Vertical)
+            .horizontal_margin(1)
+            .constraints([
+                Constraint::Length(banner_h),
+                Constraint::Length(Self::LIMIT_ROWS as u16 + 1),
+                Constraint::Min(0),
+            ])
+            .split(inner);
+        if !banner.is_empty() {
+            f.render_widget(Paragraph::new(banner), parts[0]);
+        }
+        let mut rows: Vec<Row> = Vec::new();
         #[allow(clippy::needless_range_loop)]
         for row in 0..Self::LIMIT_ROWS {
             let (label, now, was) = match row {
@@ -1236,49 +1569,57 @@ impl App {
                     Some(disk.stale().to_string()),
                 ),
             };
-            let shown = now.clone().unwrap_or_else(|| "no limit".into());
-            let mark = if now != was { " *" } else { "" };
-            let mut style = Style::default();
-            if now != was {
-                style = style.fg(Color::Yellow).add_modifier(Modifier::BOLD);
-            }
-            if row == sel {
-                style = style.add_modifier(Modifier::REVERSED);
-            }
-            lines.push(Line::styled(format!("  {label:<40} {shown}{mark}"), style));
+            let changed = now != was;
+            let is_sel = row == sel;
+            let value_style = match (&now, changed) {
+                (_, true) => st_pend(),
+                (None, _) => st_dim(),
+                (Some(n), _) if n == "0" => st_err(),
+                _ => st_bold(),
+            };
+            let st = |x: Style| if is_sel { Style::default() } else { x };
+            let shown = now.unwrap_or_else(|| "no limit".into());
+            let label_style = if changed { st_pend() } else { Style::default() };
+            rows.push(Row::new(vec![
+                Cell::from(format!("{label}{}", if changed { " *" } else { "" }))
+                    .style(st(label_style)),
+                Cell::from(shown).style(st(value_style)),
+            ]));
         }
-        lines.push(Line::from(""));
-        lines.push(Line::styled(
-            "  + / - change   x no limit   r recommended (opus 2, sonnet 4, haiku 8, total 6)   w apply",
-            Style::default().fg(Color::DarkGray),
-        ));
-        lines.push(Line::styled(
-            "  0 = this model is not allowed. Counted per session, not across sessions.",
-            Style::default().fg(Color::DarkGray),
-        ));
-        if self.limits_broken() {
-            lines.push(Line::styled(
-                "  limits.json cannot be read: no limit applies. Press r to replace it, or fix it by hand.",
-                Style::default().fg(Color::Red),
-            ));
-        }
-        if !installed {
-            lines.push(Line::styled(
-                "  The hook is not installed, so nothing is limited yet: kanban-kit install limit-agents --scope user",
-                Style::default().fg(Color::Yellow),
-            ));
-        }
-        f.render_widget(
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .block(Block::default().borders(Borders::ALL).title(" Limits ")),
-            area,
+        let table = Table::new(
+            rows,
+            [
+                Constraint::Length(40),
+                Constraint::Length(12),
+                Constraint::Min(0),
+            ],
+        )
+        .header(Row::new(["Setting", "Limit"]).style(st_head()))
+        .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+        let mut ts = TableState::default().with_selected(Some(sel));
+        f.render_stateful_widget(table, parts[1], &mut ts);
+        let mut notes = wrap_labeled(
+            "",
+            "0 = this model is not allowed. Counted per session, not across sessions.",
+            w,
+            st_dim(),
+            st_dim(),
         );
+        notes.extend(wrap_labeled(
+            "",
+            "r sets the recommended limits (opus 2, sonnet 4, haiku 8, total 6).",
+            w,
+            st_dim(),
+            st_dim(),
+        ));
+        let mut all = vec![Line::from("")];
+        all.extend(notes);
+        f.render_widget(Paragraph::new(all), parts[2]);
     }
 
     fn draw_context(&mut self, f: &mut Frame, area: Rect) {
         let (now, after, method) = self.context_now_after();
-        let w = area.width as usize;
+        let w = (area.width as usize).saturating_sub(1); // one column of margin
         let full = |s: &context::Snapshot| {
             format!(
                 "{:.1}% of 200k, {:.1}% of 1M",
@@ -1289,79 +1630,111 @@ impl App {
             |s: &context::Snapshot| format!("{:.1}%, {:.1}%", s.pct["200000"], s.pct["1000000"]);
         let tiny =
             |s: &context::Snapshot| format!("{:.1}%/{:.1}%", s.pct["200000"], s.pct["1000000"]);
-        // Wider terminals get the long form; narrower ones fall back so now, after
-        // and the word "estimate" always fit on the first line.
-        let (head, delta_text) = match &after {
+        // Each variant is (label, number, percentages) for "now" and for "after"; wider
+        // terminals get the long form so that now, after and the word "estimate" always fit.
+        let seg = |label: &str, num: String, pct: String| -> Vec<(String, Style)> {
+            vec![
+                (label.to_string(), st_bold()),
+                (num, st_bold()),
+                (format!(" ({pct})"), st_dim()),
+            ]
+        };
+        let len = |v: &[(String, Style)]| v.iter().map(|(s, _)| s.chars().count()).sum::<usize>();
+        let (head, tail): (Segs, Segs) = match &after {
             Some(a) => {
                 let d = a.tokens as i64 - now.tokens as i64;
                 let sign = if d >= 0 { "+" } else { "-" };
-                let dt = format!("{sign}{}", d.unsigned_abs());
+                let dt = format!(" {sign}{}", d.unsigned_abs());
+                let color = if a.tokens <= now.tokens {
+                    st_on()
+                } else {
+                    st_err()
+                }
+                .add_modifier(Modifier::BOLD);
+                let tail = |arrow: &str, label: &str, pct: String, est: &str| {
+                    let mut v = vec![(arrow.to_string(), st_dim())];
+                    v.push((format!("{label}~{}", a.tokens), color));
+                    v.push((format!(" ({pct})"), st_dim()));
+                    v.push((dt.clone(), color));
+                    if !est.is_empty() {
+                        v.push((est.to_string(), st_dim()));
+                    }
+                    v
+                };
                 let variants = [
                     (
-                        format!("Start context: now ~{} ({})", now.tokens, full(&now)),
-                        format!("  ->  after ~{} ({}) {dt}", a.tokens, brief(a)),
+                        seg(
+                            "Start context: ",
+                            format!("now ~{}", now.tokens),
+                            full(&now),
+                        ),
+                        tail("  \u{2192}  ", "after ", brief(a), ""),
                     ),
                     (
-                        format!("Start context: now ~{} ({})", now.tokens, brief(&now)),
-                        format!(" -> after ~{} ({}) {dt}", a.tokens, brief(a)),
+                        seg(
+                            "Start context: ",
+                            format!("now ~{}", now.tokens),
+                            brief(&now),
+                        ),
+                        tail(" \u{2192} ", "after ", brief(a), ""),
                     ),
                     (
-                        format!("Context now ~{} ({})", now.tokens, tiny(&now)),
-                        format!(" -> ~{} ({}) {dt} est.", a.tokens, tiny(a)),
+                        seg("Context ", format!("now ~{}", now.tokens), tiny(&now)),
+                        tail(" \u{2192} ", "", tiny(a), " est."),
                     ),
                 ];
                 variants
                     .iter()
-                    .find(|(h, t)| h.chars().count() + t.chars().count() <= w)
+                    .find(|(h, t)| len(h) + len(t) <= w)
                     .cloned()
                     .unwrap_or_else(|| variants[2].clone())
             }
             None => {
                 let variants = [
                     (
-                        format!("Start context: now ~{} ({})", now.tokens, full(&now)),
-                        String::new(),
+                        seg(
+                            "Start context: ",
+                            format!("now ~{}", now.tokens),
+                            full(&now),
+                        ),
+                        Vec::new(),
                     ),
                     (
-                        format!("Start context: now ~{} ({})", now.tokens, brief(&now)),
-                        String::new(),
+                        seg(
+                            "Start context: ",
+                            format!("now ~{}", now.tokens),
+                            brief(&now),
+                        ),
+                        Vec::new(),
                     ),
                     (
-                        format!("Context now ~{} ({}) est.", now.tokens, tiny(&now)),
-                        String::new(),
+                        {
+                            let mut v = seg("Context ", format!("now ~{}", now.tokens), tiny(&now));
+                            v.push((" est.".to_string(), st_dim()));
+                            v
+                        },
+                        Vec::new(),
                     ),
                 ];
                 variants
                     .iter()
-                    .find(|(h, _)| h.chars().count() <= w)
+                    .find(|(h, _)| len(h) <= w)
                     .cloned()
                     .unwrap_or_else(|| variants[2].clone())
             }
         };
-        let mut l1 = vec![Span::styled(
-            head,
-            Style::default().add_modifier(Modifier::BOLD),
-        )];
-        if let Some(a) = &after {
-            let color = if a.tokens <= now.tokens {
-                Color::Green
-            } else {
-                Color::Red
-            };
-            l1.push(Span::styled(
-                delta_text,
-                Style::default().fg(color).add_modifier(Modifier::BOLD),
-            ));
-        }
+        let mut l1 = vec![Span::raw(" ")];
+        l1.extend(
+            head.into_iter()
+                .chain(tail)
+                .map(|(s, st)| Span::styled(s, st)),
+        );
         let how = if method == "measured" {
             "measured from your recent sessions"
         } else {
             "model: no transcripts found"
         };
-        let l2 = Line::styled(
-            format!("(estimate; {how})"),
-            Style::default().fg(Color::DarkGray),
-        );
+        let l2 = Line::styled(format!(" (estimate; {how})"), st_dim());
         f.render_widget(Paragraph::new(vec![Line::from(l1), l2]), area);
     }
 
@@ -1371,15 +1744,16 @@ impl App {
         let scope = self.scope;
         let wide = area.width >= 110;
         let (kind_w, tok_w, src_w): (u16, u16, u16) = if wide {
-            (22, 9, 28)
+            (22, 7, 28)
         } else if area.width >= 70 {
-            (13, 9, 20)
+            (13, 7, 20)
         } else {
-            (9, 8, 0)
+            (9, 7, 0)
         };
-        let fixed = 3 + kind_w + tok_w + src_w;
-        let spacing = if src_w > 0 { 4 } else { 3 };
-        let name_w = area.width.saturating_sub(2 + fixed + spacing).max(8) as usize;
+        // box (with a margin), name, kind, tokens, source mark [, source]
+        let cols: u16 = if src_w > 0 { 6 } else { 5 };
+        let fixed = 4 + kind_w + tok_w + 1 + src_w;
+        let name_w = area.width.saturating_sub(2 + fixed + (cols - 1)).max(8) as usize;
         let page = (area.height.saturating_sub(3)) as usize; // 2 borders + the header row
         self.page = page.max(1);
         let selected = self.sel[self.tab].min(vis.len().saturating_sub(1));
@@ -1394,16 +1768,7 @@ impl App {
             let plain = Style::default();
             let eff = self.effective(scope, i);
             let pend = eff != i.enabled;
-            let (box_, box_style) = if eff {
-                ("[x]", Style::default().fg(Color::Green))
-            } else {
-                ("[ ]", Style::default().fg(Color::DarkGray))
-            };
-            let base = if eff {
-                Style::default()
-            } else {
-                Style::default().fg(Color::DarkGray)
-            };
+            let base = if eff { Style::default() } else { st_dim() };
             let staged = self.agent_edits.contains_key(&(scope, i.name.clone()));
             let tag = if i.kind == Kind::Agent && scope == self.scope {
                 self.agent_state(&i.name)
@@ -1421,17 +1786,37 @@ impl App {
                 String::new()
             };
             let pend = pend || staged;
-            let name = if pend {
-                format!("{}{tag} *", i.name)
-            } else {
-                format!("{}{tag}", i.name)
+            let (box_, box_style) = match (pend, eff) {
+                (true, true) => ("[x]", st_pend()),
+                (true, false) => ("[ ]", st_pend()),
+                (false, true) => ("[x]", st_on()),
+                (false, false) => ("[ ]", st_dim()),
             };
-            let name = truncate(&name, name_w);
+            // The selected row is drawn reversed as a whole, so its cells carry no colours.
+            let st = |x: Style| if is_sel { plain } else { x };
             let name_style = if pend {
                 base.fg(Color::Yellow).add_modifier(Modifier::BOLD)
             } else {
                 base
             };
+            // the star stays visible when a long name is cut
+            let room = if pend {
+                name_w.saturating_sub(2)
+            } else {
+                name_w
+            };
+            // a long name gives way to the model tag of an agent, never the other way round
+            let tag_len = tag.chars().count();
+            let name_text =
+                if tag_len > 0 && i.name.chars().count() + tag_len > room && room > tag_len + 8 {
+                    truncate(&i.name, room - tag_len)
+                } else {
+                    i.name.clone()
+                };
+            let mut name = fit_spans(vec![(name_text, st(name_style)), (tag, st(st_dim()))], room);
+            if pend {
+                name.push(Span::styled(" *", st(st_pend())));
+            }
             let kind_text = match (i.controllable.as_str(), wide) {
                 ("experimental", true) => format!("{} [experimental]", kind_label(i.kind)),
                 ("experimental", false) => format!("{} [exp]", kind_label(i.kind)),
@@ -1439,22 +1824,18 @@ impl App {
                 _ => kind_label(i.kind).to_string(),
             };
             let kind_style = if i.controllable == "yes" {
-                base
+                st_dim()
             } else {
-                Style::default().fg(Color::Yellow)
+                st_warn()
             };
-            // The selected row is drawn reversed as a whole, so its cells carry no colours.
-            let st = |x: Style| if is_sel { plain } else { x };
-            let src_style = st(Style::default().fg(Color::DarkGray));
+            let src_style = st(st_dim());
             let mut cells = vec![
-                Cell::from(box_).style(st(box_style)),
-                Cell::from(name).style(st(name_style)),
+                Cell::from(format!(" {box_}")).style(st(box_style)),
+                Cell::from(Line::from(name)),
                 Cell::from(kind_text).style(st(kind_style)),
-                Cell::from(
-                    Line::from(format!("{} {}", i.est_tokens, source_mark(&i.est_source)))
-                        .alignment(Alignment::Right),
-                )
-                .style(st(base)),
+                Cell::from(Line::from(i.est_tokens.to_string()).alignment(Alignment::Right))
+                    .style(st(base)),
+                Cell::from(source_mark(&i.est_source)).style(src_style),
             ];
             if src_w > 0 {
                 cells.push(Cell::from(short_fit(&i.source, src_w as usize)).style(src_style));
@@ -1469,24 +1850,27 @@ impl App {
             };
             rows.push(Row::new(vec![
                 Cell::from(""),
-                Cell::from(msg).style(Style::default().fg(Color::DarkGray)),
+                Cell::from(msg).style(st_dim()),
             ]));
         }
         let title = match (&self.mode, self.error.as_ref()) {
-            (_, Some(_)) => Line::styled(
-                format!(" {} ", TABS[self.tab]),
-                Style::default().fg(Color::Red),
-            ),
-            (Mode::Deny(b), _) => Line::styled(
-                format!(
-                    " tools this agent may not use: {b}_  (Enter stage, Esc cancel, none clears) "
-                ),
-                Style::default().fg(Color::Yellow),
-            ),
-            (Mode::Filter(b), _) => Line::styled(
-                format!(" /{b}_  ({}/{total} match) ", vis.len()),
-                Style::default().fg(Color::Yellow),
-            ),
+            (_, Some(_)) => Line::styled(format!(" {} ", TABS[self.tab]), st_err()),
+            (Mode::Deny(b), _) => {
+                // the end of what is typed stays visible
+                let label = "tools this agent may not use: ";
+                let room = (area.width as usize).saturating_sub(label.len() + 6);
+                let n = b.chars().count();
+                let typed = if n > room {
+                    let tail: String = b.chars().skip(n - room.saturating_sub(1)).collect();
+                    format!("\u{2026}{tail}")
+                } else {
+                    b.clone()
+                };
+                Line::styled(format!(" {label}{typed}_ "), st_warn())
+            }
+            (Mode::Filter(b), _) => {
+                Line::styled(format!(" /{b}_  ({}/{total} match) ", vis.len()), st_warn())
+            }
             _ => {
                 let sort = if self.sort == Sort::Tokens {
                     "tokens"
@@ -1499,91 +1883,483 @@ impl App {
                 } else {
                     format!("{}/{total} match \"{}\", row {pos}", vis.len(), self.filter)
                 };
-                Line::from(format!(" {}  {flt}  sort: {sort} ", TABS[self.tab]))
+                Line::from(vec![
+                    Span::styled(format!(" {} ", TABS[self.tab]), st_bold()),
+                    Span::styled(format!(" {flt}  sort: {sort} "), st_dim()),
+                ])
             }
         };
         let mut widths = vec![
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Min(8),
             Constraint::Length(kind_w),
             Constraint::Length(tok_w),
+            Constraint::Length(1),
         ];
-        let mut head = vec!["", "Name", "Kind", "Tokens"];
+        let mut head = vec![
+            Cell::from(""),
+            Cell::from("Name"),
+            Cell::from("Kind"),
+            Cell::from(Line::from("Tokens").alignment(Alignment::Right)),
+            Cell::from(""),
+        ];
         if src_w > 0 {
             widths.push(Constraint::Length(src_w));
-            head.push("Source");
+            head.push(Cell::from("Source"));
         }
-        let header = Row::new(head).style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        );
         let table = Table::new(rows, widths)
-            .header(header)
+            .header(Row::new(head).style(st_head()))
             .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
-            .block(Block::default().borders(Borders::ALL).title(title));
+            .block(panel(title));
         if vis.is_empty() {
             self.table_state.select(None);
         } else {
             self.table_state.select(Some(err_rows + selected));
         }
         f.render_stateful_widget(table, area, &mut self.table_state);
+        if vis.len() > page && page > 0 && area.height > 2 {
+            let mut sb = ScrollbarState::new(vis.len())
+                .position(selected)
+                .viewport_content_length(page);
+            f.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_symbol(None)
+                    .end_symbol(None)
+                    .track_symbol(Some("\u{2502}"))
+                    .thumb_symbol("\u{2503}"),
+                Rect {
+                    y: area.y + 1,
+                    height: area.height - 2,
+                    ..area
+                },
+                &mut sb,
+            );
+        }
         if let (Some(e), true) = (&self.error, area.height >= 4 && area.width > 4) {
-            let msg = truncate(&format!("! {}", shorten_paths(e)), area.width as usize - 2);
+            let msg = truncate(&format!("! {}", shorten_paths(e)), area.width as usize - 3);
             let r = Rect {
-                x: area.x + 1,
+                x: area.x + 2,
                 y: area.y + 2,
-                width: area.width - 2,
+                width: area.width - 3,
                 height: 1,
             };
             f.render_widget(
-                Paragraph::new(msg)
-                    .style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+                Paragraph::new(msg).style(st_err().add_modifier(Modifier::BOLD)),
                 r,
             );
         }
     }
 
-    fn draw_footer(&mut self, f: &mut Frame, area: Rect) {
-        let total = self.total_tokens();
-        let w = area.width as usize;
-        let keys = [
-            "Tab switch  space toggle  u/p scope  s sort  / filter  w review & apply  ? help  q quit",
-            "space toggle  / filter  w apply  ? help  q quit",
-            "space toggle  ? help  q quit",
-            "? help",
-        ]
-        .into_iter()
-        .find(|k| k.len() <= w)
-        .unwrap_or("? help");
-        let text = vec![
+    fn draw_help(&self, f: &mut Frame, area: Rect) {
+        let key_w = 32;
+        let k = |keys: &str, what: &str| {
             Line::from(vec![
-                Span::styled(
-                    match self.cal.fixed() {
-                        Some(x) => format!(
-                            "Listed pieces on: ~{total} tokens (estimate)   Not switchable: ~{} (system prompt, environment)",
-                            x.total()
-                        ),
-                        None => format!("Listed pieces on: ~{total} tokens (estimate)"),
-                    },
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    if w >= 100 {
-                        "   m=measured f=frontmatter r=research ?=unknown"
-                    } else {
-                        ""
-                    },
-                    Style::default().fg(Color::DarkGray),
-                ),
-            ]),
-            Line::styled(keys, Style::default().fg(Color::DarkGray)),
+                Span::styled(format!("  {keys:<key_w$}"), st_bold()),
+                Span::raw(what.to_string()),
+            ])
+        };
+        let note = |label: &str, text: &str| {
+            Line::from(vec![
+                Span::styled(format!("  {label:<10}"), st_bold()),
+                Span::raw(text.to_string()),
+            ])
+        };
+        let more = |text: &str| Line::from(format!("  {:<10}{text}", ""));
+        let moving = vec![
+            k("Tab / Shift+Tab / Left / Right", "switch tab"),
+            k("Up / Down / j / k", "move"),
+            k("PageUp / PageDown, Home / End", "page, first / last row"),
         ];
-        f.render_widget(
-            Paragraph::new(text).block(Block::default().borders(Borders::TOP)),
-            area,
-        );
+        let changing = vec![
+            k("space", "toggle the row (Bundles: install or remove)"),
+            k("K", "Kanban: both, skill only, MCP only"),
+            k("u / p", "user / project scope"),
+            k("s", "sort: tokens / name"),
+            k("/", "filter (Enter keep, Esc clear)"),
+            k("w or Enter", "review the diff, then y or n"),
+            k("q or Esc", "quit (asks if unsaved)"),
+            k("?", "this help"),
+            k("Ctrl+C", "quit at once and never write"),
+        ];
+        let per_tab = vec![Line::from(
+            "  Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade",
+        )];
+        let legend = vec![
+            note(
+                "Colours",
+                "green [x] on, grey [ ] off, yellow * pending change, red error,",
+            ),
+            more("reversed row = cursor. [exp] experimental, [ro] read-only here."),
+            note(
+                "Tokens",
+                "m measured, f listing line, r research, ? unknown.",
+            ),
+            more("All numbers are estimates (characters / 3.18)."),
+        ];
+        let inner_h = area.height.saturating_sub(2) as usize;
+        let flat = moving.len() + changing.len() + per_tab.len() + 1 + legend.len();
+        let sections: Vec<(&str, Vec<Line>)> = vec![
+            ("Move", moving),
+            ("Change", changing),
+            ("Per tab", per_tab),
+            ("Reading the screen", legend),
+        ];
+        let roomy = inner_h >= flat + sections.len() * 2 - 1;
+        let mut lines: Vec<Line> = Vec::new();
+        for (i, (head, body)) in sections.into_iter().enumerate() {
+            if roomy {
+                if i > 0 {
+                    lines.push(Line::from(""));
+                }
+                lines.push(Line::styled(
+                    format!(" {head}"),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            } else if i == 3 {
+                lines.push(Line::from(""));
+            }
+            lines.extend(body);
+        }
+        let title = Line::from(vec![
+            Span::styled(" Keys ", st_bold()),
+            Span::styled(" any key closes ", st_dim()),
+        ]);
+        f.render_widget(Paragraph::new(lines).block(panel(title)), area);
     }
+
+    /// What the keys do now: the hints of the current screen, fitted to the width.
+    fn hints(&self) -> (Hints, Hints) {
+        let tail = vec![("?", "help"), ("q", "quit")];
+        match &self.mode {
+            Mode::Preview(_) => (vec![("y", "write"), ("n/Esc", "back")], vec![]),
+            Mode::Message(_) => (vec![("any key", "close")], vec![]),
+            Mode::ConfirmQuit => (
+                vec![("y", "discard and quit"), ("any other key", "keep editing")],
+                vec![],
+            ),
+            Mode::Filter(_) => (vec![("Enter", "keep"), ("Esc", "clear")], vec![]),
+            Mode::Deny(_) => (
+                vec![
+                    ("Enter", "stage"),
+                    ("Esc", "cancel"),
+                    ("none", "clears the list"),
+                ],
+                vec![],
+            ),
+            Mode::Help => (vec![], vec![]),
+            Mode::List => {
+                let base: Vec<(&'static str, &'static str)> = match self.tab {
+                    3 => vec![
+                        ("space", "toggle"),
+                        ("m", "model"),
+                        ("d", "deny"),
+                        ("F", "force"),
+                        ("w", "apply"),
+                        ("u/p", "scope"),
+                        ("s", "sort"),
+                        ("/", "filter"),
+                    ],
+                    6 => vec![
+                        ("+/-", "change"),
+                        ("x", "no limit"),
+                        ("r", "recommended"),
+                        ("w", "apply"),
+                    ],
+                    7 => vec![
+                        ("space", "install / remove"),
+                        ("U", "upgrade"),
+                        ("w", "apply"),
+                        ("u/p", "scope"),
+                    ],
+                    1 | 2 => vec![
+                        ("space", "toggle"),
+                        ("w", "apply"),
+                        ("/", "filter"),
+                        ("u/p", "scope"),
+                        ("s", "sort"),
+                        ("K", "kanban"),
+                    ],
+                    _ => vec![
+                        ("space", "toggle"),
+                        ("w", "apply"),
+                        ("/", "filter"),
+                        ("u/p", "scope"),
+                        ("s", "sort"),
+                    ],
+                };
+                (base, tail)
+            }
+        }
+    }
+
+    fn draw_footer(&mut self, f: &mut Frame, area: Rect) {
+        let w = (area.width as usize).saturating_sub(1);
+        let mut lines: Vec<Line> = Vec::new();
+        if self.footer_height() == 2 {
+            let total = self.total_tokens();
+            let first = format!("Listed pieces on: ~{total} tokens (estimate)");
+            let legend = "   m=measured f=frontmatter r=research ?=unknown";
+            let fixed = self.cal.fixed().map(|x| x.total());
+            let mut variants: Vec<String> = Vec::new();
+            if let Some(x) = fixed {
+                variants.push(format!(
+                    "{first}   Not switchable: ~{x} (system prompt, environment)"
+                ));
+                variants.push(format!("{first}   Not switchable: ~{x}"));
+            }
+            variants.push(first.clone());
+            let text = variants
+                .into_iter()
+                .find(|v| v.chars().count() <= w)
+                .unwrap_or_else(|| truncate(&first, w));
+            let mut spans = vec![Span::raw(" ")];
+            // the label is quiet, the figure is not
+            match text.split_once("tokens") {
+                Some((a, b)) => {
+                    let (label, num) = a.split_at(a.find('~').unwrap_or(0));
+                    spans.push(Span::styled(label.to_string(), st_dim()));
+                    spans.push(Span::styled(format!("{num}tokens"), st_bold()));
+                    spans.push(Span::styled(b.to_string(), st_dim()));
+                }
+                None => spans.push(Span::styled(text.clone(), st_dim())),
+            }
+            if text.chars().count() + legend.chars().count() <= w {
+                spans.push(Span::styled(legend, st_dim()));
+            }
+            lines.push(Line::from(spans));
+        }
+        let (base, tail) = self.hints();
+        let width = |v: &[(&str, &str)]| -> usize {
+            v.iter()
+                .map(|(k, d)| k.chars().count() + 1 + d.chars().count() + 2)
+                .sum::<usize>()
+        };
+        let mut shown: Vec<(&str, &str)> = Vec::new();
+        for item in &base {
+            let mut probe = shown.clone();
+            probe.push(*item);
+            if width(&probe) + width(&tail) <= w + 2 {
+                shown = probe;
+            } else {
+                break;
+            }
+        }
+        shown.extend(tail.iter().copied());
+        if width(&shown) > w + 2 {
+            shown = tail.iter().copied().take(1).collect();
+        }
+        let mut spans = vec![Span::raw(" ")];
+        for (i, (k, d)) in shown.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::raw("  "));
+            }
+            spans.push(Span::styled(k.to_string(), st_bold()));
+            spans.push(Span::styled(format!(" {d}"), st_dim()));
+        }
+        lines.push(Line::from(spans));
+        f.render_widget(Paragraph::new(lines), area);
+    }
+}
+
+// ---- the look: a few styles, each with one meaning ----
+
+/// Pieces of one line, each with its own style.
+type Segs = Vec<(String, Style)>;
+/// (key, what it does) pairs shown in the footer.
+type Hints = Vec<(&'static str, &'static str)>;
+
+fn st_dim() -> Style {
+    Style::default().fg(Color::DarkGray)
+}
+fn st_bold() -> Style {
+    Style::default().add_modifier(Modifier::BOLD)
+}
+/// On, good, saved.
+fn st_on() -> Style {
+    Style::default().fg(Color::Green)
+}
+/// A staged change that is not written yet.
+fn st_pend() -> Style {
+    Style::default()
+        .fg(Color::Yellow)
+        .add_modifier(Modifier::BOLD)
+}
+/// Needs a look: experimental, read-only, old, not installed.
+fn st_warn() -> Style {
+    Style::default().fg(Color::Yellow)
+}
+fn st_err() -> Style {
+    Style::default().fg(Color::Red)
+}
+/// The column headers of a table.
+fn st_head() -> Style {
+    Style::default()
+        .fg(Color::DarkGray)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// The frame of every panel: rounded, in the terminal's own colour.
+fn panel<'a>(title: Line<'a>) -> Block<'a> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(title)
+}
+
+/// Greedy word wrap to `w` columns; a word longer than `w` is cut.
+fn wrap(text: &str, w: usize) -> Vec<String> {
+    let w = w.max(1);
+    let mut out = Vec::new();
+    for para in text.split('\n') {
+        let mut cur = String::new();
+        let mut n = 0usize;
+        for word in para.split_whitespace() {
+            let mut word: Vec<char> = word.chars().collect();
+            while word.len() > w {
+                if n > 0 {
+                    out.push(std::mem::take(&mut cur));
+                    n = 0;
+                }
+                out.push(word.drain(..w).collect());
+            }
+            if word.is_empty() {
+                continue;
+            }
+            if n > 0 && n + 1 + word.len() > w {
+                out.push(std::mem::take(&mut cur));
+                n = 0;
+            }
+            if n > 0 {
+                cur.push(' ');
+                n += 1;
+            }
+            n += word.len();
+            cur.extend(word);
+        }
+        out.push(cur);
+    }
+    out
+}
+
+/// `text` wrapped under a label; the next lines are indented as far as the label is wide.
+fn wrap_labeled(
+    label: &str,
+    text: &str,
+    w: usize,
+    label_style: Style,
+    text_style: Style,
+) -> Vec<Line<'static>> {
+    let lw = label.chars().count();
+    wrap(text, w.saturating_sub(lw).max(1))
+        .into_iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let head = if i == 0 {
+                label.to_string()
+            } else {
+                " ".repeat(lw)
+            };
+            Line::from(vec![
+                Span::styled(head, label_style),
+                Span::styled(l, text_style),
+            ])
+        })
+        .collect()
+}
+
+/// Styled pieces cut to `max` columns together, ending in an ellipsis when something was cut.
+fn fit_spans(segs: Vec<(String, Style)>, max: usize) -> Vec<Span<'static>> {
+    let total: usize = segs.iter().map(|(s, _)| s.chars().count()).sum();
+    if total <= max {
+        return segs.into_iter().map(|(s, x)| Span::styled(s, x)).collect();
+    }
+    let mut left = max.saturating_sub(1);
+    let mut out = Vec::new();
+    let mut last = Style::default();
+    for (s, x) in segs {
+        if left == 0 {
+            break;
+        }
+        let take = s.chars().count().min(left);
+        out.push(Span::styled(s.chars().take(take).collect::<String>(), x));
+        last = x;
+        left -= take;
+    }
+    out.push(Span::styled("\u{2026}", last));
+    out
+}
+
+/// Title and colour of a message by what it says.
+fn message_kind(m: &str) -> (&'static str, Color) {
+    if m.starts_with("error") || m.starts_with("not staged") {
+        ("Error", Color::Red)
+    } else if m.starts_with("saved") {
+        ("Saved", Color::Green)
+    } else {
+        ("Notice", Color::Yellow)
+    }
+}
+
+/// A box over the middle of `body`, sized to its text; what is under it is dimmed.
+fn popup(f: &mut Frame, body: Rect, title: &str, color: Color, text: &str) {
+    let area = f.buffer_mut().area;
+    let under = body.intersection(area);
+    let buf = f.buffer_mut();
+    for y in under.top()..under.bottom() {
+        for x in under.left()..under.right() {
+            buf[(x, y)].modifier.insert(Modifier::DIM);
+        }
+    }
+    let width = body.width.min(78);
+    let lines = wrap(text, (width as usize).saturating_sub(4));
+    let height = (lines.len() as u16 + 2).min(body.height);
+    let r = Rect {
+        x: body.x + (body.width - width) / 2,
+        y: body.y + (body.height - height) / 2,
+        width,
+        height,
+    };
+    let style = Style::default().fg(color);
+    f.render_widget(Clear, r);
+    f.render_widget(
+        Paragraph::new(lines.into_iter().map(Line::from).collect::<Vec<_>>()).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(style)
+                .padding(Padding::horizontal(1))
+                .title(Span::styled(
+                    format!(" {title} "),
+                    style.add_modifier(Modifier::BOLD),
+                )),
+        ),
+        r,
+    );
+}
+
+fn draw_preview(f: &mut Frame, area: Rect, text: &str) {
+    let added = text
+        .lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+        .count();
+    let removed = text
+        .lines()
+        .filter(|l| l.starts_with('-') && !l.starts_with("---"))
+        .count();
+    let title = Line::from(vec![
+        Span::styled(" Diff preview ", st_bold()),
+        Span::styled(format!("+{added}"), st_on()),
+        Span::raw(" "),
+        Span::styled(format!("-{removed} "), st_err()),
+    ]);
+    f.render_widget(
+        Paragraph::new(diff_lines(text, (area.width as usize).saturating_sub(4)))
+            .wrap(Wrap { trim: false })
+            .block(panel(title).padding(Padding::horizontal(1))),
+        area,
+    );
 }
 
 /// Short source text that fits `w` columns: two path components, else the file name.
@@ -1631,26 +2407,54 @@ fn kind_label(k: Kind) -> &'static str {
     }
 }
 
-/// Colour a unified diff: added green, removed red, hunk headers cyan.
-fn diff_lines(text: &str) -> Vec<Line<'static>> {
-    text.lines()
-        .map(|l| {
-            let style = if l.starts_with("+++") || l.starts_with("---") {
-                Style::default().add_modifier(Modifier::BOLD)
-            } else if l.starts_with('+') {
-                Style::default().fg(Color::Green)
-            } else if l.starts_with('-') {
-                Style::default().fg(Color::Red)
-            } else if l.starts_with("@@") {
-                Style::default().fg(Color::Cyan)
-            } else if l.starts_with("warning") {
-                Style::default().fg(Color::Yellow)
-            } else {
-                Style::default()
-            };
-            Line::styled(l.to_string(), style)
-        })
-        .collect()
+/// Colour a unified diff: added green, removed red, hunk headers cyan, unchanged lines quiet.
+/// A file header that is wider than `w` is broken after a slash instead of in the middle of a name.
+fn diff_lines(text: &str, w: usize) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    for l in text.lines() {
+        let style = if l.starts_with("+++") || l.starts_with("---") {
+            st_bold()
+        } else if l.starts_with('+') {
+            st_on()
+        } else if l.starts_with('-') {
+            st_err()
+        } else if l.starts_with("@@") {
+            Style::default().fg(Color::Cyan)
+        } else if l.starts_with("warning") || l.starts_with("The files changed") {
+            st_pend()
+        } else if l.starts_with(' ') {
+            st_dim()
+        } else {
+            Style::default()
+        };
+        let header = l.starts_with("+++ ") || l.starts_with("--- ");
+        if header && w > 8 && l.chars().count() > w {
+            let mut rest: Vec<char> = l.chars().collect();
+            let mut first = true;
+            while !rest.is_empty() {
+                let room = if first { w } else { w - 4 };
+                let cut = if rest.len() <= room {
+                    rest.len()
+                } else {
+                    rest[..room]
+                        .iter()
+                        .rposition(|c| *c == '/')
+                        .map(|p| p + 1)
+                        .filter(|p| *p > 1)
+                        .unwrap_or(room)
+                };
+                let piece: String = rest.drain(..cut).collect();
+                out.push(Line::styled(
+                    if first { piece } else { format!("    {piece}") },
+                    style,
+                ));
+                first = false;
+            }
+        } else {
+            out.push(Line::styled(l.to_string(), style));
+        }
+    }
+    out
 }
 
 /// Set while files are being written: the watchdog must not end the process half-way.
