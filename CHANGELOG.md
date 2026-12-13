@@ -4,6 +4,16 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- Add finish-rule, ownership and end-check, three opt-in options that help agents finish their work ([#11](https://github.com/iamcaominhtien/kanban-agent-kit/pull/11))
+
+  - New options, all off by default: `finish-rule`, `ownership`, `end-check`. None is proven to change an agent's behaviour; in a small test `end-check` caught 3 of 9 unnecessary endings and let 4 of 4 normal ones through.
+  - Bundles can now contain a hook of kind `prompt` (a small model checks the end of each reply). It needs no `kanban-kit` binary and is refused with `--shared`.
+  - A bundle hook with a timeout outside 1 to 3600 seconds is refused.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added
