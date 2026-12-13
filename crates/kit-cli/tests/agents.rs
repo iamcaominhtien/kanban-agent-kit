@@ -1037,6 +1037,14 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
         ),
         ("no sleep (not even a short one)", "no polling at all"),
         (
+            "before that lane's reply arrives",
+            "do not watch for a notes file",
+        ),
+        (
+            "a turn with only text is how you wait",
+            "waiting is a text-only turn",
+        ),
+        (
             "the queries it ran",
             "the report shows what each lane searched",
         ),
