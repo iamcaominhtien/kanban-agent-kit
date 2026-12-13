@@ -18,7 +18,7 @@ fn sb_with_settings() -> Sb {
 fn tc01_real_home_is_never_used() {
     // Live Claude Code sessions rewrite ~/.claude.json all the time, so comparing it is flaky.
     // Instead: nothing of ours may appear in the real HOME (no backup dir, no manifest, no temp file).
-    let real = std::path::PathBuf::from(std::env::var("HOME").unwrap());
+    let real = kit_core::paths::home_dir().unwrap();
     let ours = [".claude/backups/kanban-kit", ".claude/kanban-kit"];
     let before: Vec<bool> = ours.iter().map(|p| real.join(p).exists()).collect();
     let sb = sb_with_settings();
@@ -723,11 +723,17 @@ fn tc26_worktree_local_settings_at_main_checkout() {
             "--dry-run",
         ],
     );
-    let out = so(&o);
+    // (on Windows the path is printed with backslashes: compare with slashes)
+    let out = so(&o).replace('\\', "/");
     assert!(
         out.contains(&format!(
             "{}/.claude/settings.local.json",
-            sb.proj().canonicalize().unwrap().display()
+            sb.proj()
+                .canonicalize()
+                .unwrap()
+                .display()
+                .to_string()
+                .replace('\\', "/")
         )),
         "{out}"
     );
@@ -853,7 +859,7 @@ fn tc34_large_nested_and_irregular_files() {
     // (a) 50 MB ~/.claude.json
     let sb = Sb::new();
     let blob = "y".repeat(50 * 1024 * 1024);
-    let text = format!("{{\n  \"cache\": \"{blob}\",\n  \"projects\": {{\n    \"{}\": {{\n      \"disabledMcpServers\": []\n    }}\n  }}\n}}", sb.proj_key());
+    let text = format!("{{\n  \"cache\": \"{blob}\",\n  \"projects\": {{\n    \"{}\": {{\n      \"disabledMcpServers\": []\n    }}\n  }}\n}}", sb.proj_key().replace('\\', "\\\\"));
     sb.write(&sb.claude_json(), &text);
     let t = Instant::now();
     sb.ok(&["disable", "mcp", "kanban", "--scope", "project"]);
