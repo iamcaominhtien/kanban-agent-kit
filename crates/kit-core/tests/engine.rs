@@ -159,8 +159,8 @@ fn s7_a_batch_is_checked_before_the_first_file_is_replaced() {
     let r = eng.apply(&[plugin("flow@flow", false), local]);
     fs::set_permissions(&local_dir, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(
-        matches!(r, Err(KitError::User(_))),
-        "second file unwritable -> refused up front"
+        matches!(&r, Err(KitError::Io(m)) if m.contains("permission denied")),
+        "second file unwritable -> refused up front, as an I/O failure"
     );
     assert_eq!(
         fs::read_to_string(&user).unwrap(),
