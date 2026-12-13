@@ -1015,6 +1015,28 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
             "Illustration, not evidence. Nothing here was tested.",
             "the mock-up label",
         ),
+        (
+            "Never write a viewpoint's position yourself",
+            "the debate is not played by one model",
+        ),
+        (
+            "Cite only what appeared in a tool result",
+            "no source from memory",
+        ),
+        (
+            "more than one wording",
+            "a 'nothing does X' claim needs more than one search",
+        ),
+        ("Do not poll", "waiting for subagents must not burn turns"),
+        ("full links", "sources a reader can open"),
+        ("temp folder", "scratch notes stay out of the repo"),
+        ("UNFINISHED", "a cut-off run never looks finished"),
+        (
+            "start one more lane",
+            "a thin prior-art search gets a second lane",
+        ),
+        ("exact queries it ran", "lanes show what they searched"),
+        ("second opinion", "the adviser only when the user asks"),
     ] {
         assert!(
             t.contains(need) || lower.contains(&need.to_lowercase()),
