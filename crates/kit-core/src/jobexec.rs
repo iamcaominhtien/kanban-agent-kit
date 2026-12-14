@@ -89,14 +89,16 @@ pub fn next_run_text(env: &Env, j: &JobSpec) -> String {
 
 /// A run in progress, if one is: (pid, started).
 pub fn running(env: &Env, job: &str) -> Option<(u64, String)> {
+    let (pid, started) = running_mark(env, job)?;
+    // a run that was killed leaves its mark behind: a dead process is not "running now"
+    pid_alive(pid).then_some((pid, started))
+}
+
+/// The mark a run leaves while it works, whether or not its process is still there.
+fn running_mark(env: &Env, job: &str) -> Option<(u64, String)> {
     let t = std::fs::read_to_string(running_path(env, job)).ok()?;
     let v: Value = serde_json::from_str(&t).ok()?;
-    let pid = v["pid"].as_u64()?;
-    // a run that was killed leaves its mark behind: a dead process is not "running now"
-    if !pid_alive(pid) {
-        return None;
-    }
-    Some((pid, v["started"].as_str()?.to_string()))
+    Some((v["pid"].as_u64()?, v["started"].as_str()?.to_string()))
 }
 
 #[cfg(unix)]
@@ -192,7 +194,7 @@ pub fn execute(env: &Env, id: &str, opts: &RunOpts) -> Result<Outcome> {
         return Ok(Outcome::Queued(Box::new(rec)));
     };
     // a marker left by a run that died (kill -9, power cut): say so in the history
-    if let Some((pid, started)) = running(env, id) {
+    if let Some((pid, started)) = running_mark(env, id) {
         let mut dead = RunRecord::begin(id, "unknown");
         dead.started = started.clone();
         dead.finish("interrupted", format!("the run of process {pid} that started {started} never finished (the process was killed or the machine stopped)"));

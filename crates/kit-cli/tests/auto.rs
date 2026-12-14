@@ -1198,3 +1198,28 @@ fn unusable_model_output_still_counts_as_an_estimated_cost() {
     assert_eq!(r["cost_estimated"], true, "{r}");
     assert!(r["cost_usd"].as_f64().unwrap() > 0.0, "{r}");
 }
+
+#[test]
+fn the_mark_of_a_killed_run_is_recorded_as_interrupted_by_the_next_run() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "A");
+    fs::create_dir_all(w.sb.home().join(".claude/kanban-kit/state")).unwrap();
+    fs::write(
+        w.sb.home()
+            .join(".claude/kanban-kit/state/docs-sync.running"),
+        json!({"pid": 999_999, "started": "2026-12-14T08:00:00Z"}).to_string(),
+    )
+    .unwrap();
+    // a dead process is not "running now" ...
+    assert!(!w.ok(&["jobs", "show", "docs-sync"]).contains("running now"));
+    // ... and the next run says what happened to it
+    w.ok(&["jobs", "run", "docs-sync", "--yes"]);
+    let runs = w.runs();
+    assert!(
+        runs.iter().any(|r| r["status"] == "interrupted"),
+        "{runs:?}"
+    );
+}
