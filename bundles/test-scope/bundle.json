@@ -1,0 +1,11 @@
+{
+  "name": "test-scope",
+  "version": "1.0.0",
+  "description": "Tells Claude to run only the tests of what it changed, to run none after an edit to a changelog or docs, and not to repeat a green run when nothing changed since. The whole suite is left to CI, or run once at the end. Every claim still needs a run that covers it. Off by default. Not proven to change Claude's behaviour",
+  "files": [
+    {
+      "dest": "rules",
+      "path": "test-scope.md"
+    }
+  ]
+}

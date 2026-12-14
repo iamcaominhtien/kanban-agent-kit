@@ -78,7 +78,9 @@ impl Who {
 }
 
 /// Flags whose value is a text: `--desc -` reads it from standard input (once).
-const TEXT_FLAGS: &[&str] = &["desc", "steps", "expected", "proof", "text", "body", "note"];
+const TEXT_FLAGS: &[&str] = &[
+    "desc", "steps", "expected", "proof", "text", "body", "note", "notes", "title",
+];
 
 fn dash_to_stdin(a: &mut Args, stdin: &mut dyn Read) -> Result<()> {
     let dashes: Vec<usize> = a

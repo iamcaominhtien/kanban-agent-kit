@@ -35,7 +35,7 @@ kb ac KEY add \"text\" [\"more\" ...]           kb task KEY add \"text\"       (
 kb ac KEY N done|open|rm [--is TEXT]         N is the number `kb show KEY` prints (or the id `add` printed)\n\
 kb comment|log KEY N edit \"new text\"         kb log KEY N rm --yes\n\
 kb test KEY add \"title\" [--steps T] [--expected T]\n\
-kb test KEY TC-n run pass|fail [--proof T] [--role executor|tester]\n\
+kb test KEY TC-n run pass|fail [--proof T | --file F] [--role executor|tester]\n\
 Text from a file or stdin: --file F, or `-` as the text (not inside a batch).\n\
 Example: kb test KAK-6 TC-12 run pass --proof \"cargo test: 54 passed\"",
     ),

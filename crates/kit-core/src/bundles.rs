@@ -124,6 +124,13 @@ pub const EMBEDDED: &[Embedded] = &[
         json: include_str!("../../../bundles/end-check/bundle.json"),
         files: &[],
     },
+    Embedded {
+        json: include_str!("../../../bundles/test-scope/bundle.json"),
+        files: &[(
+            "rules/test-scope.md",
+            include_str!("../../../bundles/test-scope/files/rules/test-scope.md"),
+        )],
+    },
 ];
 
 pub const DIR_ENV: &str = "KANBAN_KIT_BUNDLE_DIR";

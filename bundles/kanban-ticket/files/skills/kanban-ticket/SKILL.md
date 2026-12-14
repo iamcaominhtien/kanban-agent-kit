@@ -43,7 +43,7 @@ Run `{{KANBAN_KIT}} kb <command>` (the board app must be running). Below, `kb` s
 - `kb comment KEY add "text" [--role R]`. `kb comment KEY N edit "new text"`, `kb comment KEY N rm`; the same for `log` (`rm` needs `--yes`).
 - `kb ac KEY add "criterion" ["another" ...]`, `kb task KEY add "step" ["another" ...]`: criteria and sub-tasks, several sent together. A text already there is skipped (`--again` adds it anyway).
 - `kb ac KEY N done|open|rm`, same for `task`. N is the number `kb show` prints or the id `add` printed. Add `--is "start of its text"` when the list may have changed: it refuses if item N is no longer that one. No edit: `rm`, then `add`.
-- `kb test KEY add "title" [--steps T] [--expected T]` adds `TC-n`. `kb test KEY TC-n run pass|fail [--proof T] [--role executor|tester]` records a run (default executor). `kb test KEY TC-n edit|rm ...`.
+- `kb test KEY add "title" [--steps T] [--expected T]` adds `TC-n`. `kb test KEY TC-n run pass|fail [--proof T | --file F] [--role executor|tester]` records a run (default executor) and prints what the board kept (`board has: ...`); a long proof goes in a file. A result is `run pass|fail`; `edit` changes the notes and the case text and records no run. `kb test KEY TC-n edit|rm ...`.
 - Text with quotes, newlines or `$`: `--file F`, or `-` as the text and pipe it (not inside a batch). Quote a text of several words.
 
 ## Batch: chained steps in one call
