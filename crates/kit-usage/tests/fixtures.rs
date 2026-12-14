@@ -514,3 +514,28 @@ fn the_index_names_a_folder_the_same_before_and_after_it_exists() {
     let other = tempfile::tempdir().unwrap();
     idx.refresh(other.path()).unwrap();
 }
+
+/// Two different corrupt index files are both kept; the same one twice is kept once.
+#[test]
+fn a_corrupt_index_is_kept_once_per_content() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("idx.json");
+    std::fs::write(&f, "{ one").unwrap();
+    Index::load(&f);
+    Index::load(&f);
+    assert_eq!(
+        std::fs::read(d.path().join("idx.json.bad")).unwrap(),
+        b"{ one"
+    );
+    assert!(!d.path().join("idx.json.bad1").exists());
+    std::fs::write(&f, "{ two").unwrap();
+    Index::load(&f);
+    assert_eq!(
+        std::fs::read(d.path().join("idx.json.bad1")).unwrap(),
+        b"{ two"
+    );
+    assert_eq!(
+        std::fs::read(d.path().join("idx.json.bad")).unwrap(),
+        b"{ one"
+    );
+}

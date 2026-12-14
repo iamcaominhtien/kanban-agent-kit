@@ -54,10 +54,11 @@ pub fn keep_unreadable(path: &std::path::Path, is_readable: impl Fn(&[u8]) -> bo
         match std::fs::read(&bad) {
             Ok(old) if old == bytes => return,
             Ok(_) => continue,
-            Err(_) => {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let _ = std::fs::write(bad, bytes);
                 return;
             }
+            Err(_) => continue, // exists but cannot be read: never overwrite it
         }
     }
 }

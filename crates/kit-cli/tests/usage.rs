@@ -965,3 +965,63 @@ fn the_message_for_a_moved_projects_folder_gives_the_command_that_reads_the_hist
     let v: serde_json::Value = serde_json::from_slice(&back.stdout).unwrap();
     assert_eq!(v["total"], 1);
 }
+
+/// The advice works when the old folder is really gone (moved away), and with spaces in the path.
+#[cfg(unix)]
+#[test]
+fn the_advised_command_reads_the_history_of_a_folder_that_no_longer_exists() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("my home");
+    let dot = home.join(".claude");
+    std::fs::create_dir_all(&dot).unwrap();
+    let (old, new) = (d.path().join("Old dir"), d.path().join("New dir"));
+    std::fs::create_dir_all(old.join("-p")).unwrap();
+    std::fs::create_dir_all(new.join("-q")).unwrap();
+    let line = r#"{"type":"assistant","sessionId":"x","cwd":"/work/p","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#;
+    std::fs::write(old.join("-p/x.jsonl"), format!("{line}\n")).unwrap();
+    std::os::unix::fs::symlink(&old, dot.join("projects")).unwrap();
+    let run = |args: &[&str]| {
+        std::process::Command::new(bin())
+            .args(args)
+            .env("HOME", &home)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["usage", "--json", "sessions"]).status.success());
+    let old_real = old.canonicalize().unwrap();
+    std::fs::remove_file(dot.join("projects")).unwrap();
+    std::fs::remove_dir_all(&old).unwrap();
+    std::os::unix::fs::symlink(&new, dot.join("projects")).unwrap();
+    let refused = run(&["usage", "--json", "sessions"]);
+    assert_eq!(refused.status.code(), Some(2));
+    let msg = se(&refused);
+    // the paths have spaces: they are quoted so the command can be pasted
+    assert!(
+        msg.contains(&format!("--projects '{}'", old_real.display())),
+        "{msg}"
+    );
+    let idx = home.join(".claude/kanban-kit/usage-index.json");
+    let back = run(&[
+        "usage",
+        "--projects",
+        old_real.to_str().unwrap(),
+        "--index",
+        idx.to_str().unwrap(),
+        "--json",
+        "sessions",
+    ]);
+    assert!(back.status.success(), "{}", se(&back));
+    let v: serde_json::Value = serde_json::from_slice(&back.stdout).unwrap();
+    assert_eq!(v["total"], 1);
+    assert_eq!(v["sessions"][0]["deleted"], true);
+    // without the index naming it, a missing folder is still a mistake
+    let o = run(&[
+        "usage",
+        "--projects",
+        old_real.to_str().unwrap(),
+        "--no-index",
+        "--json",
+        "sessions",
+    ]);
+    assert_eq!(o.status.code(), Some(2));
+}

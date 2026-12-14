@@ -86,6 +86,18 @@ pub enum By {
     Agent,
 }
 
+/// A path as one shell word: quoted only when it needs it.
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+:@%=,".contains(c))
+    {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
 fn io(e: std::io::Error) -> KitError {
     KitError::Io(e.to_string())
 }
@@ -117,12 +129,6 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             root.display()
         )));
     }
-    if a.projects.is_some() && !root.exists() {
-        return Err(KitError::User(format!(
-            "{} does not exist. Pass the folder that holds the transcripts (one folder per project, for example ~/.claude/projects) with --projects.",
-            root.display()
-        )));
-    }
     // how many project folders there are; 0 for a missing default folder or an empty one
     let projects_found = std::fs::read_dir(&root)
         .map(|d| d.flatten().filter(|e| e.path().is_dir()).count())
@@ -136,13 +142,21 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         Index::load(&idx_path)
     };
     let key = Index::root_key(&root);
+    // a folder that is gone may still be named, to read the history an index kept of it
+    let names_its_index = !idx.files.is_empty() && idx.root == key;
+    if a.projects.is_some() && !root.exists() && !names_its_index {
+        return Err(KitError::User(format!(
+            "{} does not exist. Pass the folder that holds the transcripts (one folder per project, for example ~/.claude/projects) with --projects.",
+            root.display()
+        )));
+    }
     if !idx.files.is_empty() && !idx.root.is_empty() && idx.root != key {
         return Err(KitError::User(format!(
             "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: to read that history run again with `--projects {} --index {}`; or use --no-index, or point --index at another file; or move the index file away to start over (the history of transcripts Claude Code has deleted is only in that file).",
             idx_path.display(),
             idx.root,
-            idx.root,
-            idx_path.display()
+            shell_quote(&idx.root),
+            shell_quote(&idx_path.display().to_string())
         )));
     }
     let stats = idx.refresh(&root).map_err(io)?;
