@@ -138,6 +138,7 @@ impl RunStore {
                 .find(|p| p.kind == k && p.name == n)
                 .map_or(0, |p| p.tokens as i64)
         };
+        let have_pieces = !ra.pieces.is_empty() && !rb.pieces.is_empty();
         let mut changes: Vec<Change> = names
             .into_iter()
             .map(|(k, n)| Change {
@@ -145,7 +146,7 @@ impl RunStore {
                 name: n.into(),
                 delta: get(rb, k, n) - get(ra, k, n),
             })
-            .filter(|c| c.delta != 0)
+            .filter(|c| have_pieces && c.delta != 0)
             .collect();
         changes.sort_by(|x, y| y.delta.abs().cmp(&x.delta.abs()).then(x.name.cmp(&y.name)));
         let biggest = changes.first().map(|c| Change {

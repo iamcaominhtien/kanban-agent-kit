@@ -399,20 +399,20 @@ fn an_estimate_session_with_a_subagent_and_a_synthetic_message_is_priced_the_sam
         c.by_agent
     );
     assert!(c.by_agent.contains_key("Explore?"));
-    // a running session has no cost in any grouping
-    let run = report::cost_totals(&idx, "2026-11-01T10:00:30Z", 120, true);
+    // a running session is left out of every grouping, and counted as excluded
+    let at = "2026-11-01T10:00:30Z";
+    let run = report::cost_totals(&idx, at, 120, true);
     for (n, m) in [
         ("project", &run.by_project),
         ("model", &run.by_model),
         ("day", &run.by_day),
         ("agent", &run.by_agent),
     ] {
-        assert!(
-            m.values()
-                .all(|g| g.cost_usd.is_none() && g.cost_source == "pending"),
-            "{n}: {m:?}"
-        );
+        assert!(m.is_empty(), "{n}: {m:?}");
     }
+    let tot = report::totals_at(&idx, true, at, 120);
+    assert!(tot.by_model.is_empty() && tot.by_project.is_empty());
+    assert_eq!(report::running_excluded(&idx, true, at, 120), 1)
 }
 
 /// An index belongs to one projects folder; another folder is refused and nothing is cleared.
@@ -473,19 +473,16 @@ fn a_fork_counts_only_what_it_did_itself_in_tokens_and_on_its_own_days() {
     let t = report::totals(&idx, true);
     assert_eq!(t.by_model["claude-sonnet-4-6"].input, 1_100_000);
     let cost = report::cost_totals(&idx, "2027-01-01T00:00:00Z", 120, true);
-    let day = |k: &str| {
-        cost.by_day
-            .iter()
-            .find(|(d, _)| d.ends_with(k))
-            .map(|(_, g)| g.cost_usd.unwrap())
-    };
+    // the days are local days: name them the way the data layer does, whatever the machine's zone
+    let d1 = kit_usage::transcript::local_day("2026-12-01T10:00:00Z").unwrap();
+    let d2 = kit_usage::transcript::local_day("2026-12-10T10:00:00Z").unwrap();
     assert!(
-        (day("-01").unwrap() - 3.0).abs() < 1e-9,
+        (cost.by_day[&d1].cost_usd.unwrap() - 3.0).abs() < 1e-9,
         "{:?}",
         cost.by_day
     );
     assert!(
-        (day("-10").unwrap() - 0.3).abs() < 1e-9,
+        (cost.by_day[&d2].cost_usd.unwrap() - 0.3).abs() < 1e-9,
         "{:?}",
         cost.by_day
     );

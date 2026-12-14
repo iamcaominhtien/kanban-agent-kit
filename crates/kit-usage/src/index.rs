@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-pub const INDEX_VERSION: u32 = 6;
+pub const INDEX_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Entry {
@@ -25,6 +25,9 @@ pub struct Entry {
     /// another of the same size or larger has a different start and is read again from 0.
     #[serde(default)]
     pub head: (u64, u64),
+    /// For a subagent file: `finished` from its `meta.json`, when it says.
+    #[serde(default)]
+    pub finished: Option<bool>,
 }
 
 fn fnv_bytes(b: &[u8]) -> u64 {
@@ -293,6 +296,7 @@ fn new_entry(rel: &str, abs: &Path) -> Entry {
                     .get("agentType")
                     .and_then(|x| x.as_str())
                     .map(crate::transcript::clean_name);
+                e.finished = v.get("finished").and_then(|x| x.as_bool());
             }
         }
     }

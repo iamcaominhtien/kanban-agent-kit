@@ -607,7 +607,7 @@ fn loaded_rows_count_sessions() {
         (
             rows[0].used,
             rows[0].used_in_sessions,
-            rows[0].loaded_in_sessions
+            rows[0].sessions_read
         ),
         (3, 2, 3)
     );
@@ -615,7 +615,7 @@ fn loaded_rows_count_sessions() {
         (
             rows[1].used,
             rows[1].used_in_sessions,
-            rows[1].loaded_in_sessions
+            rows[1].sessions_read
         ),
         (0, 0, 3)
     );
@@ -722,4 +722,242 @@ fn the_date_flag_and_the_day_bucket_agree() {
         let label = bucket_day_label(&utc_bucket(ts).unwrap());
         assert_eq!(date_is_suspect(ts), label == "check date", "{ts}");
     }
+}
+
+fn raw_assistant(sid: &str, id: &str, ts: &str, extra: &str, model: &str, content: &str) -> String {
+    format!(
+        r#"{{"type":"assistant",{extra}"sessionId":"{sid}","cwd":"/w/p","timestamp":"{ts}","message":{{"id":"{id}","model":"{model}","content":{content},"usage":{{"input_tokens":1,"output_tokens":1}}}}}}"#
+    )
+}
+
+/// Advisor: an API error, a tool call that never got its result and a failed hook are not clean endings.
+#[test]
+fn an_api_error_a_dangling_tool_call_and_a_failed_hook_are_not_clean() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    write(
+        d.path(),
+        "-p/ok.jsonl",
+        &[rec("ok", "m1", "2026-11-01T10:00:00Z", m, 1, "/w/p")],
+    );
+    write(
+        d.path(),
+        "-p/apierr.jsonl",
+        &[
+            rec("apierr", "m2", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            raw_assistant(
+                "apierr",
+                "m3",
+                "2026-11-01T10:00:10Z",
+                r#""isApiErrorMessage":true,"#,
+                "<synthetic>",
+                r#"[{"type":"text","text":"API Error: 500"}]"#,
+            ),
+        ],
+    );
+    write(
+        d.path(),
+        "-p/dangling.jsonl",
+        &[raw_assistant(
+            "dangling",
+            "m4",
+            "2026-11-01T10:00:00Z",
+            "",
+            m,
+            r#"[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]"#,
+        )],
+    );
+    let hook = r#"{"type":"system","subtype":"stop_hook_summary","sessionId":"hooked","timestamp":"2026-11-01T10:00:20Z","hookCount":1,"hookErrors":["x"]}"#;
+    write(
+        d.path(),
+        "-p/hooked.jsonl",
+        &[
+            rec("hooked", "m5", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            hook.to_string(),
+        ],
+    );
+    // a tool call that did get its result and then a final answer: clean
+    let result = r#"{"type":"user","sessionId":"answered","cwd":"/w/p","timestamp":"2026-11-01T10:00:05Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}"#;
+    write(
+        d.path(),
+        "-p/answered.jsonl",
+        &[
+            raw_assistant(
+                "answered",
+                "m6",
+                "2026-11-01T10:00:00Z",
+                "",
+                m,
+                r#"[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]"#,
+            ),
+            result.to_string(),
+            rec("answered", "m7", "2026-11-01T10:00:10Z", m, 1, "/w/p"),
+        ],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2027-01-01T00:00:00Z", 120);
+    let ec = |id: &str| {
+        rows.iter()
+            .find(|r| r.session_id == id)
+            .unwrap()
+            .ended_cleanly
+    };
+    assert_eq!(ec("ok"), Some(true));
+    assert_eq!(ec("answered"), Some(true));
+    assert_eq!(ec("apierr"), Some(false));
+    assert_eq!(ec("dangling"), Some(false));
+    assert_eq!(ec("hooked"), Some(false));
+}
+
+/// TC-36: a file whose last line is cut off is not judged.
+#[test]
+fn a_cut_off_last_line_has_no_ended_cleanly() {
+    let (_d, root) = {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("-p");
+        std::fs::create_dir_all(&p).unwrap();
+        let full = rec(
+            "cut",
+            "m1",
+            "2026-11-01T10:00:00Z",
+            "claude-sonnet-4-6",
+            1,
+            "/w/p",
+        );
+        std::fs::write(p.join("cut.jsonl"), format!("{full}\n{}", &full[..40])).unwrap();
+        let r = d.path().to_path_buf();
+        (d, r)
+    };
+    let rows = report::sessions(&refreshed(&root), "2027-01-01T00:00:00Z", 120);
+    assert_eq!(rows[0].ended_cleanly, None);
+}
+
+/// Advisor: the sandbox filter and the project of a subagent follow its main transcript.
+#[test]
+fn a_subagent_follows_its_mains_sandbox_status_and_orphans_have_an_unknown_cost() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    // a sandbox main whose subagent runs in a real-looking worktree
+    write(
+        d.path(),
+        "-tmp-x/s1.jsonl",
+        &[rec(
+            "s1",
+            "m1",
+            "2026-11-01T10:00:00Z",
+            m,
+            1000,
+            "/private/tmp/x",
+        )],
+    );
+    write(
+        d.path(),
+        "-tmp-x/s1/subagents/agent-a.jsonl",
+        &[rec(
+            "s1",
+            "m2",
+            "2026-11-01T10:00:00Z",
+            m,
+            500,
+            "/w/real/.claude/worktrees/a",
+        )],
+    );
+    // a real project with an orphan subagent folder
+    write(
+        d.path(),
+        "-w-p/s2.jsonl",
+        &[rec("s2", "m3", "2026-11-01T10:00:00Z", m, 1000, "/w/p")],
+    );
+    write(
+        d.path(),
+        "-w-p/orph/subagents/agent-x.jsonl",
+        &[rec("orph", "m4", "2026-11-01T10:00:00Z", m, 1000, "/w/p")],
+    );
+    write(
+        d.path(),
+        "-w-p/orph/subagents/agent-x.meta.json",
+        &["{\"agentType\":\"Explore\"}".to_string()],
+    );
+    let idx = refreshed(d.path());
+    let hidden = report::totals(&idx, false);
+    assert_eq!(
+        hidden.by_project.keys().collect::<Vec<_>>(),
+        vec!["/w/p"],
+        "no sandbox project in the default report"
+    );
+    let c = report::cost_totals(&idx, "2027-01-01T00:00:00Z", 120, false);
+    assert_eq!(c.by_project.keys().collect::<Vec<_>>(), vec!["/w/p"]);
+    // the orphan's tokens are in the group, and the group says a part has no price
+    assert_eq!(hidden.by_project["/w/p"].input, 2000);
+    assert_eq!(c.by_project["/w/p"].unpriced, 1);
+    assert_eq!(c.by_agent["Explore"].unpriced, 1);
+    assert!(c.by_agent["Explore"].cost_usd.is_none());
+}
+
+/// Advisor: a main transcript with nothing read does not make its subagents a priced ghost.
+#[test]
+fn a_zero_byte_main_with_subagents_is_an_orphan_row() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    write(d.path(), "-w-q/zero.jsonl", &[]);
+    std::fs::write(d.path().join("-w-q/zero.jsonl"), b"").unwrap();
+    write(
+        d.path(),
+        "-w-q/zero/subagents/agent-y.jsonl",
+        &[rec("zero", "m1", "2026-11-01T10:00:00Z", m, 1000, "/w/q")],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2027-01-01T00:00:00Z", 120);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].orphan);
+}
+
+/// TC-70: without a breakdown in both runs there are no per-piece changes either.
+#[test]
+fn compare_without_a_breakdown_lists_no_pieces() {
+    let mut s = kit_usage::runs::RunStore::default();
+    let piece = |t| kit_usage::runs::Piece {
+        kind: "mcp".into(),
+        name: "k".into(),
+        tokens: t,
+    };
+    let a = s.add("t", "A", 100, "model", vec![]);
+    let b = s.add("t", "B", 107, "model", vec![piece(7)]);
+    let c = s.compare(a, b).unwrap();
+    assert_eq!(c.delta, 7);
+    assert!(c.changes.is_empty() && c.biggest.is_none() && c.pieces_delta.is_none());
+}
+
+/// TC-13: a session says whether a model of it has no price; a date that is not a date has no price.
+#[test]
+fn unknown_model_and_check_date_flags() {
+    let d = tempfile::tempdir().unwrap();
+    write(
+        d.path(),
+        "-p/s1.jsonl",
+        &[rec(
+            "s1",
+            "m1",
+            "2026-11-01T10:00:00Z",
+            "gpt-weird-9",
+            10,
+            "/w/p",
+        )],
+    );
+    write(
+        d.path(),
+        "-q/s2.jsonl",
+        &[rec(
+            "s2",
+            "m2",
+            "1970-01-01T00:00:00Z",
+            "claude-sonnet-4-6",
+            10,
+            "/w/q",
+        )],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2027-01-01T00:00:00Z", 120);
+    let s1 = rows.iter().find(|r| r.session_id == "s1").unwrap();
+    assert!(s1.has_unknown_model_cost);
+    // a clock gone wrong has no price row either
+    let s2 = rows.iter().find(|r| r.session_id == "s2").unwrap();
+    assert_eq!((s2.cost.usd, s2.cost.source), (None, "unknown"));
 }

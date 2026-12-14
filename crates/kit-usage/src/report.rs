@@ -114,6 +114,10 @@ pub const PRICES: &[Price] = &[
 /// (`YYYY-MM-DD`). None when the model is unknown or no row is valid yet on that day: such a
 /// session is "not priced", never priced with a rate that did not exist.
 pub fn price_for_in<'a>(table: &'a [Price], model: &str, day: &str) -> Option<&'a Price> {
+    // a day that is not a date (`check date`, a clock gone wrong) has no price
+    if !day.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
     let longest = table
         .iter()
         .filter(|p| model.starts_with(p.prefix))
@@ -162,7 +166,7 @@ pub struct Cost {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_table_date: Option<&'static str>,
     pub usd: Option<f64>,
-    /// "cost-state", "estimate" (price table) or "pending" (a running session) or "unknown".
+    /// "cost-state", "estimate" (price table), "pending" (a running session), "unknown" (no price) or "no-usage".
     pub source: &'static str,
 }
 
@@ -187,8 +191,9 @@ pub struct SessionRow {
     pub agents: usize,
     /// Lines of the main transcript that were not readable records.
     pub skipped_lines: u64,
-    /// The last assistant turn was not followed by a tool error or an interrupt (build decision 10).
-    /// None while the session runs or when it has no assistant turn: not counted, not "failed".
+    /// The last assistant turn was not an API error, not a call that never got its result, and not
+    /// followed by a tool error, an interrupt or a failed hook (build decision 10). None while the
+    /// session runs, when its last line is cut off, or when it has no assistant turn: not counted, not "failed".
     pub ended_cleanly: Option<bool>,
     /// The main transcript is gone; only its subagent files are left (cost-state included).
     pub orphan: bool,
@@ -197,6 +202,8 @@ pub struct SessionRow {
     /// Models with real usage that the price table does not know. Without a cost-state the session
     /// then has no estimate at all ("not priced"); with one, its cost is exact and includes them.
     pub unpriced_models: usize,
+    /// `unpriced_models > 0`: the estimate of this session (if any) leaves a model out.
+    pub has_unknown_model_cost: bool,
     /// None when the version did not record them (never shown as 0).
     pub lines_added: Option<u64>,
     pub lines_removed: Option<u64>,
@@ -285,8 +292,9 @@ pub(crate) fn is_running(e: &Entry, now_iso: &str, window_s: i64) -> bool {
             .is_some_and(|l| secs_between(l, now_iso).is_some_and(|d| d >= 0 && d <= window_s))
 }
 
-/// A session is running when its transcript changed in the last `window_s` seconds before `now_epoch`.
-/// `mtime_of` gives the file time; kept as a closure so tests need no real clock.
+/// One row per main transcript (and per subagent folder whose main transcript is gone), newest first.
+/// A session is running when its last record is not older than `window_s` seconds before `now_iso`
+/// and it did not end with a cost-state (the clock is a parameter so tests need no real time).
 pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
     let mut agents: BTreeMap<&str, usize> = BTreeMap::new();
     let mut sub_tokens: BTreeMap<&str, ModelTotals> = BTreeMap::new();
@@ -345,12 +353,14 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             running,
             sandbox: is_sandbox(a.cwd.as_deref()),
             skipped_lines: a.skipped_lines,
-            ended_cleanly: (!running && a.had_assistant).then_some(!a.pending_issue),
+            ended_cleanly: (!running && a.had_assistant && e.size <= a.offset)
+                .then_some(!a.pending_issue && !a.tool_pending),
             orphan: false,
             date_suspect: a
                 .first_ts
                 .as_deref()
                 .is_some_and(crate::transcript::date_is_suspect),
+            has_unknown_model_cost: false, // set below from unpriced_models
             unpriced_models: {
                 let mut set = std::collections::BTreeSet::new();
                 for f in std::iter::once(e).chain(
@@ -374,7 +384,7 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
     let mains: std::collections::BTreeSet<&str> = idx
         .files
         .values()
-        .filter(|e| !e.agg.is_subagent)
+        .filter(|e| !e.agg.is_subagent && e.agg.offset > 0)
         .map(|e| e.agg.session_id.as_str())
         .collect();
     for (parent, files) in &sub_files {
@@ -416,14 +426,21 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             lines_removed: None,
             compactions: 0,
             deleted: true,
-            running: false,
+            // a subagent still writing, and not marked finished, is running even without its main file
+            running: files
+                .iter()
+                .any(|f| is_running(f, now_iso, window_s) && f.finished != Some(true)),
             sandbox: is_sandbox(first.agg.cwd.as_deref()),
             skipped_lines: 0,
             ended_cleanly: None,
             orphan: true,
             date_suspect: false,
             unpriced_models: 0,
+            has_unknown_model_cost: false,
         });
+    }
+    for r in rows.iter_mut() {
+        r.has_unknown_model_cost = r.unpriced_models > 0;
     }
     rows.sort_by(|x, y| y.last_ts.cmp(&x.last_ts));
     rows
@@ -510,34 +527,70 @@ pub struct Totals {
 }
 
 pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
+    // nothing is running at the end of time
+    totals_at(idx, include_sandbox, "9999-12-31T00:00:00Z", 0)
+}
+
+/// The session ids that are running at `now_iso`, with the sandbox filter applied.
+fn running_ids<'a>(
+    idx: &'a Index,
+    include_sandbox: bool,
+    now_iso: &str,
+    window_s: i64,
+) -> std::collections::BTreeSet<&'a str> {
+    idx.files
+        .values()
+        .filter(|e| {
+            !e.agg.is_subagent
+                && (include_sandbox || !is_sandbox(e.agg.cwd.as_deref()))
+                && is_running(e, now_iso, window_s)
+        })
+        .map(|e| e.agg.session_id.as_str())
+        .collect()
+}
+
+/// How many running sessions a report leaves out (their usage is not final).
+pub fn running_excluded(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i64) -> usize {
+    running_ids(idx, include_sandbox, now_iso, window_s).len()
+}
+
+/// Totals without the sessions that are running at `now_iso` (a running session is not final), and
+/// with the sandbox filter decided by the session's main transcript (its subagents follow it).
+pub fn totals_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i64) -> Totals {
     let mut t = Totals::default();
-    // a subagent belongs to its main session's project (as its cost does); an orphan keeps its own
-    let main_key: BTreeMap<&str, String> = idx
+    // a subagent belongs to its main session's project and sandbox status; an orphan keeps its own
+    let mains: BTreeMap<&str, &Entry> = idx
         .files
         .values()
         .filter(|e| !e.agg.is_subagent)
-        .map(|e| (e.agg.session_id.as_str(), project_key(e)))
+        .map(|e| (e.agg.session_id.as_str(), e))
         .collect();
-    for e in idx
-        .files
-        .values()
-        .filter(|e| include_sandbox || !is_sandbox(e.agg.cwd.as_deref()))
-    {
+    let running = running_ids(idx, true, now_iso, window_s);
+    for e in idx.files.values() {
+        let owner = e
+            .parent_session
+            .as_deref()
+            .and_then(|p| mains.get(p).copied())
+            .unwrap_or(e);
+        let sid = if e.agg.is_subagent {
+            e.parent_session.as_deref().unwrap_or("")
+        } else {
+            e.agg.session_id.as_str()
+        };
+        if (!include_sandbox && is_sandbox(owner.agg.cwd.as_deref())) || running.contains(sid) {
+            continue;
+        }
         let key = if e.agg.is_subagent {
             e.agent_type.clone().unwrap_or_else(|| "unknown".into())
         } else {
             "main".into()
         };
+        let pk = project_key(owner);
         for (m, mt) in &e.agg.models {
             t.by_model.entry(m.clone()).or_default().add(mt);
             t.by_agent.entry(key.clone()).or_default().add(mt);
             // the project's tokens include its subagents, as its cost does
-            let pk = e
-                .parent_session
-                .as_deref()
-                .and_then(|p| main_key.get(p).cloned())
-                .unwrap_or_else(|| project_key(e));
-            t.by_project.entry(pk).or_default().add(mt);
+            t.by_project.entry(pk.clone()).or_default().add(mt);
         }
         for (bucket, ms) in &e.agg.days {
             let d = crate::transcript::bucket_day_label(bucket);
@@ -638,8 +691,11 @@ pub fn cost_totals(idx: &Index, now_iso: &str, window_s: i64, include_sandbox: b
         if a.session_id.is_empty() || (!include_sandbox && is_sandbox(a.cwd.as_deref())) {
             continue;
         }
+        if is_running(e, now_iso, window_s) {
+            continue; // a running session is left out of every report (its usage is not final)
+        }
         let sub_list: &[&Entry] = subs.get(a.session_id.as_str()).map_or(&[][..], |v| v);
-        let cost = session_cost(e, sub_list, is_running(e, now_iso, window_s));
+        let cost = session_cost(e, sub_list, false);
         let pending = cost.source == "pending"; // a running session has no cost anywhere, not even by model
         let own: Vec<&Entry> = std::iter::once(e).chain(sub_list.iter().copied()).collect();
         project
@@ -752,6 +808,37 @@ pub fn cost_totals(idx: &Index, now_iso: &str, window_s: i64, include_sandbox: b
             .entry("main".into())
             .or_default()
             .add(cost.usd.map(|c| (c - sub_sum).max(0.0)), cost.source);
+    }
+    // Subagent folders whose main transcript is gone: their tokens are in the token groups, and
+    // their cost is unknown (the main cost-state went with the transcript): never a bare zero.
+    let mains: std::collections::BTreeSet<&str> = idx
+        .files
+        .values()
+        .filter(|e| !e.agg.is_subagent && e.agg.offset > 0)
+        .map(|e| e.agg.session_id.as_str())
+        .collect();
+    for (parent, files) in &subs {
+        if mains.contains(parent) || (!include_sandbox && is_sandbox(files[0].agg.cwd.as_deref())) {
+            continue;
+        }
+        if files
+            .iter()
+            .any(|f| is_running(f, now_iso, window_s) && f.finished != Some(true))
+        {
+            continue;
+        }
+        project
+            .entry(project_key(files[0]))
+            .or_default()
+            .add(None, "unknown");
+        for f in files {
+            let key = f.agent_type.clone().unwrap_or_else(|| "unknown".into());
+            agent.entry(key).or_default().add(None, "unknown");
+        }
+        estimate_all(files.iter().copied(), |d, m, _| {
+            model.entry(m.to_string()).or_default().add(None, "unknown");
+            day.entry(d.to_string()).or_default().add(None, "unknown");
+        });
     }
     let fin = |m: BTreeMap<String, Acc>| m.into_iter().map(|(k, v)| (k, v.done())).collect();
     CostTotals {

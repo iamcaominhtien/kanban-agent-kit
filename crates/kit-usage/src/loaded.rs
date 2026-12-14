@@ -15,9 +15,9 @@ pub struct Row {
     pub used: u64,
     /// Another loaded item spells the same in tool names (`my-server` and `my_server`): the count is shared, not exact.
     pub ambiguous: bool,
-    /// In how many of the sessions read the item was loaded (its tokens were in the start context).
-    pub loaded_in_sessions: usize,
-    /// In how many of them it was called at least once.
+    /// How many sessions were read in all (the same on every row): `used_in_sessions` is a share of it.
+    pub sessions_read: usize,
+    /// In how many of them the item was called at least once.
     pub used_in_sessions: usize,
     pub controllable: String,
 }
@@ -108,8 +108,11 @@ fn per_session(idx: &Index) -> Vec<(Counts, Counts, Counts)> {
         } else {
             e.agg.session_id.clone()
         };
-        if key.is_empty() {
-            continue;
+        if key.is_empty()
+            || (!e.agg.is_subagent && e.agg.offset == 0)
+            || crate::report::is_sandbox(e.agg.cwd.as_deref())
+        {
+            continue; // not a session read (nothing in it, or a sandbox run)
         }
         let c = by.entry(key).or_default();
         for (k, v) in &e.agg.tools {
@@ -155,8 +158,7 @@ pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
                 scope: i.scope.clone(),
                 est_tokens: i.est_tokens,
                 used,
-                // the item is part of the start context of every session read
-                loaded_in_sessions: sessions.len(),
+                sessions_read: sessions.len(),
                 used_in_sessions,
                 controllable: i.controllable.clone(),
             }

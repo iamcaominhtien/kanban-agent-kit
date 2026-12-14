@@ -320,3 +320,62 @@ fn an_index_that_cannot_be_read_is_left_alone() {
     assert!(se(&o).contains("cannot read the index"), "{}", se(&o));
     assert_eq!(std::fs::read(&idx).unwrap(), before);
 }
+
+/// TC-37, TC-55: running sessions are left out of the report and counted; skipped lines name their file.
+#[cfg(unix)]
+#[test]
+fn the_report_counts_running_sessions_it_leaves_out_and_warnings_name_the_file() {
+    let sb = Sb::new();
+    let d = projects();
+    // a session written just now: it runs
+    let now = {
+        let s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let o = std::process::Command::new("date")
+            .args(["-u", "-r", &s.to_string(), "+%Y-%m-%dT%H:%M:%SZ"])
+            .output();
+        match o {
+            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            _ => String::from_utf8_lossy(
+                &std::process::Command::new("date")
+                    .args(["-u", "-d", &format!("@{s}"), "+%Y-%m-%dT%H:%M:%SZ"])
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .trim()
+            .to_string(),
+        }
+    };
+    std::fs::create_dir_all(d.path().join("-live")).unwrap();
+    std::fs::write(
+        d.path().join("-live/live.jsonl"),
+        format!("{}\nnot json\n", line("live", &now)),
+    )
+    .unwrap();
+    let v = sb.json(&[
+        "usage",
+        "--projects",
+        d.path().to_str().unwrap(),
+        "--no-index",
+        "--json",
+        "report",
+        "--by",
+        "model",
+    ]);
+    assert_eq!(v["running_excluded"], 1);
+    // only the finished session's 1000 tokens are in the totals
+    assert_eq!(v["groups"]["claude-sonnet-4-6"]["input"], 1000);
+    let s = sb.json(&[
+        "usage",
+        "--projects",
+        d.path().to_str().unwrap(),
+        "--no-index",
+        "--json",
+        "sessions",
+    ]);
+    assert_eq!(s["warnings"][0]["file"], "-live/live.jsonl");
+    assert_eq!(s["warnings"][0]["lines"], 1);
+}

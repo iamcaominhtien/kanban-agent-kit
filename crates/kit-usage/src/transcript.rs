@@ -77,6 +77,31 @@ impl ModelTotals {
     }
 }
 
+fn is_api_error(v: &Value) -> bool {
+    let m = v.get("message");
+    v.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
+        || (m.and_then(|m| m.get("model")).and_then(Value::as_str) == Some("<synthetic>")
+            && m.and_then(|m| m.get("content"))
+                .and_then(Value::as_array)
+                .is_some_and(|c| {
+                    c.iter().any(|b| {
+                        b.get("text")
+                            .and_then(Value::as_str)
+                            .is_some_and(|t| t.starts_with("API Error"))
+                    })
+                }))
+}
+
+fn has_tool_use(v: &Value) -> bool {
+    v.get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .is_some_and(|c| {
+            c.iter()
+                .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+        })
+}
+
 /// One `cost-state` record. The values are cumulative for the session so far.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CostState {
@@ -134,9 +159,13 @@ pub struct SessionAgg {
     /// An assistant turn was written at least once.
     #[serde(default)]
     pub had_assistant: bool,
-    /// After the last assistant turn came a tool error or an interrupt: the session did not end cleanly.
+    /// The last turn is an API error, or after the last assistant turn came a tool error, an
+    /// interrupt or a failed hook: the session did not end cleanly.
     #[serde(default)]
     pub pending_issue: bool,
+    /// The last assistant turn called a tool whose result never came (the process was killed mid-tool).
+    #[serde(default)]
+    pub tool_pending: bool,
     /// Bytes of complete lines already read.
     pub offset: u64,
     /// Notable moments for the Session timeline: (ISO time, kind). Kinds: "hook", "hook_failed",
@@ -287,7 +316,9 @@ impl SessionAgg {
         match ty {
             "assistant" => {
                 self.had_assistant = true;
-                self.pending_issue = false;
+                // an API error is written as a synthetic assistant turn: the error itself
+                self.pending_issue = is_api_error(v);
+                self.tool_pending = has_tool_use(v);
                 self.assistant(v)
             }
             "user" => self.user(v),
@@ -455,6 +486,9 @@ impl SessionAgg {
             b.get("type").and_then(Value::as_str) == Some("text")
                 && b.get("text").and_then(Value::as_str).is_some_and(marker)
         });
+        if !results.is_empty() {
+            self.tool_pending = false;
+        }
         if errs > 0 || interrupted {
             self.pending_issue = true;
         }
@@ -518,6 +552,9 @@ impl SessionAgg {
                     .and_then(Value::as_array)
                     .map_or(0, |a| a.len() as u64);
                 self.event(v, if bad > 0 { "hook_failed" } else { "hook" });
+                if bad > 0 {
+                    self.pending_issue = true; // a hook failed after the last assistant turn
+                }
                 self.hooks_failed = self.hooks_failed.saturating_add(bad);
                 self.hooks_ok = self.hooks_ok.saturating_add(n.saturating_sub(bad));
             }

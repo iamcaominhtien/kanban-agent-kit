@@ -210,6 +210,15 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         let q = shell_quote(p);
         eprintln!("warning: cannot read {p}: it is not counted. Give yourself read access (chmod u+rX {q}) to count it.");
     }
+    let skipped_files: Vec<(String, u64)> = idx
+        .files
+        .iter()
+        .filter(|(_, e)| e.agg.skipped_lines > 0 && !e.deleted)
+        .map(|(k, e)| (k.clone(), e.agg.skipped_lines))
+        .collect();
+    for (f, n) in skipped_files.iter().take(10) {
+        eprintln!("warning: {n} line(s) of {f} could not be read as records and were skipped");
+    }
     match &a.what {
         UsageCmd::Sessions => {
             let now = now_iso();
@@ -223,11 +232,9 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             if total == 0 && projects_found == 0 {
                 eprintln!("no transcripts found at {}", root.display());
             }
-            if rows_skipped > 0 {
-                eprintln!("{rows_skipped} line(s) of the transcripts could not be read as records and were skipped");
-            }
+
             if json_out {
-                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "unreadable_paths": stats.unreadable_paths, "skipped_lines": rows_skipped, "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
+                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "unreadable_paths": stats.unreadable_paths, "skipped_lines": rows_skipped, "warnings": skipped_files.iter().map(|(f, n)| json!({"file": f, "kind": "skipped_lines", "lines": n})).collect::<Vec<_>>(), "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
             } else {
                 println!(
@@ -247,8 +254,14 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                         (Some(u), "estimate") => format!("est. ${u:.2}"),
                         (Some(u), _) => format!("${u:.2}"),
                         (None, "pending") => "pending".into(),
+                        (None, "unknown") if r.orphan => "main transcript deleted".into(),
                         (None, "unknown") => kit_usage::NOT_PRICED.into(),
+                        (None, "no-usage") => "no usage".into(),
                         _ => "not recorded".into(),
+                    };
+                    let cost = match r.cost.note {
+                        Some(n) if r.cost.source == "cost-state" => format!("{cost} ({n})"),
+                        _ => cost,
                     };
                     println!(
                         "{}  {:>12} tokens  {:>12}  {}",
@@ -297,6 +310,12 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                     f(i.friction_per_100)
                 );
                 println!("hooks: {} ok, {} failed", i.hooks_ok, i.hooks_failed);
+                println!(
+                    "ended cleanly: {} of {} finished sessions ({})",
+                    i.ended_cleanly,
+                    i.finished_sessions,
+                    f(i.ended_cleanly_rate.map(|r| r * 100.0)) + "%"
+                );
             }
         }
         UsageCmd::Context {
@@ -340,8 +359,10 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         }
         UsageCmd::Ai { what } => ai(&home, &root, &idx, what)?,
         UsageCmd::Report { by } => {
-            let t = report::totals(&idx, a.include_sandbox);
-            let c = report::cost_totals(&idx, &now_iso(), 120, a.include_sandbox);
+            let now = now_iso();
+            let t = report::totals_at(&idx, a.include_sandbox, &now, 120);
+            let c = report::cost_totals(&idx, &now, 120, a.include_sandbox);
+            let excluded = report::running_excluded(&idx, a.include_sandbox, &now, 120);
             let (name, m, cm) = match by {
                 By::Project => ("project", &t.by_project, &c.by_project),
                 By::Model => ("model", &t.by_model, &c.by_model),
@@ -360,6 +381,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                     } else {
                         g["cost_usd"] = json!(null);
                         g["cost_source"] = json!("unknown");
+                        g["unpriced"] = json!(0);
                     }
                     groups.insert(k.clone(), g);
                 }
@@ -373,11 +395,19 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                 println!(
                     "{}",
                     serde_json::to_string_pretty(
-                        &json!({ "schema": 1, "by": name, "timezone": timezone_info(), "groups": groups })
+                        &json!({ "schema": 1, "by": name, "timezone": timezone_info(), "running_excluded": excluded, "groups": groups })
                     )
                     .unwrap()
                 );
             } else {
+                if m.is_empty() {
+                    eprintln!("no transcripts found at {}", root.display());
+                }
+                if excluded > 0 {
+                    println!(
+                        "{excluded} running session(s) are not included: their usage is not final"
+                    );
+                }
                 for (k, v) in m {
                     let cost = match cm.get(k).and_then(|c| c.cost_usd) {
                         Some(u) => format!("${u:.2}"),
@@ -398,7 +428,6 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     Ok(())
 }
 
-/// The time zone the days of a report are cut in: its name (`TZ`, when set) and its UTC offset now.
 /// The zone name the system clock is set to (`/etc/localtime` points into a zoneinfo folder), when it says.
 fn system_zone_name() -> Option<String> {
     let l = std::fs::read_link("/etc/localtime").ok()?;
@@ -406,6 +435,8 @@ fn system_zone_name() -> Option<String> {
     s.split_once("zoneinfo/").map(|(_, z)| z.to_string())
 }
 
+/// The time zone the days of a report are cut in: its name (`TZ`, else the system zone) and its UTC
+/// offset now (daylight saving moves it for dates in the other half of the year).
 fn timezone_info() -> serde_json::Value {
     let offset = chrono::Local::now().offset().local_minus_utc() / 60;
     json!({
