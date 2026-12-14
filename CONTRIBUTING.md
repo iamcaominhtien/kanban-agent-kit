@@ -66,7 +66,7 @@ The merged commit of a pull request **is** the release, so a pull request that r
 
    It reads the PR's title and description with `gh`, works out the version from the last
    `vX.Y.Z` tag and the title (the table above), writes it into `Cargo.toml` (the workspace
-   version both crates inherit) and the two workspace entries of `Cargo.lock`, and writes the
+   version the crates inherit) and the workspace entries of `Cargo.lock`, and writes the
    section of `CHANGELOG.md`: the PR under its title, with its **Release notes**, and the PRs
    merged since the last release that did not bump the version. Commit it
    (`chore(release): vX.Y.Z`) and push. Without `gh`: `--title "feat: …" --notes-file notes.md`.

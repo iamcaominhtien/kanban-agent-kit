@@ -43,13 +43,13 @@ REPO = "iamcaominhtien/kanban-agent-kit"
 MAIN = "origin/main"
 #: Files that hold the version, with the pattern of the line that holds it.
 #: `Cargo.toml` has one `version = "..."` at the start of a line: `[workspace.package]`,
-#: which both crates inherit. `Cargo.lock` repeats it for the two workspace crates
+#: which both crates inherit. `Cargo.lock` repeats it for the workspace crates
 #: (see `set_lock_version`), so it is checked and rewritten with them.
 VERSION_FILES = {
     "Cargo.toml": r'(?m)^(version = ")([^"]+)(")',
 }
 #: The workspace crates whose entries in Cargo.lock carry the version.
-LOCK_CRATES = ("kit-core", "kit-cli")
+LOCK_CRATES = ("kit-core", "kit-cli", "kit-usage")
 CHANGELOG = "CHANGELOG.md"
 CHANGELOG_HEADER = """# Changelog
 
