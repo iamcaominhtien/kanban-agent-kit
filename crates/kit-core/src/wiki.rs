@@ -503,6 +503,9 @@ pub fn undo(env: &Env) -> Result<String> {
             "another `wiki` run is going on: wait for it".into(),
         ));
     };
+    if git(&dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+        return Err(KitError::User("no distill run is left to undo".into()));
+    }
     // what a run that stopped midway left is a run of its own, and the newest one to take back
     let dirty = git(&dir, &["status", "--porcelain"]).map_err(KitError::Io)?;
     if !dirty.is_empty() {
@@ -619,7 +622,10 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                 // document at the old path can never take it over
                 let new_page = format!("pages/{}.md", slug(&f.path));
                 let (pp, np) = (wdir.join(&page), wdir.join(&new_page));
-                let moved = if let Ok(t) = std::fs::read_to_string(&pp) {
+                let moved = if page_shared(&idx, &new_page, &f.path) {
+                    // another source already owns that file
+                    false
+                } else if let Ok(t) = std::fs::read_to_string(&pp) {
                     let t = t.replacen(
                         &format!("source: {}\n", one_line(&from, 300)),
                         &format!("source: {}\n", one_line(&f.path, 300)),
@@ -627,8 +633,12 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                     );
                     std::fs::write(&np, t).is_ok()
                 } else {
-                    // a run that stopped after the move: the new page is already there
-                    np.is_file()
+                    // a run that stopped after the move: the new page is already there, and it
+                    // is this document's, in this state
+                    std::fs::read_to_string(&np).is_ok_and(|t| {
+                        t.contains(&format!("source: {}\n", one_line(&f.path, 300)))
+                            && t.contains(&format!("source_sha: {}\n", f.sha))
+                    })
                 };
                 if moved {
                     if np != pp && !page_shared(&idx, &page, &f.path) {
@@ -639,7 +649,7 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                     // no page to follow: the document is distilled again
                     v = json!({"sha": "", "page": null});
                     rep.notes.push(format!(
-                        "{}: its page was missing, so it is distilled again",
+                        "{}: its page could not follow it, so it is distilled again",
                         f.path
                     ));
                     idx.insert(f.path.clone(), v);

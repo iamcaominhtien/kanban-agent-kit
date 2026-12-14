@@ -2389,3 +2389,82 @@ fn an_unreadable_folder_keeps_its_pages_and_undo_takes_what_a_killed_run_left() 
     w.ok(&["wiki", "undo"]);
     assert!(!stray.exists());
 }
+
+#[test]
+fn undo_before_any_run_leaves_the_pages_folder_as_it_is_and_a_taken_page_name_is_not_shared() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    w.ok(&["wiki", "catalog"]);
+    let d = wiki_dir_of(&w);
+    for args in [
+        vec!["init", "-q"],
+        vec!["symbolic-ref", "HEAD", "refs/heads/distill"],
+    ] {
+        Command::new("git")
+            .arg("-C")
+            .arg(&d)
+            .args(args)
+            .status()
+            .unwrap();
+    }
+    fs::write(d.join(".gitignore"), "catalog.json\n*.tmp\n").unwrap();
+    assert_eq!(w.kk(&["wiki", "undo"]).status.code(), Some(2));
+    assert!(d.join(".gitignore").exists());
+    // a page name that another source already points at
+    fs::remove_dir_all(&d).unwrap();
+    for (n, doc) in [("a", "docs/a.md"), ("c", "docs/c.md"), ("x", "docs/x.md")] {
+        wiki_doc(
+            &w,
+            doc,
+            &format!("# {n}\nThe installer {n} must run first, always.\n"),
+        );
+    }
+    for (i, n) in ["a", "c", "x"].iter().enumerate() {
+        one_sentence(
+            &w,
+            i as u32 + 1,
+            "Run it first.",
+            &format!("The installer {n} must run first, always."),
+        );
+    }
+    w.ok(&["wiki", "distill", "--yes"]);
+    let pages = w.ok(&["wiki", "pages"]);
+    let x_page = pages
+        .lines()
+        .find(|l| l.ends_with("docs/x.md"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    fs::remove_file(w.sb.proj().join("docs/x.md")).unwrap();
+    w.ok(&["wiki", "distill", "--yes"]);
+    let ip = wiki_dir_of(&w).join("index.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&ip).unwrap()).unwrap();
+    v["sources"]["docs/c.md"]["page"] = json!(x_page);
+    fs::write(&ip, v.to_string()).unwrap();
+    fs::rename(w.sb.proj().join("docs/a.md"), w.sb.proj().join("docs/x.md")).unwrap();
+    one_sentence(
+        &w,
+        4,
+        "Run it first.",
+        "The installer a must run first, always.",
+    );
+    let o = w.ok(&["wiki", "distill", "--yes"]);
+    assert!(
+        o.contains("distilled again") || o.contains("page(s) written"),
+        "{o}"
+    );
+    let pages = w.ok(&["wiki", "pages"]);
+    let of = |src: &str| {
+        pages
+            .lines()
+            .find(|l| l.ends_with(src))
+            .map(|l| l.split_whitespace().next().unwrap().to_string())
+    };
+    assert_ne!(of("docs/x.md"), of("docs/c.md"), "{pages}");
+}
