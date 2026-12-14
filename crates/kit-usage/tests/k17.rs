@@ -988,7 +988,32 @@ fn a_cost_state_start_time_and_unknown_model_flag_reach_the_row() {
             cs("b", 0, false),
         ],
     );
+    write(
+        d.path(),
+        "-p/c.jsonl",
+        &[
+            rec("c", "m3", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            r#"{"type":"cost-state","sessionId":"c","totalCostUSD":1.5}"#.to_string(),
+        ],
+    );
+    write(
+        d.path(),
+        "-p/d.jsonl",
+        &[
+            rec("d", "m4", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            cs("d", 4070908800000, false),
+        ],
+    );
     let rows = report::sessions(&refreshed(d.path()), "2026-11-02T10:00:30Z", 120);
+    let c = rows.iter().find(|r| r.session_id == "c").unwrap();
+    assert_eq!(
+        c.started_at.as_deref(),
+        Some("2026-11-01T10:00:00Z"),
+        "falls back to the first record"
+    );
+    assert!(!c.date_suspect);
+    let dd = rows.iter().find(|r| r.session_id == "d").unwrap();
+    assert!(dd.date_suspect, "startTime in 2099");
     let a = rows.iter().find(|r| r.session_id == "a").unwrap();
     assert_eq!(a.started_at.as_deref(), Some("2026-11-28T17:33:19Z"));
     assert!(a.has_unknown_model_cost);
