@@ -202,8 +202,13 @@ pub struct SessionRow {
     /// Models with real usage that the price table does not know. Without a cost-state the session
     /// then has no estimate at all ("not priced"); with one, its cost is exact and includes them.
     pub unpriced_models: usize,
-    /// `unpriced_models > 0`: the estimate of this session (if any) leaves a model out.
+    /// A model of this session has no price: Claude Code said so in its cost-state
+    /// (`hasUnknownModelCost`), or the price table does not know it (`unpriced_models > 0`).
     pub has_unknown_model_cost: bool,
+    /// When the session started: the cost-state's `startTime` (epoch ms) as a UTC timestamp, else
+    /// the first record's timestamp, else None ("not recorded"). A start before 2000 or after
+    /// tomorrow is flagged by `date_suspect`.
+    pub started_at: Option<String>,
     /// None when the version did not record them (never shown as 0).
     pub lines_added: Option<u64>,
     pub lines_removed: Option<u64>,
@@ -283,6 +288,20 @@ fn estimate_files<'a>(files: impl Iterator<Item = &'a Entry>) -> Option<f64> {
     sum
 }
 
+/// The session's start: `startTime` of its cost-state (epoch ms), else its first record.
+fn session_start(a: &crate::transcript::SessionAgg) -> Option<String> {
+    a.cost
+        .as_ref()
+        .and_then(|c| c.start_time_ms)
+        .and_then(|ms| chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms as i64))
+        .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+        .or_else(|| a.first_ts.clone())
+}
+
+fn first_ts_of(files: &[&Entry]) -> Option<String> {
+    files.iter().filter_map(|f| f.agg.first_ts.clone()).min()
+}
+
 pub(crate) fn is_running(e: &Entry, now_iso: &str, window_s: i64) -> bool {
     !e.deleted
         && !e.agg.ends_with_cost_state
@@ -356,11 +375,11 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             ended_cleanly: (!running && a.had_assistant && e.size <= a.offset)
                 .then_some(!a.pending_issue && !a.tool_pending),
             orphan: false,
-            date_suspect: a
-                .first_ts
+            date_suspect: session_start(a)
                 .as_deref()
                 .is_some_and(crate::transcript::date_is_suspect),
-            has_unknown_model_cost: false, // set below from unpriced_models
+            has_unknown_model_cost: a.cost.as_ref().is_some_and(|c| c.has_unknown_model_cost),
+            started_at: session_start(a),
             unpriced_models: {
                 let mut set = std::collections::BTreeSet::new();
                 for f in std::iter::once(e).chain(
@@ -437,10 +456,11 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             date_suspect: false,
             unpriced_models: 0,
             has_unknown_model_cost: false,
+            started_at: first_ts_of(files),
         });
     }
     for r in rows.iter_mut() {
-        r.has_unknown_model_cost = r.unpriced_models > 0;
+        r.has_unknown_model_cost |= r.unpriced_models > 0;
     }
     rows.sort_by(|x, y| y.last_ts.cmp(&x.last_ts));
     rows

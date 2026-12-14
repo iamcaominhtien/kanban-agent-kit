@@ -110,6 +110,12 @@ pub struct CostState {
     pub lines_added: Option<u64>,
     pub lines_removed: Option<u64>,
     pub duration_ms: Option<u64>,
+    /// `startTime` of the session, epoch milliseconds.
+    #[serde(default)]
+    pub start_time_ms: Option<u64>,
+    /// `hasUnknownModelCost` of the record: Claude Code itself had no price for a model.
+    #[serde(default)]
+    pub has_unknown_model_cost: bool,
     pub model_cost_usd: BTreeMap<String, f64>,
 }
 
@@ -515,6 +521,9 @@ impl SessionAgg {
             lines_added: u(v, "totalLinesAdded"),
             lines_removed: u(v, "totalLinesRemoved"),
             duration_ms: u(v, "totalDuration"),
+            start_time_ms: u(v, "startTime"),
+            has_unknown_model_cost: v.get("hasUnknownModelCost").and_then(Value::as_bool)
+                == Some(true),
             model_cost_usd: BTreeMap::new(),
         };
         if let Some(m) = v.get("modelUsage").and_then(Value::as_object) {

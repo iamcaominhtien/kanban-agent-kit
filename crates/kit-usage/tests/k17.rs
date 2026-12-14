@@ -961,3 +961,38 @@ fn unknown_model_and_check_date_flags() {
     let s2 = rows.iter().find(|r| r.session_id == "s2").unwrap();
     assert_eq!((s2.cost.usd, s2.cost.source), (None, "unknown"));
 }
+
+/// TC-57/TC-13: the cost-state's own `startTime` dates the session and `hasUnknownModelCost` is passed on.
+#[test]
+fn a_cost_state_start_time_and_unknown_model_flag_reach_the_row() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    let cs = |sid: &str, start: u64, flag: bool| {
+        format!(
+            r#"{{"type":"cost-state","sessionId":"{sid}","totalCostUSD":1.5,"startTime":{start},"hasUnknownModelCost":{flag}}}"#
+        )
+    };
+    write(
+        d.path(),
+        "-p/a.jsonl",
+        &[
+            rec("a", "m1", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            cs("a", 1795887199960, true),
+        ],
+    );
+    write(
+        d.path(),
+        "-p/b.jsonl",
+        &[
+            rec("b", "m2", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            cs("b", 0, false),
+        ],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2026-11-02T10:00:30Z", 120);
+    let a = rows.iter().find(|r| r.session_id == "a").unwrap();
+    assert_eq!(a.started_at.as_deref(), Some("2026-11-28T17:33:19Z"));
+    assert!(a.has_unknown_model_cost);
+    let b = rows.iter().find(|r| r.session_id == "b").unwrap();
+    assert!(b.date_suspect, "startTime 0 is 1970");
+    assert!(!b.has_unknown_model_cost);
+}
