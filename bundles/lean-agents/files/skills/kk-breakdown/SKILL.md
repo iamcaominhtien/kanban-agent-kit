@@ -79,13 +79,13 @@ A question that is not answered yet is not a yes. Picking one of the first two t
 
 Create everything in one `kb batch -` call, so new keys flow into the later lines. Write a literal `$` in a batch line as `\$`. For a story: the type change, each child with its criteria and `--parent`, then the blockers. For one task: the type change, its sub-tasks and any missing criteria. If the batch stops, run only the lines it printed as not run; never run the whole batch again. Then:
 
-- Save the plan on one Docs page linked to the ticket (`kb doc new`, `kb rel KEY doc PAGE`). In a story it belongs to the story.
-- Write a work-log line on the ticket: the shape, the pieces, the order.
+- Save the plan on one Docs page linked to the ticket (`kb doc new`, `kb rel KEY doc PAGE`). In a story it belongs to the story, and is linked to each child too (`kb rel CHILD doc PAGE`), so a later session finds it from the child.
+- Write a work-log line on the ticket, and on each child of a story: the shape, the pieces, the order, the plan page, and the user's choice with the date ("User chose Create and ship on YYYY-MM-DD"). That line is how `kk-ship` knows, in a later session, that the plan is approved.
 - Read back with `kb list PROJECT --parent KEY` (story) or `kb show KEY --only tasks,ac` (one task) and check that it matches the plan.
 
 ## 6. Ship, if the user chose it
 
-"Create and ship" is the go for `kk-ship`'s plan: its scope, criteria, budget and allowed actions are the ones approved here. For each ticket it ships, `kk-ship` writes its plan from this breakdown under its own heading on the same Docs page (a story's children each get a heading), and starts its Phase 2 without asking again. It asks only about something this plan did not cover that is expensive or hard to undo. A change to a piece's criteria still stops it.
+This plan is `kk-ship`'s Phase 1, done once, here: the questions, the read-back and the approval all happen in this skill. "Create and ship" is the go, so `kk-ship` skips its Phase 1 and starts at Phase 2: it writes its goal from this page under the ticket's own heading (a story's children each get a heading) and builds. It asks only about something this plan did not cover that is expensive or hard to undo. A change to a piece's criteria still stops it.
 
 - **One task:** run `kk-ship` on that ticket.
 - **Story:** run `kk-ship` on each child ticket in the order of the plan, one at a time, starting from the first child that is not in review yet.

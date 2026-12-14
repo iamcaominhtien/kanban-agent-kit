@@ -1367,7 +1367,7 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         "A question that is not answered yet is not a yes",
         "This skill does not build anything itself",
         // what kk-ship needs approved is decided in this plan, so "Create and ship" is its go
-        "\"Create and ship\" is the go for `kk-ship`'s plan",
+        "\"Create and ship\" is the go, so `kk-ship` skips its Phase 1",
         "what would make you reject this even if every criterion passes?",
         "A change to a piece's criteria still stops it",
         // a stopped batch is resumed, not run again
@@ -1424,9 +1424,25 @@ fn kk_breakdown_uses_only_kb_commands_and_flags_the_board_skill_documents() {
 fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     let sb = sb();
     let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    // planning happens once, in kk-breakdown: kk-ship skips its Phase 1, and says so before Phase 1
+    let skip = ship
+        .find("skip Phase 1 entirely")
+        .expect("kk-ship does not skip Phase 1 after Create and ship");
     assert!(
-        ship.contains("If the user picked \"Create and ship\" in `kk-breakdown` for this ticket, that is the go"),
-        "{ship}"
+        skip < ship.find("## Phase 1").unwrap(),
+        "the rule comes after Phase 1 starts"
+    );
+    for rule in [
+        "no read-back, no questions, no brainstorm, no new plan and no plan mode",
+        "Start at Phase 2",
+        "written there as an assumption, not asked",
+    ] {
+        assert!(ship.contains(rule), "kk-ship lacks: {rule}");
+    }
+    assert_eq!(
+        ship.matches("kk-breakdown").count(),
+        1,
+        "one place in kk-ship handles it"
     );
     let t = breakdown_text(&sb);
     let plan = section(&t, "## 4. Write the plan");
@@ -1440,6 +1456,24 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     ] {
         assert!(plan.contains(item), "the plan lacks {item}");
     }
+    assert!(
+        t.contains("This plan is `kk-ship`'s Phase 1, done once, here"),
+        "{t}"
+    );
+    assert!(
+        t.contains("`kk-ship` skips its Phase 1 and starts at Phase 2"),
+        "{t}"
+    );
+    // a later session finds the approval from the child ticket itself
+    assert!(t.contains("kb rel CHILD doc PAGE"), "{t}");
+    assert!(
+        t.contains("\"User chose Create and ship on YYYY-MM-DD\""),
+        "{t}"
+    );
+    assert!(
+        ship.contains("the ticket's work log says \"User chose Create and ship\" and a breakdown page is linked to it"),
+        "{ship}"
+    );
     // the user may take the defaults while the ticket is checked; a child in progress continues
     assert!(t.contains("If the user tells you to take your defaults, take them and list each one as an assumption"), "{t}");
     assert!(

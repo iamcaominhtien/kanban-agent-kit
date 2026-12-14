@@ -6,6 +6,8 @@ description: "Take a ticket from request to shipped. Plan with the user, who app
 
 Two phases. Phase 1 is a conversation and builds nothing; it ends when the user approves the plan. Phase 2 runs from a written goal as one loop for the whole ticket, with a budget the user approved. Talk to the user in their language; tickets, code and commits follow the project's rules.
 
+**Planned in `kk-breakdown` already?** If the user picked "Create and ship" there for this ticket (said in this conversation, or the ticket's work log says "User chose Create and ship" and a breakdown page is linked to it), skip Phase 1 entirely: no read-back, no questions, no brainstorm, no new plan and no plan mode. The breakdown's Docs page is the approved plan and the user's choice is the go. Start at Phase 2: write the goal from that page, under this ticket's own heading on it. A section the page lacks takes this skill's default, written there as an assumption, not asked. Stop and ask only for something the page did not cover that is expensive or hard to undo, or for a change to a criterion.
+
 Use the ticket you were given and open no new one unless asked. Do not ask the user to do what you can look up or run yourself. When a question is a real choice, give each option with what it costs, not a bare yes or no.
 
 ## Phase 1: the plan
@@ -36,8 +38,6 @@ Review it in place: use the harness's own plan feature (Claude Code's plan mode)
 12. **Proposed additions, not included.** Anything not agreed goes only here.
 
 Then submit it through the plan feature (if there is none, paste "Check these first" in chat) and wait for a clear go. A question not yet answered is not a go. The go approves the plan: criteria, Interface, budget, allowed actions and the open-findings rule. The user does not approve the case table. After the go, do not ask again about anything the plan covers; ask only about what it left out and is expensive or hard to undo.
-
-If the user picked "Create and ship" in `kk-breakdown` for this ticket, that is the go: write this ticket's plan from the breakdown, under its own heading on the breakdown's Docs page, and start Phase 2 without submitting it again.
 
 ## Phase 2: the goal
 
