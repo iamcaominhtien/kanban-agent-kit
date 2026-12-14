@@ -95,8 +95,8 @@ class ReleaseTest(unittest.TestCase):
             release.set_version(root, "9.8.7")
             self.assertEqual(set(release.versions(root).values()), {"9.8.7"})
             lock = (root / "Cargo.lock").read_text(encoding="utf-8")
-            # only the two workspace crates changed, no dependency
-            self.assertEqual(len(re.findall(r'(?m)^version = "9\.8\.7"', lock)), 2)
+            # only the three workspace crates changed, no dependency
+            self.assertEqual(len(re.findall(r'(?m)^version = "9\.8\.7"', lock)), 3)
 
     def test_the_files_agree_on_the_version_and_it_has_notes(self):
         found = release.versions(release.ROOT)
