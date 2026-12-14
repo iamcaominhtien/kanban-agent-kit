@@ -4,6 +4,15 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- Add the kk-breakdown skill to break a ready ticket into a story or sub-tasks and ship it ([#14](https://github.com/iamcaominhtien/kanban-agent-kit/pull/14))
+- **kk-idea:** Agree a brief with the user first, then research against it and reply with the answer ([#15](https://github.com/iamcaominhtien/kanban-agent-kit/pull/15))
+
+  - `lean-agents` 2.4.0: `kk-idea` first agrees a short brief with you (what the result is for, your quality bar, what you already ruled out) and waits for your answer before any research. The research follows that brief and does not reopen your constraints. The report and the last reply open with the answer you asked for; the list of searches and sources moves to an appendix. Upgrade with `kanban-kit install lean-agents --scope user` (or the scope you installed it at). A scripted run (`claude -p`) should say in its prompt to go on without asking.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
