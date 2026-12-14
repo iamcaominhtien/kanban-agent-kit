@@ -38,9 +38,12 @@ fn bundle() -> Bundle {
             },
         ],
         hooks: vec![HookSpec {
+            kind: kit_core::install::HookKind::Command,
             event: "Stop".into(),
             matcher: None,
             args: "hook stop".into(),
+            prompt: None,
+            model: None,
             timeout: None,
         }],
     }

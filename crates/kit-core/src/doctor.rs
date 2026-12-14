@@ -236,6 +236,17 @@ fn hooks_present(env: &Env, t: Target, hooks: &[install::HookSpec]) -> usize {
     hooks
         .iter()
         .filter(|h| {
+            if h.kind == install::HookKind::Prompt {
+                let want = h.prompt.as_deref();
+                return v["hooks"][&h.event].as_array().is_some_and(|groups| {
+                    groups.iter().any(|g| {
+                        g["hooks"].as_array().is_some_and(|hs| {
+                            hs.iter()
+                                .any(|x| x["type"] == "prompt" && x["prompt"].as_str() == want)
+                        })
+                    })
+                });
+            }
             let tail = format!(" {}", h.args);
             v["hooks"][&h.event].as_array().is_some_and(|groups| {
                 groups.iter().any(|g| {

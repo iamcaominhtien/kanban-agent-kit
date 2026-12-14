@@ -4,14 +4,26 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
-## [0.6.0] - 2026-12-14
+## [0.6.0] - 2026-12-13
 
 ### Added
 
 - Add finish-rule, ownership and end-check, three opt-in options that help agents finish their work ([#11](https://github.com/iamcaominhtien/kanban-agent-kit/pull/11))
-- **jobs:** Setups, jobs, an inbox and a learner with CLI and TUI ([#12](https://github.com/iamcaominhtien/kanban-agent-kit/pull/12))
 
-  New: `kanban-kit setups`, `jobs` and `inbox` commands and the Jobs and Inbox tabs of the TUI. Set up a job (convert changed documents on commit, or let the learner propose lessons from your Claude Code sessions), see what it costs, and approve what it writes one proposal at a time. Nothing is written before you see it, and everything the kit adds can be removed again. See `docs/usage.md`.
+  - New options, all off by default: `finish-rule`, `ownership`, `end-check`. None is proven to change an agent's behaviour; in a small test `end-check` caught 3 of 9 unnecessary endings and let 4 of 4 normal ones through.
+  - Bundles can now contain a hook of kind `prompt` (a small model checks the end of each reply). It needs no `kanban-kit` binary and is refused with `--shared`.
+  - A bundle hook with a timeout outside 1 to 3600 seconds is refused.
+
+## [0.5.0] - 2026-12-13
+
+### Added
+
+- Choose model and effort when spawning subagents, and require a final review in kk-ship ([#10](https://github.com/iamcaominhtien/kanban-agent-kit/pull/10))
+
+  - The `lean-agents` bundle (2.2.0) tells an AI which model and effort to pick when it starts a subagent, and to ask you before naming a costlier model than its own.
+  - `kk-advisor` now runs at effort `medium` by default instead of following the session's level.
+  - `kk-ship` no longer lets a ticket move to review until the last re-check and review ran on the final change.
+  - Upgrade with `kanban-kit install lean-agents`. A skill or agent file you edited by hand stops the upgrade (exit 3, nothing written); restore it or uninstall first.
 
 ## [0.4.0] - 2026-12-13
 

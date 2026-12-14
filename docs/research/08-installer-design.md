@@ -14,6 +14,8 @@ A **bundle** is a named, versioned set of skill folders, agent definitions and h
 
 Hooks are refused with `--shared`: the command holds a path on the user's machine and would be committed. Files are refused at project scope without `--shared`: there is no git-ignored skills folder.
 
+**Hook kinds (KAK-9).** A hook in `bundle.json` has `kind`: `command` (the default; `args` run after the kit's binary) or `prompt` (`prompt` is text Claude Code gives to a small model, `model` optional, `args` not allowed). A prompt hook writes `{"type":"prompt","prompt":...,"model":...,"timeout":...}`, needs no kit binary (so `install` works with no `kanban-kit` on PATH), and holds no path, but `--shared` still refuses it: lifting that is a separate decision. The handler JSON of `command` hooks is unchanged byte for byte. Removal, upgrade and adopt compare handler JSON, so they work for both kinds.
+
 ## Rules that keep the user's data safe
 
 1. The kit adds its **own matcher group** to `hooks.<Event>` and never edits or reorders a group or handler the user wrote. Uninstall removes one handler that is exactly equal to the recorded one, from the group that has the kit's shape (same matcher, one handler) when several hold it; a group is removed only if that left it empty.
