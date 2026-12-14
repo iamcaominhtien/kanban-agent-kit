@@ -78,6 +78,11 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: crate::auto::InboxCmd,
     },
+    /// A small knowledge base: a catalog of your documents, a search without diacritics, checked pages a model distills
+    Wiki {
+        #[command(subcommand)]
+        cmd: crate::wiki::WikiCmd,
+    },
     /// Work the Kanban board with short commands (needs the board running): `kanban-kit kb help`
     #[command(disable_help_flag = true)]
     Kb(KbArgs),

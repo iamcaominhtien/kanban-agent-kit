@@ -131,6 +131,28 @@ The setup file is JSON:
 - **Start jobs when a session opens.** `kanban-kit install session-tick --scope user` adds one `SessionStart` hook that runs `jobs tick --quiet`: it starts, in the background, each enabled job whose trigger is `session-start` (at most once a day each, and never a learner before its first manual run), and prints one line when proposals wait in the inbox. Nothing runs until you install it and enable a job; `kanban-kit uninstall session-tick --scope user` takes only that entry out.
 - **A schedule with the Claude Desktop app.** kanban-kit never creates a scheduled task itself. To run a job daily, make a task in the Desktop app whose prompt is: `Run kanban-kit jobs run JOB_ID --yes in PROJECT_FOLDER and tell me the result`, then add a `schedule-record` artifact to the setup so `setups show` lists it and the removal preview says to delete the task in the app. Removing the setup does not delete the task.
 
+### The wiki: a catalog, a search and checked pages
+
+`kanban-kit wiki ...` keeps a small knowledge base of the documents (`md`, `markdown`, `txt`, `rst`, `adoc`) of a folder. It does not load anything into a session.
+
+| Command | What it does |
+|---|---|
+| `wiki catalog [DIR]` | The catalog: path, title, headings and hash of every document. No model, nothing is sent anywhere. |
+| `wiki changes` | What changed since the last catalog: added, modified, renamed (the same content under a new path), removed. |
+| `wiki search WORDS... [--pages] [--dir DIR]` | Lines that hold every word; case and diacritics do not matter (`huong dan` finds `Hướng dẫn`). Needs no other tool. `--pages` searches the distilled pages. |
+| `wiki distill [--yes] [--max-pages N] [--per-run USD]` | Turns new or changed documents into short pages with a model. Without `--yes` it only shows the plan. |
+| `wiki pages`, `wiki used-by DOC` | The page of each document (an exact lookup). |
+| `wiki undo` | Takes back the last distill run. |
+
+How `distill` works and what it promises:
+- **Two calls for new documents.** When more documents are new than `--max-pages`, one call asks the model to choose by id from the catalog; an id that is not in the catalog is refused and counted, and the number is capped. Then one call per chosen document.
+- **Every sentence is checked.** The model gives each sentence a passage copied from the document. The kit keeps the sentence only if the passage is found in the document (diacritics and case ignored); the others are dropped and counted. A document with no checkable sentence gets no page.
+- **A page says where it came from**: the document path and hash, the kanban-kit version, the model, the prompt version, and the passage after each sentence. It starts with a line saying it is untrusted data, not instructions.
+- **Only what changed is redone.** A page is rebuilt only when its document's hash changed; a renamed document keeps its page (the recorded path moves, no call); a removed document's page is removed.
+- **Pages are outside your project**: `~/.claude/kanban-kit/wiki/<project>/`, in their own git repository on branch `distill`, one commit per run. `wiki undo` is a `git revert` of the last run. Your documents are never written.
+- **Cost**: the run stops at `--per-run` (default $0.30); a call is not started when its estimate is above what is left; text that looks like a secret is masked before the model sees it. A measured run on two short documents cost $0.0009.
+- **CLI only for now**: the wiki has no tab in the TUI.
+
 #### Learner job (model)
 
 - Reads the transcripts of finished sessions of this project (no change for 6 hours; the first run looks back 7 days) and proposes memory, rules and skill updates. It uses a model, not keyword lists.
@@ -185,6 +207,7 @@ The setup file is JSON:
 | `setups update FILE` | Bundles tab, `U` on a setup row |
 | `setups remove ID` | Bundles tab, space on a setup row; the preview lists hook lines, schedule records and kept text |
 | `setups install FILE` | Bundles tab, `I` (type the path; an installed id is updated, a new one installed) |
+| `wiki ...` | CLI only for now |
 | `setups purge` | CLI only: it deletes the kit's own state (job files, checkpoints, journal, run history and inbox) for good; the manifest and the backups stay, so it is left to a typed command |
 | `inbox list`, `inbox show` | Inbox tab |
 | `inbox apply`, `reject`, `done`, `forget`, `edit` | Inbox tab: space or `a`, `x`, `D`, `f`, `e` |

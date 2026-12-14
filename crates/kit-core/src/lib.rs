@@ -33,6 +33,7 @@ pub mod router;
 pub mod runner;
 pub mod setup;
 pub mod timeutil;
+pub mod wiki;
 
 pub use agents::{AgentEdit, SubagentModel};
 pub use changes::{Change, Kind, Target};
