@@ -523,10 +523,18 @@ pub fn read_records(env: &Env) -> Result<Vec<Value>> {
         Ok(t) => {
             let v: Value = serde_json::from_str(&t).map_err(|e| {
                 KitError::User(format!(
-                    "{}: not valid JSON ({e}). Fix it by hand or delete it: kanban-kit then forgets what it installed",
-                    mp.display()
+                    "{}: not valid JSON ({e}). Restore it from {} (the newest copy), or delete it: kanban-kit then forgets what it installed",
+                    mp.display(),
+                    env.backup_dir().display()
                 ))
             })?;
+            if !v.is_object() || v.get("setups").is_some_and(|s| !s.is_array()) {
+                return Err(KitError::User(format!(
+                    "{}: valid JSON but not a kanban-kit manifest (an object with a \"setups\" list). Restore it from {} (the newest copy), or delete it: kanban-kit then forgets what it installed",
+                    mp.display(),
+                    env.backup_dir().display()
+                )));
+            }
             Ok(v.get("setups")
                 .and_then(Value::as_array)
                 .cloned()
@@ -958,6 +966,10 @@ pub fn install(
             }
         }
     }
+    if let Some(p) = &prior {
+        inherit_flags(p, &mut art_recs);
+        leftovers_of(docs, p, false, notes);
+    }
     let mut rec = Map::new();
     rec.insert("v".into(), json!(RECORD_V));
     rec.insert("id".into(), json!(def.id));
@@ -984,6 +996,104 @@ pub fn install(
     recs.push(Value::Object(rec));
     set_records(docs, recs)?;
     Ok(())
+}
+
+/// What a killed install left next to its artifacts: temp and probe files of the engine, and
+/// (with `dirs`) folders the install made that are empty again. Both go into the plan, so the
+/// preview names them and `--dry-run` removes nothing.
+fn leftovers_of(docs: &mut Docs, rec: &Value, dirs: bool, notes: &mut Vec<String>) {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for a in rec["artifacts"].as_array().cloned().unwrap_or_default() {
+        let Some(file) = a["file"].as_str().map(PathBuf::from) else {
+            continue;
+        };
+        if let Some(dir) = file.parent() {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    if n.starts_with(".kanban-kit-") && n.ends_with(".tmp") {
+                        found.push(e.path());
+                    }
+                }
+            }
+        }
+        if !dirs {
+            continue;
+        }
+        match a["kind"].as_str().unwrap_or("") {
+            "git-hook" if !a["dir_existed"].as_bool().unwrap_or(true) => {
+                if let Some(d) = file.parent() {
+                    folders.push(d.to_path_buf());
+                }
+            }
+            "exclude" if !a["info_existed"].as_bool().unwrap_or(true) => {
+                if let Some(d) = file.parent() {
+                    folders.push(d.to_path_buf());
+                }
+            }
+            "file" => {
+                if let Some(top) = a["top_created"].as_str() {
+                    let top = PathBuf::from(top);
+                    let mut d = file.parent().map(Path::to_path_buf);
+                    while let Some(cur) = d {
+                        if !cur.starts_with(&top) {
+                            break;
+                        }
+                        folders.push(cur.clone());
+                        if cur == top {
+                            break;
+                        }
+                        d = cur.parent().map(Path::to_path_buf);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found.sort();
+    found.dedup();
+    let mut seen = std::collections::BTreeSet::new();
+    folders.retain(|f| seen.insert(f.clone()));
+    // deepest first, so a parent is tried after its children
+    folders.sort_by_key(|f| std::cmp::Reverse(f.components().count()));
+    folders.retain(|f| f.is_dir());
+    for p in found.iter().chain(folders.iter()) {
+        if !docs.leftovers.contains(p) {
+            docs.leftovers.push(p.clone());
+        }
+    }
+    if !found.is_empty() || !folders.is_empty() {
+        notes.push(format!(
+            "removes what the interrupted install left behind: {}",
+            found
+                .iter()
+                .chain(folders.iter())
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+}
+
+/// An install that finishes an interrupted one keeps what the first run recorded about the
+/// folders it made, so a later removal still takes them away.
+fn inherit_flags(prior: &Value, art_recs: &mut [Value]) {
+    let same = |a: &Value, b: &Value| {
+        ["kind", "file", "block", "event", "line", "job"]
+            .iter()
+            .all(|k| a[*k] == b[*k])
+    };
+    let prior_arts = prior["artifacts"].as_array().cloned().unwrap_or_default();
+    for a in art_recs.iter_mut() {
+        if let Some(pa) = prior_arts.iter().find(|pa| same(pa, a)) {
+            for k in ["dir_existed", "info_existed", "top_created"] {
+                if let Some(v) = pa.get(k) {
+                    a[k] = v.clone();
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn add_exclude(
@@ -1060,6 +1170,7 @@ pub fn uninstall(
             "setup {} was never finished: removing what the interrupted install wrote",
             r.id
         ));
+        leftovers_of(docs, &j, true, notes);
         recs.push(j);
         let jp = journal_path(env, &r.id);
         let td = docs.text(&jp)?;

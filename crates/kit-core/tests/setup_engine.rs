@@ -290,3 +290,90 @@ fn two_setups_in_one_file_are_removed_independently() {
         "file made by the kit is gone with its last block"
     );
 }
+
+/// What a `kill -9` in the middle of an install leaves: the journal (written first), a probe
+/// file of the engine and an empty folder the install made. Removing the setup takes all of it.
+#[test]
+fn removing_a_killed_install_also_sweeps_its_leftovers() {
+    let s = sb();
+    let before = snap(&s.root);
+    let proj = s.root.join("proj");
+    let jdir = s.root.join("home/.claude/kanban-kit/journal");
+    fs::create_dir_all(&jdir).unwrap();
+    fs::create_dir_all(proj.join(".kk/sub")).unwrap();
+    fs::write(proj.join(".kk/sub/.kanban-kit-probe-9-9.tmp"), "").unwrap();
+    fs::write(
+        jdir.join("half.json"),
+        serde_json::json!({"v":1,"id":"half","version":"1","description":"","project":proj,
+            "started":"2026-12-14T00:00:00Z","pid":1,
+            "artifacts":[{"kind":"file","file":proj.join(".kk/sub/a.md"),"sha":"x",
+                          "top_created":proj.join(".kk"),"file_existed":false}]})
+        .to_string(),
+    )
+    .unwrap();
+    let eng = Engine::new(s.env.clone());
+    let op = Op::SetupRemove(SetupRemove { id: "half".into() });
+    let plan = eng.plan_ops(std::slice::from_ref(&op)).unwrap();
+    assert!(plan.changed());
+    assert!(
+        plan.notes.iter().any(|n| n.contains("left behind")),
+        "the preview names the leftovers: {:?}",
+        plan.notes
+    );
+    assert!(proj.join(".kk").exists(), "planning removes nothing");
+    eng.apply_ops(&[op]).unwrap();
+    assert!(
+        !proj.join(".kk").exists(),
+        "the folder the install made is gone"
+    );
+    assert!(kit_core::setup::unfinished(&s.env).is_empty());
+    let mut after = snap(&s.root);
+    after.retain(|k, _| {
+        !k.starts_with("home/.claude/kanban-kit") && !k.starts_with("home/.claude/backups")
+    });
+    let mut b = before.clone();
+    b.retain(|k, _| {
+        !k.starts_with("home/.claude/kanban-kit") && !k.starts_with("home/.claude/backups")
+    });
+    assert_eq!(b, after, "the tree is as it was before the install");
+}
+
+#[test]
+fn a_refused_install_leaves_no_folder_behind_not_even_the_backup_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = sb();
+    let local = s.root.join("proj/CLAUDE.local.md");
+    fs::write(&local, "mine\n").unwrap();
+    fs::set_permissions(&local, fs::Permissions::from_mode(0o444)).unwrap();
+    let before = snap(&s.root);
+    let eng = Engine::new(s.env.clone());
+    let err = match eng.apply_ops(&[install_op(full_def())]) {
+        Ok(_) => panic!("the install must be refused"),
+        Err(e) => e,
+    };
+    assert!(err.to_string().contains("CLAUDE.local.md"), "{err}");
+    assert_eq!(before, snap(&s.root), "nothing, no empty folder either");
+    assert!(!s.root.join("home/.claude/backups").exists());
+}
+
+#[test]
+fn a_manifest_of_the_wrong_shape_is_refused_not_read_as_empty() {
+    let s = sb();
+    let mp = s.env.manifest();
+    fs::create_dir_all(mp.parent().unwrap()).unwrap();
+    for bad in ["[]", "{\"setups\": 3}", "{\"inst"] {
+        fs::write(&mp, bad).unwrap();
+        let e = kit_core::setup::read_records(&s.env)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("manifest.json") && e.contains("backups"),
+            "{bad}: {e}"
+        );
+        assert_eq!(
+            fs::read_to_string(&mp).unwrap(),
+            bad,
+            "the file is not touched"
+        );
+    }
+}

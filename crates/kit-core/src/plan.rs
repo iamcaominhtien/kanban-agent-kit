@@ -40,6 +40,8 @@ pub struct Docs<'a> {
     pub reformat: bool,
     pub map: BTreeMap<PathBuf, Doc>,
     pub texts: BTreeMap<PathBuf, TextDoc>,
+    /// Temp files and empty folders an interrupted install left: removed after the commit.
+    pub leftovers: Vec<PathBuf>,
 }
 
 impl<'a> Docs<'a> {
@@ -49,6 +51,7 @@ impl<'a> Docs<'a> {
             reformat,
             map: BTreeMap::new(),
             texts: BTreeMap::new(),
+            leftovers: Vec::new(),
         }
     }
 
@@ -129,12 +132,15 @@ pub struct Plan {
     pub files: Vec<FilePlan>,
     pub notes: Vec<String>,
     pub kept: Vec<Kept>,
+    /// Temp files (`.kanban-kit-*.tmp`) and folders an interrupted install left behind. A file
+    /// is removed only by that name pattern, a folder only when it is empty.
+    pub leftovers: Vec<PathBuf>,
 }
 
 impl Plan {
     /// True when a file the user would see changes (the install journal does not count).
     pub fn changed(&self) -> bool {
-        self.files.iter().any(|f| !f.ephemeral)
+        self.files.iter().any(|f| !f.ephemeral) || !self.leftovers.is_empty()
     }
 
     /// The files the user sees and approves: everything but the install journal.
@@ -324,7 +330,12 @@ impl Engine {
                 });
             }
         }
-        Ok(Plan { files, notes, kept })
+        Ok(Plan {
+            files,
+            notes,
+            kept,
+            leftovers: docs.leftovers.clone(),
+        })
     }
 
     /// Plan and write. If a file changed on disk in between, plan again on the
@@ -380,8 +391,28 @@ impl Engine {
                 let _ = fs::remove_dir(d);
             }
         };
-        for f in &plan.files {
+        // The journal goes first, before any folder is made or probed: whatever happens after
+        // that point (a kill, a crash) leaves a journal that `doctor` names and that says how
+        // to finish or take back the install.
+        let mut out: Vec<Written> = Vec::new();
+        let mut done: Vec<&FilePlan> = Vec::new();
+        for f in plan.files.iter().filter(|f| f.ephemeral) {
+            let res = self
+                .preflight(f, &mut made)
+                .and_then(|_| self.write_one(f).map(|_| ()));
+            if let Err(e) = res {
+                let _ = rollback(&done);
+                undo_dirs(&made);
+                return Err((e, false));
+            }
+            done.push(f);
+        }
+        for f in plan.files.iter().filter(|f| !f.ephemeral) {
             if let Err(e) = self.preflight(f, &mut made) {
+                let _ = rollback(&done);
+                for f in plan.files.iter().filter(|f| f.ephemeral) {
+                    let _ = fs::remove_file(&f.write_path);
+                }
                 undo_dirs(&made);
                 return Err((e, false));
             }
@@ -390,7 +421,7 @@ impl Engine {
         // that are not recorded (`install --adopt` recovers them), never a record of
         // something that was not written.
         let manifest = self.env.manifest();
-        let mut order: Vec<&FilePlan> = plan.files.iter().collect();
+        let mut order: Vec<&FilePlan> = plan.files.iter().filter(|f| !f.ephemeral).collect();
         order.sort_by_key(|f| {
             if f.ephemeral {
                 -1
@@ -402,8 +433,6 @@ impl Engine {
                 1
             }
         });
-        let mut out: Vec<Written> = Vec::new();
-        let mut done: Vec<&FilePlan> = Vec::new();
         for f in order {
             let res = if self.fail_at_write == Some(done.len()) {
                 Err(KitError::Io("injected failure before a write".into()))
@@ -412,9 +441,7 @@ impl Engine {
             };
             match res {
                 Ok(w) => {
-                    if !f.ephemeral {
-                        out.push(w);
-                    }
+                    out.push(w);
                     done.push(f);
                 }
                 Err(e) => {
@@ -454,6 +481,17 @@ impl Engine {
                 }
             }
         }
+        for p in &plan.leftovers {
+            if p.is_dir() {
+                let _ = fs::remove_dir(p);
+            } else if p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(".kanban-kit-") && n.ends_with(".tmp"))
+            {
+                let _ = fs::remove_file(p);
+            }
+        }
         Ok(out)
     }
 
@@ -468,8 +506,7 @@ impl Engine {
             ));
             open_new(&probe, 0o600).map_err(|e| KitError::io(dir, e))?;
             let _ = fs::remove_file(&probe);
-            let bdir = self.env.backup_dir();
-            fs::create_dir_all(&bdir).map_err(|e| KitError::io(&bdir, e))?;
+            make_dirs(&self.env.backup_dir(), made)?;
             return Ok(());
         }
         if f.old.is_some() {
@@ -479,14 +516,7 @@ impl Engine {
             }
         }
         let dir = f.write_path.parent().unwrap_or_else(|| Path::new("."));
-        let mut missing: Vec<PathBuf> = dir
-            .ancestors()
-            .take_while(|a| !a.exists())
-            .map(Path::to_path_buf)
-            .collect();
-        fs::create_dir_all(dir).map_err(|e| KitError::io(dir, e))?;
-        missing.reverse();
-        made.extend(missing);
+        make_dirs(dir, made)?;
         let probe = dir.join(format!(
             ".kanban-kit-probe-{}-{}.tmp",
             std::process::id(),
@@ -495,8 +525,7 @@ impl Engine {
         open_new(&probe, 0o600).map_err(|e| KitError::io(dir, e))?;
         let _ = fs::remove_file(&probe);
         if f.backup && f.old.is_some() {
-            let bdir = self.env.backup_dir();
-            fs::create_dir_all(&bdir).map_err(|e| KitError::io(&bdir, e))?;
+            make_dirs(&self.env.backup_dir(), made)?;
         }
         Ok(())
     }
@@ -695,6 +724,20 @@ fn file_mode(md: &fs::Metadata) -> u32 {
 #[cfg(not(unix))]
 fn file_mode(_: &fs::Metadata) -> u32 {
     0o644
+}
+
+/// Create a folder and every missing parent, remembering which ones this call made so a refused
+/// commit can take them back.
+fn make_dirs(dir: &Path, made: &mut Vec<PathBuf>) -> Result<()> {
+    let mut missing: Vec<PathBuf> = dir
+        .ancestors()
+        .take_while(|a| !a.exists())
+        .map(Path::to_path_buf)
+        .collect();
+    fs::create_dir_all(dir).map_err(|e| KitError::io(dir, e))?;
+    missing.reverse();
+    made.extend(missing);
+    Ok(())
 }
 
 /// Create a new file with this mode, so a 0600 file never has a 0644 copy.

@@ -128,7 +128,8 @@ fn personal_project(env: &Env, layout: Layout) -> Result<Destination> {
             let file = env.project_main.join("CLAUDE.local.md");
             if gitx::is_tracked(&env.project_main, &file) {
                 return Err(KitError::User(format!(
-                    "{} is tracked by git, so it is shared with the team: kanban-kit will not write personal text into it",
+                    "{} is tracked by git, so it is shared with the team: kanban-kit will not write personal text into it. Either stop tracking it (`git rm --cached {}`, then commit), or put the text in a file you choose yourself and mark the proposal done (`kanban-kit inbox done ID`)",
+                    file.display(),
                     file.display()
                 )));
             }
@@ -173,6 +174,17 @@ fn personal_area(env: &Env, layout: Layout, area: Option<&str>) -> Result<Destin
     } else {
         &env.project_main
     };
+    // a folder that is a link would send the file somewhere git sees as another path
+    let mut walk = base.to_path_buf();
+    for c in rel.components() {
+        walk.push(c);
+        if std::fs::symlink_metadata(&walk).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(KitError::User(format!(
+                "{} is a symbolic link: kanban-kit will not write through a link (the file could land in a folder the team shares). Name the real folder as the area",
+                walk.display()
+            )));
+        }
+    }
     if !base.join(rel).is_dir() {
         return Err(KitError::User(format!(
             "the area {area:?} is not a folder of {}: nothing was written",
@@ -188,7 +200,8 @@ fn personal_area(env: &Env, layout: Layout, area: Option<&str>) -> Result<Destin
     }
     if gitx::is_tracked(base, &file) {
         return Err(KitError::User(format!(
-            "{} is tracked by git, so it is shared with the team: kanban-kit will not write personal text into it",
+            "{} is tracked by git, so it is shared with the team: kanban-kit will not write personal text into it. Either stop tracking it (`git rm --cached {}`, then commit), or put the text in a file you choose yourself and mark the proposal done (`kanban-kit inbox done ID`)",
+            file.display(),
             file.display()
         )));
     }
@@ -256,7 +269,8 @@ pub fn guard_write(env: &Env, path: &Path) -> Result<()> {
     if dir.exists() && gitx::is_tracked(dir, path) {
         return Err(KitError::User(format!(
             "{} is tracked by git: kanban-kit never writes lessons into a file the team shares. \
-             Put the text there yourself.",
+             Stop tracking it (`git rm --cached {}`, then commit) or put the text there yourself.",
+            path.display(),
             path.display()
         )));
     }
@@ -357,7 +371,21 @@ mod tests {
             .success());
         let e = route(&env, Category::PersonalProject).unwrap_err();
         assert!(e.to_string().contains("tracked"), "{e}");
+        assert!(
+            e.to_string().contains("git rm --cached"),
+            "the message offers a way out: {e}"
+        );
         assert!(guard_write(&env, &env.project_main.join("CLAUDE.local.md")).is_err());
+    }
+
+    #[test]
+    fn an_area_behind_a_symbolic_link_is_refused() {
+        let (_d, env) = repo();
+        std::fs::create_dir_all(env.project_main.join("docs")).unwrap();
+        std::os::unix::fs::symlink("docs", env.project_main.join("notes")).unwrap();
+        let e = route_area(&env, Category::CodeArea, Some("notes")).unwrap_err();
+        assert!(e.to_string().contains("symbolic link"), "{e}");
+        assert!(route_area(&env, Category::CodeArea, Some("docs")).is_ok());
     }
 
     #[test]
