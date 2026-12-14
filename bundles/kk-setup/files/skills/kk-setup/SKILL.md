@@ -23,7 +23,7 @@ Ask only what changes the file, one batch, each with your default. Look first: r
 | `exclude` | `line` | a line in `.git/info/exclude` |
 | `file` | `path` (relative, inside the project), `text` | a file the setup owns |
 | `git-hook` | `event` (`post-commit`, ...) | lines appended to the hook; never replaces it, never blocks a commit |
-| `job` | `job` = `{id, enabled, trigger, work, budget}` | `trigger` is `{"type":"manual"}` or `{"type":"git","event":"post-commit","repo":"<abs path>"}`; `work` is the learner (`{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5}`) or a documents job (`{"preset":"docs","repo":"<abs path>","extensions":["pdf"],"command":"<tool> {input} -o {output}","output_dir":".kk/converted"}`) |
+| `job` | `job` = `{id, enabled, trigger, work, budget}` | `trigger` is `{"type":"manual"}`, `{"type":"git","event":"post-commit","repo":"<abs path>"}` or `{"type":"session-start"}` (it runs when a Claude Code session starts, through the `session-tick` bundle); `work` is the learner (`{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5}`) or a documents job (`{"preset":"docs","repo":"<abs path>","extensions":["pdf"],"command":"<tool> {input} -o {output}","output_dir":".kk/converted"}`) |
 | `schedule-record` | `name`, `note` | only a record: the kit cannot create a Desktop scheduled task; the user makes it in the Claude Desktop app |
 
 `daily-learn` is built in: `{{KANBAN_KIT}} setups install daily-learn` learns lessons from the project's Claude sessions into an inbox the user approves one by one. Offer it before writing a new learner.
@@ -39,7 +39,7 @@ Before any command, give the user this in short plain words:
 - **How to turn it off and remove it**: `jobs disable ID`, `setups remove ID`.
 - **How to tell it works**: what the user will see (an inbox item, a converted file, a history line).
 
-Then write the file outside any repository the team shares (the project's own folder is fine only if it is git-ignored), run `{{KANBAN_KIT}} setups install FILE --dry-run`, and show the user the output. Stop there: the user installs it themselves with `--yes` or in the TUI (Bundles tab, `I`). A setup with a git hook needs `--hook-command` pointing at the kanban-kit binary.
+Then write the file outside any repository the team shares (the project's own folder is fine only if it is git-ignored), run `{{KANBAN_KIT}} setups install FILE --dry-run`, and show the user the output. Stop there: the user installs it themselves with `--yes` or in the TUI (Bundles tab, `I`). A setup with a git hook calls the kanban-kit binary found on PATH; `--hook-command` names another one.
 
 ## Rules
 

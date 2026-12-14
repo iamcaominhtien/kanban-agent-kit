@@ -14,10 +14,15 @@ pub enum WikiCmd {
     /// Make the catalog of the documents (md, txt, rst, adoc) under a folder: no model, nothing is sent anywhere
     Catalog {
         /// The folder (default: the project)
+        #[arg(long)]
         dir: Option<PathBuf>,
     },
     /// What changed since the last catalog: added, modified, renamed, removed
-    Changes { dir: Option<PathBuf> },
+    Changes {
+        /// The folder (default: the project)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     /// Search the documents (or, with --pages, the distilled pages) for lines that hold every word; case and diacritics do not matter
     Search {
         #[arg(required = true)]
@@ -38,6 +43,8 @@ pub enum WikiCmd {
         /// Most the run may spend, in US dollars
         #[arg(long, default_value_t = 0.30)]
         per_run: f64,
+        /// The folder (default: the project)
+        #[arg(long)]
         dir: Option<PathBuf>,
     },
     /// The pages and the document each came from
@@ -130,6 +137,9 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
                 if hits.is_empty() {
                     eprintln!("no line holds all of: {}", words.join(" "));
                 }
+                if hits.len() >= 200 {
+                    eprintln!("only the first 200 lines are shown: use more words");
+                }
             }
             Ok(())
         }
@@ -140,6 +150,15 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
             dir,
         } => {
             let root = root_of(&env, dir);
+            if *max_pages == 0 {
+                return Err(KitError::User("--max-pages must be at least 1".into()));
+            }
+            if !root.is_dir() {
+                return Err(KitError::User(format!(
+                    "{} is not a folder: nothing was changed",
+                    root.display()
+                )));
+            }
             let cat = wiki::scan(&env, &root)?;
             let idx = wiki::load_index(&env);
             let todo = cat
@@ -167,46 +186,93 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
                 model: "haiku".into(),
             };
             let r = wiki::distill(&env, &root, &o, &kit_core::runner::claude_binary())?;
-            println!(
-                "{} page(s) written, {} sentence(s) kept, {} dropped (their passage is not in the document); {} id(s) refused; {} call(s), ${:.4}{}",
-                r.pages_written.len(), r.kept, r.dropped, r.rejected_ids, r.calls, r.cost,
-                if r.estimated { " (estimate: the model program gave no cost)" } else { "" }
-            );
-            if r.renamed + r.removed > 0 {
+            if cli.json {
                 println!(
-                    "{} page(s) followed a renamed document, {} removed with their document",
-                    r.renamed, r.removed
+                    "{}",
+                    json!({"pages_written": r.pages_written, "kept": r.kept, "dropped": r.dropped,
+                    "refused_ids": r.rejected_ids, "renamed": r.renamed, "removed": r.removed,
+                    "calls": r.calls, "cost_usd": r.cost, "estimated": r.estimated,
+                    "stopped": r.stopped, "failed": r.failed, "notes": r.notes})
                 );
+            } else {
+                println!(
+                    "{} page(s) written, {} sentence(s) kept, {} dropped (their passage is not in the document); {} id(s) refused; {} call(s), ${:.4}{}",
+                    r.pages_written.len(), r.kept, r.dropped, r.rejected_ids, r.calls, r.cost,
+                    if r.estimated { " (estimate: the model program gave no cost)" } else { "" }
+                );
+                if r.renamed + r.removed > 0 {
+                    println!(
+                        "{} page(s) followed a renamed document, {} removed with their document",
+                        r.renamed, r.removed
+                    );
+                }
+                for n in &r.notes {
+                    println!("note: {n}");
+                }
+                if let Some(s) = &r.stopped {
+                    println!("stopped: {s}");
+                }
             }
-            for n in &r.notes {
-                println!("note: {n}");
-            }
-            if let Some(s) = &r.stopped {
-                println!("stopped: {s}");
+            if r.failed {
+                return Err(KitError::Io(format!(
+                    "the model call failed and the run was stopped: {}",
+                    r.stopped.as_deref().unwrap_or("see above")
+                )));
             }
             Ok(())
         }
         WikiCmd::Pages => {
             let idx = wiki::load_index(&env);
-            for (src, v) in &idx {
-                println!("{}  <-  {src}", v["page"].as_str().unwrap_or("?"));
-            }
-            if idx.is_empty() {
-                println!("no pages yet: `kanban-kit wiki distill`");
+            let pages: Vec<(&String, &str)> = idx
+                .iter()
+                .filter_map(|(src, v)| v["page"].as_str().map(|p| (src, p)))
+                .collect();
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &pages
+                            .iter()
+                            .map(|(s, p)| json!({"source": s, "page": p}))
+                            .collect::<Vec<_>>()
+                    )
+                    .expect("json")
+                );
+            } else {
+                for (src, page) in &pages {
+                    println!("{page}  <-  {src}");
+                }
+                if pages.is_empty() {
+                    println!("no pages yet: `kanban-kit wiki distill`");
+                }
             }
             Ok(())
         }
-        WikiCmd::UsedBy { source } => match wiki::load_index(&env).get(source.as_str()) {
-            Some(v) => {
-                println!("{}", v["page"].as_str().unwrap_or("?"));
-                Ok(())
+        WikiCmd::UsedBy { source } => {
+            match wiki::load_index(&env)
+                .get(source.as_str())
+                .and_then(|v| v["page"].as_str().map(String::from))
+            {
+                Some(page) => {
+                    if cli.json {
+                        println!("{}", json!({"source": source, "page": page}));
+                    } else {
+                        println!("{page}");
+                    }
+                    Ok(())
+                }
+                None => Err(KitError::User(format!(
+                    "no page came from {source:?}: `kanban-kit wiki pages` lists them"
+                ))),
             }
-            None => Err(KitError::User(format!(
-                "no page came from {source:?}: `kanban-kit wiki pages` lists them"
-            ))),
-        },
+        }
         WikiCmd::Undo => {
-            println!("{}", wiki::undo(&env)?);
+            let m = wiki::undo(&env)?;
+            if cli.json {
+                println!("{}", json!({"undone": m}));
+            } else {
+                println!("{m}");
+            }
             Ok(())
         }
     }

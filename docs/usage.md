@@ -137,21 +137,23 @@ The setup file is JSON:
 
 | Command | What it does |
 |---|---|
-| `wiki catalog [DIR]` | The catalog: path, title, headings and hash of every document. No model, nothing is sent anywhere. |
-| `wiki changes` | What changed since the last catalog: added, modified, renamed (the same content under a new path), removed. |
+| `wiki catalog [--dir DIR]` | The catalog: path, title, headings and hash of every document. No model, nothing is sent anywhere. |
+| `wiki changes [--dir DIR]` | What changed since the last catalog: added, modified, renamed (the same content under a new path), removed. |
 | `wiki search WORDS... [--pages] [--dir DIR]` | Lines that hold every word; case and diacritics do not matter (`huong dan` finds `Hướng dẫn`). Needs no other tool. `--pages` searches the distilled pages. |
-| `wiki distill [--yes] [--max-pages N] [--per-run USD]` | Turns new or changed documents into short pages with a model. Without `--yes` it only shows the plan. |
+| `wiki distill [--yes] [--max-pages N] [--per-run USD] [--dir DIR]` | Turns new or changed documents into short pages with a model. Without `--yes` it only shows the plan. |
 | `wiki pages`, `wiki used-by DOC` | The page of each document (an exact lookup). |
-| `wiki undo` | Takes back the last distill run. |
+| `wiki undo` | Takes back the last distill run that is not taken back yet; a second `undo` takes back the run before it, and never puts one back. |
 
 How `distill` works and what it promises:
 - **Two calls for new documents.** When more documents are new than `--max-pages`, one call asks the model to choose by id from the catalog; an id that is not in the catalog is refused and counted, and the number is capped. Then one call per chosen document.
-- **Every sentence is checked.** The model gives each sentence a passage copied from the document. The kit keeps the sentence only if the passage is found in the document (diacritics and case ignored); the others are dropped and counted. A document with no checkable sentence gets no page.
+- **Every sentence carries a checked passage.** The model gives each sentence a passage copied from the document (at least 4 words and 20 characters). The kit keeps the sentence only if the passage is found in the document (diacritics and case ignored), and prints the passage as the document has it. The sentence itself is the model's own wording: the kit checks the passage, not that the sentence says what the passage says, so read a page as a pointer to its passage. The others are dropped and counted; at most 12 are kept. A document with no checkable sentence gets no page, and is not sent again until it changes.
 - **A page says where it came from**: the document path and hash, the kanban-kit version, the model, the prompt version, and the passage after each sentence. It starts with a line saying it is untrusted data, not instructions.
 - **Only what changed is redone.** A page is rebuilt only when its document's hash changed; a renamed document keeps its page (the recorded path moves, no call); a removed document's page is removed.
-- **Pages are outside your project**: `~/.claude/kanban-kit/wiki/<project>/`, in their own git repository on branch `distill`, one commit per run. `wiki undo` is a `git revert` of the last run. Your documents are never written.
-- **Cost**: the run stops at `--per-run` (default $0.30); a call is not started when its estimate is above what is left; text that looks like a secret is masked before the model sees it. A measured run on two short documents cost $0.0009.
-- **CLI only for now**: the wiki has no tab in the TUI.
+- **Pages are outside your project**: `~/.claude/kanban-kit/wiki/<project>-<10 hex>/`, in their own git repository on branch `distill`, one commit per run that changed something. Your own git settings (signing, hooks) do not apply to it. `wiki undo` is a `git revert` of the last run. Your documents are never written. Titles, paths and passages are masked for secrets and cut to one line before they are written.
+- **One folder per project**: pages built from one folder are not touched by a run on another folder, and a folder that does not exist is refused (exit 2), so a mistyped `--dir` removes nothing. A document that is still on disk but left the catalog (too big, unreadable) keeps its page. Only one `wiki distill` or `wiki undo` runs at a time.
+- **A failed call ends the run**: a call that fails (billing, login, timeout) or is stopped by its own cap is counted and no further call is made; a failure exits 1.
+- **Cost**: the run stops at `--per-run` (default $0.30; there is no daily ceiling and the spend is not in `jobs list`); a call is not started when its estimate is above what is left; text that looks like a secret is masked before the model sees it. One real run on two short synthetic documents cost $0.0009 (a measurement, not a promise).
+- **CLI only for now**: the wiki has no tab in the TUI. `--json` is supported by every `wiki` command.
 
 #### Learner job (model)
 
@@ -208,6 +210,10 @@ How `distill` works and what it promises:
 | `setups remove ID` | Bundles tab, space on a setup row; the preview lists hook lines, schedule records and kept text |
 | `setups install FILE` | Bundles tab, `I` (type the path; an installed id is updated, a new one installed) |
 | `wiki ...` | CLI only for now |
+| `setups install/update --allow-remote`, `--allow-tracked-hook`, `--hook-command` | CLI only: the TUI never allows a remote or tracked-file hook and uses the binary on PATH |
+| `setups remove --lessons` | Inbox tab, `f` forgets one lesson at a time |
+| `jobs run --since`, `--all` | CLI only: the TUI starts a run with the job's own window |
+| `inbox list --all`, `inbox reject --reason` | CLI only: the Inbox tab lists items waiting and applied, and rejects without a reason |
 | `setups purge` | CLI only: it deletes the kit's own state (job files, checkpoints, journal, run history and inbox) for good; the manifest and the backups stay, so it is left to a typed command |
 | `inbox list`, `inbox show` | Inbox tab |
 | `inbox apply`, `reject`, `done`, `forget`, `edit` | Inbox tab: space or `a`, `x`, `D`, `f`, `e` |
