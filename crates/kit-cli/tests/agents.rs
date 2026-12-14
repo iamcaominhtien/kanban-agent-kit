@@ -47,12 +47,13 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/skills").join(n).join("SKILL.md")
 }
 
-const SKILLS: [&str; 5] = [
+const SKILLS: [&str; 6] = [
     "kk-no-slop",
     "kk-delegate",
     "kk-verify",
     "kk-ship",
     "kk-idea",
+    "kk-breakdown",
 ];
 
 #[test]
@@ -984,7 +985,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed, and nothing else was added
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0) is the only other addition
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1002,7 +1003,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 11, "{files:?}");
+    assert_eq!(files.len(), 12, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -1383,6 +1384,380 @@ fn kk_idea_description_says_when_to_use_it_and_when_not() {
         .unwrap()
         .to_lowercase();
     assert!(d.contains("idea"), "{d}");
+    assert!(d.contains("not for"), "{d}");
+    assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
+}
+
+// ---- kk-breakdown: break a ready ticket into pieces, then ship (KAK-21) ----
+
+fn breakdown_text(sb: &Sb) -> String {
+    sb.read(&skill_file(sb, "kk-breakdown"))
+}
+
+#[test]
+fn kk_breakdown_ships_in_lean_agents_from_2_4_0_and_the_bundle_lists_it() {
+    let b: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    let v: Vec<u32> = b["version"]
+        .as_str()
+        .unwrap()
+        .split('.')
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(v >= vec![2, 4, 0], "{v:?}");
+    assert!(
+        b["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["dest"] == "skills" && f["path"] == "kk-breakdown/SKILL.md"),
+        "bundle.json does not list kk-breakdown/SKILL.md"
+    );
+    // installed, with the same bytes as the source file
+    let sb = sb();
+    assert_eq!(
+        breakdown_text(&sb),
+        include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/SKILL.md")
+    );
+}
+
+#[test]
+fn kk_breakdown_names_only_agents_and_skills_the_kit_installs() {
+    let sb = sb();
+    let t = breakdown_text(&sb);
+    let mut seen = std::collections::BTreeSet::new();
+    for w in t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+        let w = w.trim_end_matches('-');
+        if w.starts_with("kk-") && w.len() > 3 {
+            assert!(
+                agent_file(&sb, w).exists() || skill_file(&sb, w).exists(),
+                "kk-breakdown names {w}, which the bundle does not install"
+            );
+            seen.insert(w.to_string());
+        }
+    }
+    // it hands building to kk-ship and an unformed idea to kk-idea
+    assert!(
+        seen.contains("kk-ship") && seen.contains("kk-idea"),
+        "{seen:?}"
+    );
+}
+
+fn section(t: &str, heading: &str) -> String {
+    t.split(heading)
+        .nth(1)
+        .and_then(|s| s.split("\n## ").next())
+        .unwrap_or_else(|| panic!("no section {heading}"))
+        .to_string()
+}
+
+#[test]
+fn kk_breakdown_asks_in_detail_when_the_ticket_is_not_ready() {
+    let t = breakdown_text(&sb());
+    let ready = section(&t, "## 1. Check that the ticket is ready");
+    for item in ["**Outcome:**", "**Criteria:**", "**Scope:**", "**Where:**"] {
+        assert!(ready.contains(item), "the ready check lacks {item}");
+    }
+    // clear enough to split, not only to build
+    assert!(ready.contains("clear enough to split"), "{ready}");
+    // a gap is asked about in detail, asked again until closed, never guessed
+    for rule in [
+        "stop and ask, in detail, before you break anything down",
+        "Name each gap",
+        "one concrete question per gap",
+        "ask again",
+        "Go on only when every item is clear",
+        "Never fill a gap with a guess",
+    ] {
+        assert!(ready.contains(rule), "the ready check lacks: {rule}");
+    }
+    // it reads what exists first, so a second run creates nothing twice
+    assert!(ready.contains("never create a piece twice"), "{ready}");
+}
+
+#[test]
+fn kk_breakdown_picks_a_story_only_for_more_than_one_pull_request() {
+    let t = breakdown_text(&sb());
+    let shape = section(&t, "## 2. Choose the shape");
+    assert!(
+        shape.contains(
+            "**Story:** only when one pull request would mix parts that must be merged separately"
+        ),
+        "{shape}"
+    );
+    assert!(
+        shape.contains("**One task with sub-tasks:** everything else"),
+        "{shape}"
+    );
+    for cmd in ["--type story", "--parent", "--type task", "kb task"] {
+        assert!(shape.contains(cmd), "{shape} lacks {cmd}");
+    }
+    // a size word is not a reason
+    assert!(
+        shape.contains("\"large\" or \"complex\" are not a reason"),
+        "{shape}"
+    );
+}
+
+#[test]
+fn kk_breakdown_gives_each_child_criteria_and_blockers() {
+    let t = breakdown_text(&sb());
+    let split = section(&t, "## 3. Split the work");
+    assert!(
+        split.contains("**Has its own criteria**, each with its check"),
+        "{split}"
+    );
+    assert!(split.contains("**Fits in one pull request.**"), "{split}");
+    assert!(split.contains("kb rel B block A"), "{split}");
+}
+
+#[test]
+fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
+    let t = breakdown_text(&sb());
+    for choice in ["**Create and ship:**", "**Create only:**", "**Change it:**"] {
+        assert!(t.contains(choice), "the question lacks {choice}");
+    }
+    for rule in [
+        "Do not create tickets, items or pages on the board before the user picks one of the first two",
+        "A question that is not answered yet is not a yes",
+        "This skill does not build anything itself",
+        // what kk-ship needs approved is decided in this plan, so "Create and ship" is its go
+        "\"Create and ship\" is the go, so `kk-ship` skips its Phase 1",
+        "what would make you reject this even if every criterion passes?",
+        "A change to a piece's criteria still stops it",
+        // a stopped batch is resumed, not run again
+        "never run the whole batch again",
+        // a story's children ship one at a time; the user merges, so the run stops and asks
+        "A child starts only when every ticket it waits for is merged",
+        "The user merges and closes tickets, not you",
+        "tell the user which pull request to merge",
+    ] {
+        assert!(t.contains(rule), "the skill lacks: {rule}");
+    }
+}
+
+#[test]
+fn kk_breakdown_writes_each_piece_so_a_newcomer_can_build_it() {
+    let t = breakdown_text(&sb());
+    let w = section(&t, "## 4. Write each piece so anyone can build it");
+    assert!(
+        w.contains("someone who has seen neither this conversation nor the code can build the piece from its ticket alone"),
+        "{w}"
+    );
+    for part in [
+        "**Why:**",
+        "**Where:**",
+        "**Steps:**",
+        "**Examples:**",
+        "**Edge cases:**",
+        "**Do not touch:**",
+        "**Criteria:**",
+        "**Links:**",
+    ] {
+        assert!(w.contains(part), "the ticket draft lacks {part}");
+    }
+    // pictures, files and pages where words are hard to follow
+    for kind in [
+        "**A diagram**",
+        "**A screenshot**",
+        "**A sample data file**",
+        "**A longer text**",
+    ] {
+        assert!(w.contains(kind), "no {kind}");
+    }
+    assert!(w.contains("diagram-guide.md"), "{w}");
+    assert!(w.contains("no \"it\", \"as discussed\""), "{w}");
+    assert!(
+        w.contains("Fix every place where they would have to ask"),
+        "{w}"
+    );
+    // the drafts become the tickets, with their pictures
+    let board = section(&t, "## 8. Put it on the board");
+    assert!(board.contains("its draft as the description"), "{board}");
+    assert!(board.contains("kb attach"), "{board}");
+    // one task keeps the user's own text: the draft never replaces it
+    assert!(board.contains("never put the draft in alone"), "{board}");
+    assert!(board.contains("\"Original request\""), "{board}");
+    // copied from the raw answer: the default view cuts the description at 300 characters
+    assert!(board.contains("`kb show KEY --full`"), "{board}");
+    assert!(!board.contains("from `kb show KEY --only desc`"), "{board}");
+    assert!(
+        board.contains("check the original is there unchanged"),
+        "{board}"
+    );
+    // the page has a section per piece for its pictures
+    assert!(t.contains("**One `##` section per piece,**"), "{t}");
+    // pictures go on the plan page (a ticket does not show a diagram), data files on the ticket
+    assert!(
+        w.contains("Pictures live on the plan's Docs page, in a section named after the piece"),
+        "{w}"
+    );
+    assert!(
+        board.contains("kb upload FILE --page PAGE --section S"),
+        "{board}"
+    );
+    // drafts live where a later session finds them
+    assert!(w.contains("`kb workspace KEY`"), "{w}");
+    assert!(
+        !t.contains("temp folder"),
+        "drafts must not live in a temp folder"
+    );
+    // the read-back shows the descriptions it compares with the drafts
+    assert!(board.contains("--only ac,tasks,links"), "{board}");
+    assert!(
+        board.contains("its whole description against the draft"),
+        "{board}"
+    );
+}
+
+#[test]
+fn kk_breakdown_has_an_advisor_review_the_plan_before_the_user_sees_it() {
+    let t = breakdown_text(&sb());
+    let r = section(&t, "## 6. Have it reviewed before the user sees it");
+    assert!(
+        r.contains("Start `kk-advisor` on it before you show it to the user"),
+        "{r}"
+    );
+    // a cold read: the drafts, not the conversation or the builder's opinion
+    assert!(
+        r.contains("not this conversation, and not your opinion of the plan"),
+        "{r}"
+    );
+    for check in [
+        "**Gaps:**",
+        "**Ambiguity:**",
+        "**Checks:**",
+        "**Coverage:**",
+        "**Order and overlap:**",
+        "**Pictures:**",
+    ] {
+        assert!(r.contains(check), "the review lacks {check}");
+    }
+    assert!(r.contains("Fix every finding"), "{r}");
+    assert!(
+        r.contains("send the changed parts back to the same advisor once"),
+        "{r}"
+    );
+    // the review comes before the question to the user, and the user sees what it found
+    assert!(t.find("## 6. Have it reviewed").unwrap() < t.find("## 7. Ask the user").unwrap());
+    let ask = section(&t, "## 7. Ask the user");
+    assert!(
+        ask.contains("what the review found and how each finding was fixed"),
+        "{ask}"
+    );
+}
+
+/// Every `kb` command the skill names is one the kanban-ticket skill documents, and each flag
+/// is on that command's own line there (a flag of another command does not count).
+#[test]
+fn kk_breakdown_uses_only_kb_commands_and_flags_the_board_skill_documents() {
+    let t = breakdown_text(&sb());
+    let board = include_str!("../../../bundles/kanban-ticket/files/skills/kanban-ticket/SKILL.md");
+    let mut seen = 0;
+    for span in t.split('`').skip(1).step_by(2) {
+        let Some(rest) = span.strip_prefix("kb ") else {
+            continue;
+        };
+        seen += 1;
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        // `doc` has subcommands: `kb doc new` is its own line
+        let key = if words[0] == "doc" {
+            words[..2].join(" ")
+        } else {
+            words[0].to_string()
+        };
+        let line = board
+            .lines()
+            .find(|l| l.contains(&format!("`kb {key} ")))
+            .unwrap_or_else(|| panic!("kb {key} is not in the kanban-ticket skill"));
+        for flag in words.iter().filter(|w| w.starts_with("--")) {
+            assert!(
+                line.contains(*flag),
+                "{span}: {flag} is not on the kb {key} line: {line}"
+            );
+        }
+        // a list call names the project: with several projects the board refuses it
+        if key == "list" {
+            assert!(rest.contains("PROJECT"), "{span}");
+        }
+    }
+    assert!(seen >= 8, "found {seen} kb commands");
+}
+
+/// "Create and ship" is kk-ship's go only if kk-ship itself says so, and the breakdown plan
+/// covers what that go approves: Interface names, budget, allowed actions.
+#[test]
+fn kk_ship_takes_the_breakdown_approval_as_its_go() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    // planning happens once, in kk-breakdown: kk-ship skips its Phase 1, and says so before Phase 1
+    let skip = ship
+        .find("skip Phase 1 entirely")
+        .expect("kk-ship does not skip Phase 1 after Create and ship");
+    assert!(
+        skip < ship.find("## Phase 1").unwrap(),
+        "the rule comes after Phase 1 starts"
+    );
+    for rule in [
+        "no read-back, no questions, no brainstorm, no new plan and no plan mode",
+        "Start at Phase 2",
+        "written there as an assumption, not asked",
+    ] {
+        assert!(ship.contains(rule), "kk-ship lacks: {rule}");
+    }
+    assert_eq!(
+        ship.matches("kk-breakdown").count(),
+        1,
+        "one place in kk-ship handles it"
+    );
+    let t = breakdown_text(&sb);
+    let plan = section(&t, "## 5. Write the plan");
+    for item in [
+        "**Interface:**",
+        "model and effort",
+        "minutes per run times the planned runs",
+        "money",
+        "what the run may do without asking",
+        "the open-findings rule",
+    ] {
+        assert!(plan.contains(item), "the plan lacks {item}");
+    }
+    assert!(
+        t.contains("This plan is `kk-ship`'s Phase 1, done once, here"),
+        "{t}"
+    );
+    assert!(
+        t.contains("`kk-ship` skips its Phase 1 and starts at Phase 2"),
+        "{t}"
+    );
+    // a later session finds the approval from the child ticket itself
+    assert!(t.contains("kb rel CHILD doc PAGE"), "{t}");
+    assert!(
+        t.contains("\"User chose Create and ship on YYYY-MM-DD\""),
+        "{t}"
+    );
+    assert!(
+        ship.contains("the ticket's work log says \"User chose Create and ship\" and a breakdown page is linked to it"),
+        "{ship}"
+    );
+    // the user may take the defaults while the ticket is checked; a child in progress continues
+    assert!(t.contains("If the user tells you to take your defaults, take them and list each one as an assumption"), "{t}");
+    assert!(
+        t.contains("continue that run; do not write a new plan for it"),
+        "{t}"
+    );
+}
+
+#[test]
+fn kk_breakdown_description_says_when_to_use_it_and_when_not() {
+    let t = breakdown_text(&sb());
+    let h = t.split("---").nth(1).unwrap();
+    let d = h
+        .lines()
+        .find(|l| l.starts_with("description:"))
+        .unwrap()
+        .to_lowercase();
+    assert!(d.contains("ready") && d.contains("kk-ship"), "{d}");
     assert!(d.contains("not for"), "{d}");
     assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
 }

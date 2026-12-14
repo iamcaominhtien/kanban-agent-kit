@@ -6,6 +6,8 @@ description: "Take a ticket from request to shipped. Plan with the user, who app
 
 Two phases. Phase 1 is a conversation and builds nothing; it ends when the user approves the plan. Phase 2 runs from a written goal as one loop for the whole ticket, with a budget the user approved. Talk to the user in their language; tickets, code and commits follow the project's rules.
 
+**Planned in `kk-breakdown` already?** If the user picked "Create and ship" there for this ticket (said in this conversation, or the ticket's work log says "User chose Create and ship" and a breakdown page is linked to it), skip Phase 1 entirely: no read-back, no questions, no brainstorm, no new plan and no plan mode. The breakdown's Docs page is the approved plan and the user's choice is the go. Start at Phase 2: write the goal from that page, under this ticket's own heading on it. A section the page lacks takes this skill's default, written there as an assumption, not asked. Stop and ask only for something the page did not cover that is expensive or hard to undo, or for a change to a criterion.
+
 Use the ticket you were given and open no new one unless asked. Do not ask the user to do what you can look up or run yourself. When a question is a real choice, give each option with what it costs, not a bare yes or no.
 
 ## Phase 1: the plan
