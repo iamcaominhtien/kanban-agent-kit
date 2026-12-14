@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.11.0] - 2026-12-14
+
+### Added
+
+- **kk-breakdown:** Ship each child of a story in its own session ([#17](https://github.com/iamcaominhtien/kanban-agent-kit/pull/17))
+
+  - `kk-breakdown` (lean-agents 2.7.0) ships each child of a story in its own session, so the conversation that planned the story only coordinates and no longer fills up and compacts. In the desktop app each child gets a new session. In a terminal each child is a background `claude -p` run in its own worktree, in auto permission mode.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added
