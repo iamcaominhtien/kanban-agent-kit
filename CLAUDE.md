@@ -48,8 +48,7 @@ need `python3`, `cargo` and `rustfmt`):
   cargo workspace of the edited files. It does not run `clippy --fix`.
   - Lints in the files Claude edited, in a `Cargo.toml`, or an out-of-date `Cargo.lock` go back to
     Claude through exit code 2 and stderr, to fix. Lints elsewhere are not sent.
-  - It runs only that command: a lint that CI runs as a separate step (for example `missing_docs`)
-    is not checked by it.
+  - It runs only that command: CI's other steps (the format check and the tests) are not run by it.
 - Switch both off with `KANBAN_KIT_RUST_HOOKS=0`: export it before starting `claude`, or put it under
   `"env"` in `.claude/settings.local.json`. CI still runs every check in Commands.
 

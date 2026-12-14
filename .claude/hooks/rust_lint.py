@@ -102,7 +102,7 @@ def main():
         for root in roots:
             text = check_root(root, edited, deadline)
             if text:
-                messages.append(text)
+                messages.append(text if len(roots) == 1 else f"[{root}]\n{text}")  # say which workspace
     except (subprocess.TimeoutExpired, OSError) as err:
         print(f"rust_lint: clippy did not finish ({type(err).__name__}); will try after the next reply",
               file=sys.stderr)

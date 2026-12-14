@@ -76,9 +76,12 @@ class RustHooksTest(unittest.TestCase):
         self.lib.write_text(UNFORMATTED)
         other = self.project / "src" / "other.rs"
         other.write_text(UNFORMATTED)
-        self.edit(self.lib)
-        self.edit(other)
-        self.assertEqual(set(self.marker("s1").read_text().split()), {str(self.lib), str(other)})
+        for path in (self.lib, other):
+            r = self.edit(path)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.marker("s1").read_text().split(), [str(self.lib), str(other)])  # in edit order
+        self.assertEqual(self.lib.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
+        self.assertEqual(other.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
 
     def test_format_leaves_other_files_alone(self):
         notes = self.project / "notes.md"
@@ -291,6 +294,39 @@ class RustHooksTest(unittest.TestCase):
             f.write(str(self.project / "src" / "later.rs") + "\n")
         proc.communicate()
         self.assertEqual(self.marker("s1").read_text().split(), [str(self.project / "src" / "later.rs")])
+
+    def test_lint_leaves_other_sessions_markers_alone(self):
+        self.lib.write_text(BOOL_LINT)
+        self.write_marker("s1", self.lib)
+        self.write_marker("s1b", self.lib)  # an id that starts with the first one's
+        self.write_marker("s2", self.project / "src" / "later.rs")
+        self.assertEqual(self.lint("s1").returncode, 2)
+        self.assertFalse(self.marker("s1").exists())
+        self.assertTrue(self.marker("s1b").exists())
+        self.assertEqual(self.marker("s2").read_text(), os.path.realpath(self.project / "src" / "later.rs") + "\n")
+
+    def test_lint_output_is_cut_to_40_lines(self):
+        self.lib.write_text("".join(f"pub fn f{i}(x: bool) {{ if x == true {{}} }}\n" for i in range(30)))
+        self.write_marker("s1", self.lib)
+        r = self.lint("s1")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(len(r.stderr.splitlines()), 40)
+
+    def test_lint_says_which_workspace_when_there_are_several(self):
+        inner = self.project / "inner"
+        subprocess.run(["cargo", "init", "--lib", "--name", "inner", "--vcs", "none", "-q", str(inner)], check=True)
+        (inner / "Cargo.toml").write_text((inner / "Cargo.toml").read_text() + "\n[workspace]\n")
+        (self.project / "Cargo.toml").write_text(
+            (self.project / "Cargo.toml").read_text() + '\n[workspace]\nexclude = ["inner"]\n')
+        subprocess.run(["cargo", "generate-lockfile", "-q"], cwd=self.project, check=True)
+        subprocess.run(["cargo", "generate-lockfile", "-q"], cwd=inner, check=True)
+        self.lib.write_text(BOOL_LINT)
+        (inner / "src" / "lib.rs").write_text(BOOL_LINT)
+        self.write_marker("s1", self.lib, inner / "src" / "lib.rs")
+        r = self.lint("s1")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn(f"[{os.path.realpath(self.project)}]", r.stderr)
+        self.assertIn(f"[{os.path.realpath(inner)}]", r.stderr)
 
     def test_lint_cargo_missing_keeps_marker(self):
         self.write_marker("s1", self.lib)
