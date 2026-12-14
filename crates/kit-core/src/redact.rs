@@ -82,7 +82,7 @@ pub fn redact(text: &str) -> (String, usize) {
         if word.is_empty() {
             return;
         }
-        let bearer_value = *prev_bearer && word.len() >= 16 && word.chars().all(|c| is_tok(c));
+        let bearer_value = *prev_bearer && word.len() >= 16 && word.chars().all(is_tok);
         if secretish(word) || bearer_value {
             res.push_str(MASK);
             *count += 1;

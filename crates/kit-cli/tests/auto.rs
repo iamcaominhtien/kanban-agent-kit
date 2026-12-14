@@ -1,0 +1,558 @@
+//! Setups, jobs and the inbox through the real binary, in a sandbox HOME and project, with a
+//! stub `claude` and a stub `kakemono`. Nothing here touches the real ~/.claude.
+mod common;
+use common::*;
+use serde_json::{json, Value};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, SystemTime};
+
+struct W {
+    sb: Sb,
+    bin: PathBuf,
+}
+
+fn git(cwd: &Path, args: &[&str]) {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+fn script(path: &Path, body: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+impl W {
+    fn new() -> W {
+        let sb = Sb::new();
+        git(&sb.proj(), &["config", "user.email", "t@t"]);
+        git(&sb.proj(), &["config", "user.name", "t"]);
+        git(&sb.proj(), &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let stubs = sb.dir.path().join("bin");
+        fs::create_dir_all(&stubs).unwrap();
+        // stub claude: counts calls, records argv and stdin, prints the canned answer
+        script(
+            &stubs.join("claude"),
+            r#"D="$(dirname "$0")/.."
+n=$(cat "$D/claude.count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$D/claude.count"
+for a in "$@"; do printf '%s\0' "$a"; done > "$D/claude.argv.$n"
+cat > "$D/claude.stdin.$n"
+mode=$(cat "$D/claude.mode" 2>/dev/null || echo ok)
+case "$mode" in
+ fail) echo "billing: credit balance too low" >&2; exit 1;;
+ malformed) echo '{"result": {'; exit 0;;
+ empty) exit 0;;
+esac
+if [ -f "$D/claude.out.$n" ]; then cat "$D/claude.out.$n"; else cat "$D/claude.out"; fi
+"#,
+        );
+        script(
+            &stubs.join("kakemono"),
+            r#"D="$(dirname "$0")/.."
+echo "$@" >> "$D/kakemono.log"
+if [ "$1" = "--version" ]; then echo "kakemono 0.0.1-stub"; exit 0; fi
+mode=$(cat "$D/kakemono.mode" 2>/dev/null || echo ok)
+[ "$mode" = "fail" ] && exit 1
+for a in "$@"; do last2="$last1"; last1="$a"; done
+printf '# converted %s\n' "$last2" > "$last1"
+"#,
+        );
+        W {
+            bin: PathBuf::from(bin()),
+            sb,
+        }
+    }
+    fn root(&self) -> PathBuf {
+        self.sb.dir.path().to_path_buf()
+    }
+    fn path_env(&self) -> String {
+        format!(
+            "{}:{}",
+            self.root().join("bin").display(),
+            std::env::var("PATH").unwrap()
+        )
+    }
+    fn kk(&self, args: &[&str]) -> Output {
+        Command::new(&self.bin)
+            .env_clear()
+            .envs(os_env())
+            .env("HOME", self.sb.home())
+            .env("PATH", self.path_env())
+            .env("KANBAN_KIT_CLAUDE", self.root().join("bin/claude"))
+            .current_dir(self.sb.proj())
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let o = self.kk(args);
+        assert!(
+            o.status.success(),
+            "{args:?}\nstdout: {}\nstderr: {}",
+            so(&o),
+            se(&o)
+        );
+        so(&o)
+    }
+    fn commit(&self, msg: &str) -> Output {
+        Command::new("git")
+            .arg("-C")
+            .arg(self.sb.proj())
+            .args(["commit", "-q", "-m", msg])
+            .env("HOME", self.sb.home())
+            .env("PATH", self.path_env())
+            .env("KANBAN_KIT_CLAUDE", self.root().join("bin/claude"))
+            .output()
+            .unwrap()
+    }
+    fn commit_args(&self, extra: &[&str]) -> Output {
+        Command::new("git")
+            .arg("-C")
+            .arg(self.sb.proj())
+            .args(["commit", "-q"])
+            .args(extra)
+            .env("HOME", self.sb.home())
+            .env("PATH", self.path_env())
+            .output()
+            .unwrap()
+    }
+    fn setup_file(&self, name: &str, v: Value) -> PathBuf {
+        let p = self.root().join(name);
+        fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        p
+    }
+    fn install(&self, file: &Path) -> String {
+        self.ok(&[
+            "setups",
+            "install",
+            file.to_str().unwrap(),
+            "--hook-command",
+            self.bin.to_str().unwrap(),
+        ])
+    }
+    fn docs_setup(&self) -> PathBuf {
+        let repo = self.sb.proj_key();
+        self.setup_file(
+            "docs.json",
+            json!({"id":"docs-sync","version":"1","description":"convert changed docs","artifacts":[
+                {"kind":"exclude","line":"/.kk/"},
+                {"kind":"git-hook","event":"post-commit"},
+                {"kind":"job","job":{"id":"docs-sync","enabled":true,
+                  "trigger":{"type":"git","event":"post-commit","repo":repo},
+                  "work":{"preset":"docs","repo":repo,"extensions":["pdf"],"command":"kakemono convert {input} -o {output}","output_dir":".kk/converted"}}}
+            ]}),
+        )
+    }
+    fn wait_for(&self, what: &str, f: impl Fn() -> bool) {
+        for _ in 0..200 {
+            if f() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("timed out waiting for {what}");
+    }
+    fn runs(&self) -> Vec<Value> {
+        let p = self.sb.home().join(".claude/kanban-kit/runs.jsonl");
+        fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+    fn manifest(&self) -> Value {
+        let p = self.sb.proj().join(".kk/converted/manifest.json");
+        serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
+    }
+}
+
+fn add_doc(w: &W, rel: &str, content: &str) {
+    let p = w.sb.proj().join(rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, content).unwrap();
+}
+
+#[test]
+fn documents_job_converts_only_what_changed() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    add_doc(&w, "docs/b.pdf", "B1");
+    add_doc(&w, "docs/notes.txt", "not a pdf");
+    git(&w.sb.proj(), &["add", "-A"]);
+    assert!(w.commit("add docs").status.success());
+    let out = w.sb.proj().join(".kk/converted/docs/a.pdf.md");
+    w.wait_for("first conversion", || {
+        out.exists() && w.sb.proj().join(".kk/converted/manifest.json").exists()
+    });
+    let m = w.manifest();
+    assert!(m["entries"]["docs/a.pdf"]["source_sha"].is_string());
+    assert_eq!(
+        m["entries"]["docs/a.pdf"]["tool_version"],
+        "kakemono 0.0.1-stub"
+    );
+    assert!(
+        m["entries"]["docs/notes.txt"].is_null(),
+        "only the wanted extension"
+    );
+    let log = fs::read_to_string(w.root().join("kakemono.log")).unwrap();
+    assert_eq!(log.lines().filter(|l| l.contains("convert")).count(), 2);
+
+    // edit one, rename another, delete a third
+    add_doc(&w, "docs/a.pdf", "A2");
+    git(&w.sb.proj(), &["mv", "docs/b.pdf", "docs/c.pdf"]);
+    git(&w.sb.proj(), &["add", "-A"]);
+    assert!(w.commit("edit and rename").status.success());
+    w.wait_for("rename", || {
+        w.sb.proj().join(".kk/converted/docs/c.pdf.md").exists()
+    });
+    assert!(
+        !w.sb.proj().join(".kk/converted/docs/b.pdf.md").exists(),
+        "a rename moves the converted file"
+    );
+    let log = fs::read_to_string(w.root().join("kakemono.log")).unwrap();
+    assert_eq!(
+        log.lines().filter(|l| l.contains("convert")).count(),
+        3,
+        "one more conversion (the edit), not the rename: {log}"
+    );
+    let m = w.manifest();
+    assert!(m["entries"]["docs/b.pdf"].is_null() && m["entries"]["docs/c.pdf"].is_object());
+
+    git(&w.sb.proj(), &["rm", "-q", "docs/a.pdf"]);
+    assert!(w.commit("delete").status.success());
+    w.wait_for("deletion recorded", || {
+        w.manifest()["entries"]["docs/a.pdf"]["deleted"] == true
+    });
+    assert!(!w.sb.proj().join(".kk/converted/docs/a.pdf.md").exists());
+
+    // an empty commit changes nothing and still succeeds
+    let before = fs::read_to_string(w.root().join("kakemono.log")).unwrap();
+    git(
+        &w.sb.proj(),
+        &["commit", "-q", "--allow-empty", "-m", "empty"],
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        before,
+        fs::read_to_string(w.root().join("kakemono.log")).unwrap()
+    );
+}
+
+#[test]
+fn a_failing_converter_never_blocks_the_commit_and_is_retried() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    fs::write(w.root().join("kakemono.mode"), "fail").unwrap();
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    let c = w.commit("add");
+    assert!(c.status.success(), "the commit must succeed: {}", se(&c));
+    w.wait_for("failed run in history", || {
+        w.runs().iter().any(|r| r["status"] == "failed")
+    });
+    assert!(w
+        .runs()
+        .iter()
+        .any(|r| r["warnings"].to_string().contains("exited with 1")));
+    // fixed converter: the next trigger converts it (the checkpoint did not move)
+    fs::write(w.root().join("kakemono.mode"), "ok").unwrap();
+    assert!(w
+        .commit_args(&["--allow-empty", "-m", "again"])
+        .status
+        .success());
+    w.wait_for("retry", || {
+        w.sb.proj().join(".kk/converted/docs/a.pdf.md").exists()
+    });
+}
+
+#[test]
+fn setup_install_and_remove_leave_the_project_as_it_was() {
+    let w = W::new();
+    let hooks = w.sb.proj().join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    fs::write(hooks.join("post-commit"), "#!/bin/sh\necho mine\n").unwrap();
+    let ex_before = fs::read_to_string(w.sb.proj().join(".git/info/exclude")).unwrap_or_default();
+    let out = w.install(&w.docs_setup());
+    assert!(
+        out.contains("docs-sync") || out.contains("create") || out.contains("update"),
+        "{out}"
+    );
+    assert!(fs::read_to_string(hooks.join("post-commit"))
+        .unwrap()
+        .contains("jobs fire --event post-commit"));
+    // the same id again: one copy
+    let again = w.install(&w.docs_setup());
+    assert!(again.contains("already installed"), "{again}");
+    let list = w.ok(&["setups", "list"]);
+    assert_eq!(list.matches("docs-sync").count(), 1, "{list}");
+    let jobs = w.ok(&["jobs", "list"]);
+    assert!(jobs.contains("docs-sync") && jobs.contains("on"), "{jobs}");
+    w.ok(&["setups", "remove", "docs-sync"]);
+    assert_eq!(
+        fs::read_to_string(hooks.join("post-commit")).unwrap(),
+        "#!/bin/sh\necho mine\n"
+    );
+    assert_eq!(
+        fs::read_to_string(w.sb.proj().join(".git/info/exclude")).unwrap_or_default(),
+        ex_before
+    );
+    assert!(!w
+        .sb
+        .home()
+        .join(".claude/kanban-kit/jobs/docs-sync.json")
+        .exists());
+    assert!(w.ok(&["setups", "list"]).contains("no setups"));
+}
+
+fn learner_setup(w: &W) -> PathBuf {
+    w.setup_file(
+        "learner.json",
+        json!({"id":"daily-learn","version":"1","description":"learn from sessions","artifacts":[
+            {"kind":"job","job":{"id":"daily-learn","enabled":false,"trigger":{"type":"manual"},
+              "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5},
+              "budget":{"per_run_usd":0.05,"per_day_usd":0.25}}}
+        ]}),
+    )
+}
+
+fn session(w: &W, name: &str, age_hours: u64, turns: &[(&str, &str)]) {
+    let dir = w.sb.home().join(".claude/projects").join(
+        w.sb.proj_key()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>(),
+    );
+    fs::create_dir_all(&dir).unwrap();
+    let mut text = String::new();
+    for (role, t) in turns {
+        let rec = if *role == "user" {
+            json!({"type":"user","origin":{"kind":"human"},"sessionId":name,"message":{"role":"user","content":t}})
+        } else {
+            json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":t}]}})
+        };
+        text.push_str(&format!("{rec}\n"));
+    }
+    let p = dir.join(format!("{name}.jsonl"));
+    fs::write(&p, text).unwrap();
+    let f = fs::OpenOptions::new().write(true).open(&p).unwrap();
+    f.set_modified(SystemTime::now() - Duration::from_secs(age_hours * 3600))
+        .unwrap();
+}
+
+fn envelope(v: Value) -> String {
+    json!({"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.002,"structured_output":v}).to_string()
+}
+
+#[test]
+fn learner_reads_sessions_verifies_quotes_and_fills_the_inbox() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(
+        &w,
+        "abc-1",
+        30,
+        &[
+            ("user", "Đừng đổi tên file, chỉ sửa nội dung"),
+            ("assistant", "Đã đổi tên."),
+            ("user", "không, tôi đã bảo là đừng đổi tên"),
+        ],
+    );
+    session(
+        &w,
+        "abc-2",
+        28,
+        &[("user", "Always use pnpm here"), ("assistant", "ok")],
+    );
+    // stage 1 answers (one per session part); stage 2 is the third call
+    let s1a = envelope(json!({"records":[
+        {"kind":"correction","summary":"s","lesson":"Do not rename files","quote":"Đừng đổi tên file, chỉ sửa nội dung","turn":1,"explicit":false},
+        {"kind":"correction","summary":"invented","lesson":"x","quote":"a sentence the user never wrote","turn":1,"explicit":false}]}));
+    let s1b = envelope(json!({"records":[
+        {"kind":"preference","summary":"s","lesson":"Use pnpm","quote":"Always use pnpm here","turn":1,"explicit":true}]}));
+    let s2 = envelope(json!({"proposals":[
+        {"kind":"add","category":"personal-project","text":"Never rename files; change only their content.","why":"told twice","evidence":[{"session":"abc-1","turn":1},{"session":"abc-2","turn":1}]},
+        {"kind":"add","category":"personal-project","text":"Use pnpm, not npm.","why":"explicit","evidence":[{"session":"abc-2","turn":1}]},
+        {"kind":"add","category":"personal-project","text":"Made-up rule","why":"no evidence","evidence":[{"session":"nope","turn":9}]},
+        {"kind":"add","category":"personal-project","text":"Single-session rule","why":"one session only","evidence":[{"session":"abc-1","turn":1}]}]}));
+    fs::write(w.root().join("claude.out.1"), s1a).unwrap();
+    fs::write(w.root().join("claude.out.2"), s1b).unwrap();
+    fs::write(w.root().join("claude.out.3"), s2).unwrap();
+    let out = w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+    assert!(out.contains("would read 2 finished session"), "{out}");
+    assert!(out.contains("ok"), "{out}");
+    let run = w.runs().pop().unwrap();
+    assert_eq!(run["details"]["drops"]["quote_not_verbatim"], 1, "{run}");
+    assert_eq!(run["details"]["proposals_added"], 2, "{run}");
+    assert_eq!(run["details"]["drops"]["no_evidence"], 1);
+    assert_eq!(run["details"]["drops"]["needs_two_sessions"], 1);
+    assert_eq!(
+        fs::read_to_string(w.root().join("claude.count"))
+            .unwrap()
+            .trim(),
+        "3"
+    );
+    // the model call has no tools and the data is not on the command line
+    let argv = fs::read_to_string(w.root().join("claude.argv.1")).unwrap();
+    let args: Vec<&str> = argv.split('\0').collect();
+    assert!(
+        args.contains(&"--safe-mode")
+            && args.contains(&"--strict-mcp-config")
+            && args.contains(&"--no-session-persistence")
+    );
+    let i = args.iter().position(|a| *a == "--tools").unwrap();
+    assert_eq!(args[i + 1], "");
+    assert!(
+        !argv.contains("Đừng đổi tên"),
+        "transcript text must not be in argv"
+    );
+    assert!(fs::read_to_string(w.root().join("claude.stdin.1"))
+        .unwrap()
+        .contains("Đừng đổi tên file"));
+
+    let list = w.ok(&["inbox", "list"]);
+    assert!(
+        list.contains("Never rename files") && list.contains("Use pnpm"),
+        "{list}"
+    );
+    assert!(!list.contains("Made-up"));
+    let show = w.ok(&["inbox", "show", "1"]);
+    assert!(
+        show.contains("session abc-1, turn 1")
+            && show.contains("Đừng đổi tên file, chỉ sửa nội dung"),
+        "{show}"
+    );
+    assert!(show.contains("CLAUDE.local.md"), "{show}");
+
+    // nothing was written before approval
+    assert!(!w.sb.proj().join("CLAUDE.local.md").exists());
+    // dry run shows a diff and writes nothing
+    let d = w.ok(&["inbox", "apply", "1", "--dry-run"]);
+    assert!(d.contains("Never rename files"), "{d}");
+    assert!(!w.sb.proj().join("CLAUDE.local.md").exists());
+    w.ok(&["inbox", "apply", "1"]);
+    let local = fs::read_to_string(w.sb.proj().join("CLAUDE.local.md")).unwrap();
+    assert!(
+        local.contains("Never rename files; change only their content."),
+        "{local}"
+    );
+    assert!(fs::read_to_string(w.sb.proj().join(".git/info/exclude"))
+        .unwrap()
+        .contains("/CLAUDE.local.md"));
+    assert!(w.ok(&["inbox", "list", "--all"]).contains("applied"));
+    w.ok(&["inbox", "reject", "2", "--reason", "too vague"]);
+    // removing the setup keeps the approved lesson
+    w.ok(&["setups", "remove", "daily-learn"]);
+    assert!(fs::read_to_string(w.sb.proj().join("CLAUDE.local.md"))
+        .unwrap()
+        .contains("Never rename files"));
+    w.ok(&["inbox", "forget", "1"]);
+    assert!(
+        !w.sb.proj().join("CLAUDE.local.md").exists(),
+        "the file the kit made goes with its last lesson"
+    );
+}
+
+#[test]
+fn a_failed_model_call_is_logged_and_nothing_is_retried() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(&w, "s1", 30, &[("user", "hello there")]);
+    fs::write(w.root().join("claude.mode"), "fail").unwrap();
+    let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+    assert!(!o.status.success());
+    assert_eq!(
+        fs::read_to_string(w.root().join("claude.count"))
+            .unwrap()
+            .trim(),
+        "1",
+        "no retry"
+    );
+    let r = w.runs().pop().unwrap();
+    assert_eq!(r["status"], "failed");
+    assert!(
+        r["message"]
+            .as_str()
+            .unwrap()
+            .contains("credit balance too low"),
+        "{r}"
+    );
+    // the session was not marked as read, so the next run tries it again
+    fs::write(w.root().join("claude.mode"), "ok").unwrap();
+    fs::write(w.root().join("claude.out"), envelope(json!({"records":[]}))).unwrap();
+    w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+    assert_eq!(
+        fs::read_to_string(w.root().join("claude.count"))
+            .unwrap()
+            .trim(),
+        "2"
+    );
+}
+
+#[test]
+fn budget_stops_the_run_before_the_next_call() {
+    let w = W::new();
+    let spec = w.setup_file(
+        "tiny.json",
+        json!({"id":"tiny","version":"1","artifacts":[{"kind":"job","job":{"id":"tiny","enabled":false,"trigger":{"type":"manual"},
+          "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5},
+          "budget":{"per_run_usd":0.003,"per_day_usd":0.003}}}]}),
+    );
+    w.install(&spec);
+    for i in 0..4 {
+        session(
+            &w,
+            &format!("s{i}"),
+            30 + i,
+            &[("user", &format!("turn text {i}"))],
+        );
+    }
+    // every call reports $0.002: the second call is the last one the cap allows to start
+    fs::write(w.root().join("claude.out"), envelope(json!({"records":[]}))).unwrap();
+    let out = w.ok(&["jobs", "run", "tiny", "--yes"]);
+    assert!(out.contains("stopped"), "{out}");
+    let n: u32 = fs::read_to_string(w.root().join("claude.count"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(n, 2, "the third call would pass the cap and is not started");
+    let r = w.runs().pop().unwrap();
+    assert_eq!(r["status"], "stopped");
+    // the day's cap is shared: a new run the same day starts nothing
+    let out = w.ok(&["jobs", "run", "tiny", "--yes"]);
+    assert!(out.contains("stopped"), "{out}");
+    let n2: u32 = fs::read_to_string(w.root().join("claude.count"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(n2, n, "no call after the day's cap is used up");
+}
+
+#[test]
+fn the_first_scheduled_run_waits_for_a_manual_one_and_an_off_job_does_nothing() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(&w, "s1", 30, &[("user", "hello there")]);
+    // off: tick-triggered run does nothing and logs nothing
+    let o = w.ok(&["jobs", "run", "daily-learn", "--trigger", "tick", "--yes"]);
+    assert!(o.contains("off"), "{o}");
+    assert!(w.runs().is_empty());
+    w.ok(&["jobs", "enable", "daily-learn"]);
+    let o = w.ok(&["jobs", "run", "daily-learn", "--trigger", "tick", "--yes"]);
+    assert!(o.contains("first run must be started by hand"), "{o}");
+    assert!(!w.root().join("claude.count").exists(), "no model call");
+}

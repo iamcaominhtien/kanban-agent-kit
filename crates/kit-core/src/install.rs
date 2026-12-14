@@ -300,6 +300,14 @@ pub enum Op {
     SetupRemove(crate::setup::SetupRemove),
     /// Remove the marked text of a setup whose install was interrupted (no record).
     SetupClean(String),
+    /// Write, replace or remove one approved lesson of the inbox.
+    LessonApply(crate::lesson::LessonApply),
+    /// Take one approved lesson out of its file.
+    LessonRemove(crate::lesson::LessonRemove),
+    /// Turn a job on or off (its `enabled` switch).
+    JobEnable(String, bool),
+    /// Delete a job file (the setup that made it keeps its record).
+    JobRemove(String),
 }
 
 // ---- helpers ---------------------------------------------------------------

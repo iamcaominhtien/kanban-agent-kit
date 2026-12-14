@@ -431,9 +431,26 @@ pub fn run_pass(
         }
     }
     save_manifest(&mp, &entries)?;
-    // The checkpoint moves only when every file went through, so a failure is retried.
+    // The checkpoint moves only when every file went through, so a failure is retried. When
+    // there was none yet, the range this pass looked at is kept, so the retry sees it too.
     if counts.failed == failed_before {
         state["checkpoint"] = json!(head);
+        jobrun::save_state(env, &job.id, &state)?;
+    } else if state["checkpoint"]
+        .as_str()
+        .map(str::is_empty)
+        .unwrap_or(true)
+    {
+        let resolved = if base == EMPTY_TREE {
+            "empty-tree".to_string()
+        } else {
+            gitx::git(
+                &repo,
+                &["rev-parse", "--verify", "-q", &format!("{base}^{{commit}}")],
+            )
+            .unwrap_or(base.clone())
+        };
+        state["checkpoint"] = json!(resolved);
         jobrun::save_state(env, &job.id, &state)?;
     }
     let again = jobrun::pending_path(env, &job.id).exists()

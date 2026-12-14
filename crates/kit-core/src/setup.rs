@@ -20,14 +20,12 @@ use crate::jobs::{self, JobSpec};
 use crate::paths::Env;
 use crate::plan::{Docs, Kept};
 use crate::router::{self, Category, Destination};
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const RECORD_V: u64 = 1;
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[derive(Clone, Debug)]
 pub enum Artifact {
     Block {
         /// A router category: `personal-project`, `personal-all` or `exploratory`.
@@ -46,24 +44,75 @@ pub enum Artifact {
     },
     ScheduleRecord {
         name: String,
-        #[serde(default)]
         note: String,
     },
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct SetupDef {
     pub id: String,
     pub version: String,
-    #[serde(default)]
     pub description: String,
     pub artifacts: Vec<Artifact>,
 }
 
+fn str_field(v: &Value, k: &str, what: &str) -> Result<String> {
+    v.get(k)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| {
+            KitError::User(format!(
+                "invalid setup file: {what}: missing text field {k:?}"
+            ))
+        })
+}
+
+fn artifact_from(v: &Value) -> Result<Artifact> {
+    let kind = str_field(v, "kind", "an artifact")?;
+    match kind.as_str() {
+        "block" => Ok(Artifact::Block {
+            dest: str_field(v, "dest", "block")?,
+            id: str_field(v, "id", "block")?,
+            text: str_field(v, "text", "block")?,
+        }),
+        "exclude" => Ok(Artifact::Exclude { line: str_field(v, "line", "exclude")? }),
+        "git-hook" => Ok(Artifact::GitHook { event: str_field(v, "event", "git-hook")? }),
+        "job" => {
+            let j = v.get("job").ok_or_else(|| KitError::User("invalid setup file: job artifact: missing \"job\"".into()))?;
+            let spec: JobSpec = serde_json::from_value(j.clone())
+                .map_err(|e| KitError::User(format!("invalid setup file: job artifact: {e}")))?;
+            Ok(Artifact::Job { job: Box::new(spec) })
+        }
+        "schedule-record" => Ok(Artifact::ScheduleRecord {
+            name: str_field(v, "name", "schedule-record")?,
+            note: v.get("note").and_then(Value::as_str).unwrap_or("").to_string(),
+        }),
+        other => Err(KitError::User(format!(
+            "invalid setup file: unknown artifact kind {other:?}: expected block, exclude, git-hook, job or schedule-record"
+        ))),
+    }
+}
+
 impl SetupDef {
     pub fn parse(text: &str) -> Result<SetupDef> {
-        let d: SetupDef = serde_json::from_str(text)
+        let v: Value = serde_json::from_str(text)
             .map_err(|e| KitError::User(format!("invalid setup file: {e}")))?;
+        let arts = v
+            .get("artifacts")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                KitError::User("invalid setup file: missing \"artifacts\" list".into())
+            })?;
+        let d = SetupDef {
+            id: str_field(&v, "id", "the setup")?,
+            version: str_field(&v, "version", "the setup")?,
+            description: v
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            artifacts: arts.iter().map(artifact_from).collect::<Result<Vec<_>>>()?,
+        };
         d.validate()?;
         Ok(d)
     }
@@ -162,19 +211,19 @@ pub struct SetupRemove {
 // ---- marked regions -------------------------------------------------------
 
 #[derive(Clone, Copy)]
-enum Style {
+pub(crate) enum Style {
     Html,
     Hash,
 }
 
-fn marker(style: Style, edge: &str, setup: &str, what: &str, id: &str) -> String {
+pub(crate) fn marker(style: Style, edge: &str, setup: &str, what: &str, id: &str) -> String {
     match style {
         Style::Html => format!("<!-- kanban-kit:{edge} setup={setup} {what}={id} -->"),
         Style::Hash => format!("# kanban-kit:{edge} setup={setup} {what}={id}"),
     }
 }
 
-fn eol_of(text: &str) -> &'static str {
+pub(crate) fn eol_of(text: &str) -> &'static str {
     let crlf = text.matches("\r\n").count();
     let lf = text.matches('\n').count() - crlf;
     if crlf > lf {
@@ -186,20 +235,20 @@ fn eol_of(text: &str) -> &'static str {
 
 /// Byte range of the region that starts at the begin marker line and ends after the end marker
 /// line (and its line break), plus the range of the body between them.
-struct Found {
-    start: usize,
-    end: usize,
-    body: std::ops::Range<usize>,
+pub(crate) struct Found {
+    pub start: usize,
+    pub end: usize,
+    pub body: std::ops::Range<usize>,
 }
 
-enum Look {
+pub(crate) enum Look {
     None,
     One(Found),
     /// Markers are not balanced or appear more than once: do not guess.
     Broken,
 }
 
-fn find_region(text: &str, begin: &str, end: &str) -> Look {
+pub(crate) fn find_region(text: &str, begin: &str, end: &str) -> Look {
     let nb = text.matches(begin).count();
     let ne = text.matches(end).count();
     if nb == 0 && ne == 0 {
@@ -240,7 +289,7 @@ fn find_region(text: &str, begin: &str, end: &str) -> Look {
 
 /// A file that holds nothing but regions the kit wrote (and, for a shell hook, its `#!/bin/sh`
 /// first line): it exists only because a setup made it.
-fn only_kit_regions(text: &str, hash: bool) -> bool {
+pub(crate) fn only_kit_regions(text: &str, hash: bool) -> bool {
     if text.is_empty() {
         return false;
     }
@@ -263,7 +312,7 @@ fn only_kit_regions(text: &str, hash: bool) -> bool {
     !inside
 }
 
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     s.replace("\r\n", "\n")
 }
 
@@ -282,14 +331,15 @@ fn region_text(style: Style, setup: &str, what: &str, id: &str, body: &str, eol:
 }
 
 /// What a region edit did, kept so that removal can undo exactly it.
-struct Added {
-    text: String,
+pub(crate) struct Added {
+    pub text: String,
     /// The text put before the region (a line break the file lacked, a blank line).
-    prefix: String,
-    body_sha: String,
+    pub prefix: String,
+    pub body_sha: String,
 }
 
-fn add_region(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_region(
     text: &str,
     style: Style,
     setup: &str,
@@ -303,7 +353,7 @@ fn add_region(
     let end = marker(style, "end", setup, what, id);
     let eol = eol_of(text);
     let region = region_text(style, setup, what, id, body, eol);
-    let body_sha = sha_hex(&norm(body).trim_end_matches('\n').to_string());
+    let body_sha = sha_hex(norm(body).trim_end_matches('\n'));
     match find_region(text, &begin, &end) {
         Look::Broken => {
             return Err(KitError::User(format!(
@@ -364,7 +414,7 @@ fn add_region(
     })
 }
 
-enum Removed {
+pub(crate) enum Removed {
     Done(String),
     /// The text between the markers is not what the kit wrote.
     Edited,
@@ -372,7 +422,7 @@ enum Removed {
     Broken,
 }
 
-fn remove_region(
+pub(crate) fn remove_region(
     text: &str,
     style: Style,
     setup: &str,
@@ -405,7 +455,7 @@ fn remove_region(
 
 // ---- manifest records ----------------------------------------------------------
 
-fn manifest_value<'a, 'b>(docs: &'b mut Docs<'a>) -> Result<&'b mut Value> {
+pub(crate) fn manifest_value<'a, 'b>(docs: &'b mut Docs<'a>) -> Result<&'b mut Value> {
     let mp = docs.env.manifest();
     let d = docs.get(&mp, false)?;
     Ok(&mut d.value)
@@ -670,7 +720,7 @@ pub fn install(
     Ok(())
 }
 
-fn add_exclude(
+pub(crate) fn add_exclude(
     docs: &mut Docs,
     setup: &str,
     file: &Path,
@@ -993,10 +1043,7 @@ pub fn clean_unrecorded(docs: &mut Docs, id: &str, notes: &mut Vec<String>) -> R
         let td = docs.text(&f)?;
         let Some(cur) = td.new.clone() else { continue };
         let mut text = cur;
-        loop {
-            let Some(pos) = text.find(&format!("kanban-kit:begin setup={id} ")) else {
-                break;
-            };
+        while let Some(pos) = text.find(&format!("kanban-kit:begin setup={id} ")) {
             let line_end = text[pos..]
                 .find('\n')
                 .map(|i| pos + i)

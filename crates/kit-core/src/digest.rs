@@ -71,13 +71,12 @@ fn text_blocks(c: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Array(a) => a
             .iter()
-            .filter_map(|b| {
-                (b.get("type").and_then(Value::as_str) == Some("text")).then(|| {
-                    b.get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string()
-                })
+            .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+            .map(|b| {
+                b.get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
             })
             .collect::<Vec<_>>()
             .join("\n"),

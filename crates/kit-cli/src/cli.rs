@@ -63,6 +63,21 @@ pub enum Cmd {
     Memory,
     /// Check what kanban-kit installed against the disk: records of projects that are gone, installs that were never recorded, the backup folder
     Doctor(DoctorArgs),
+    /// Setups: named sets of small reversible pieces (a note block, a git hook, a job) that make one working flow
+    Setups {
+        #[command(subcommand)]
+        cmd: crate::auto::SetupsCmd,
+    },
+    /// Jobs: what runs by itself (a documents conversion after a commit, the daily learner), its history and cost
+    Jobs {
+        #[command(subcommand)]
+        cmd: crate::auto::JobsCmd,
+    },
+    /// The inbox of proposals: what the learner suggests, for you to approve, edit or reject
+    Inbox {
+        #[command(subcommand)]
+        cmd: crate::auto::InboxCmd,
+    },
     /// Work the Kanban board with short commands (needs the board running): `kanban-kit kb help`
     #[command(disable_help_flag = true)]
     Kb(KbArgs),
@@ -676,7 +691,9 @@ fn is_executable(_: &std::path::Path) -> bool {
 
 /// The binary a hook command runs: `--hook-command`, else `kanban-kit` found on PATH.
 /// A path in a build folder or a temp folder is refused unless it was given explicitly.
-fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::PathBuf, KitError> {
+pub(crate) fn resolve_hook_binary(
+    given: &Option<std::path::PathBuf>,
+) -> Result<std::path::PathBuf, KitError> {
     if let Some(p) = given {
         return std::path::absolute(p).map_err(|e| KitError::Io(format!("{}: {e}", p.display())));
     }
@@ -1122,7 +1139,7 @@ pub fn run_uninstall(cli: &Cli, a: &UninstallArgs) -> Result<(), KitError> {
     Ok(())
 }
 
-fn run_ops(
+pub(crate) fn run_ops(
     cli: &Cli,
     eng: &Engine,
     ops: &[Op],

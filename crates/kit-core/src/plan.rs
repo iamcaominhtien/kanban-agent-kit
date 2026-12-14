@@ -198,6 +198,33 @@ impl Engine {
                 }
                 Op::SetupInstall(i) => crate::setup::install(&mut docs, i, &mut notes, &mut kept)?,
                 Op::SetupRemove(r) => crate::setup::uninstall(&mut docs, r, &mut notes, &mut kept)?,
+                Op::JobEnable(id, on) => {
+                    crate::jobs::valid_id("job id", id)?;
+                    let path = crate::jobs::job_path(docs.env, id);
+                    let td = docs.text(&path)?;
+                    let cur = td.new.clone().ok_or_else(|| {
+                        KitError::User(format!(
+                            "no job named {id:?}: `kanban-kit jobs list` shows the installed ones"
+                        ))
+                    })?;
+                    td.new = Some(crate::jobexec::with_enabled(&cur, *on)?);
+                }
+                Op::JobRemove(id) => {
+                    crate::jobs::valid_id("job id", id)?;
+                    let path = crate::jobs::job_path(docs.env, id);
+                    let root = crate::jobs::state_root(docs.env);
+                    let td = docs.text(&path)?;
+                    if td.new.is_none() {
+                        return Err(KitError::User(format!("no job named {id:?}")));
+                    }
+                    td.new = None;
+                    td.prune_to = Some(root);
+                    notes.push(format!("job {id} removed; the setup that made it still lists it, `kanban-kit doctor` will say so"));
+                }
+                Op::LessonApply(a) => {
+                    crate::lesson::apply(&mut docs, a, &mut notes)?;
+                }
+                Op::LessonRemove(r) => crate::lesson::remove(&mut docs, r, &mut notes, &mut kept)?,
                 Op::SetupClean(id) => {
                     let n = crate::setup::clean_unrecorded(&mut docs, id, &mut notes)?;
                     notes.push(format!(

@@ -24,7 +24,7 @@ pub enum JobKind {
 }
 
 /// What starts a job.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Trigger {
     /// Only when the user runs it (`jobs run`).
@@ -96,11 +96,60 @@ impl Default for LearnerSpec {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "preset", rename_all = "kebab-case")]
 pub enum Work {
     Docs(DocsSpec),
     Learner(LearnerSpec),
+}
+
+// serde_json is built with `arbitrary_precision` here, and that breaks numbers inside enums
+// that carry an internal tag (serde buffers them as maps). So these two enums are read by
+// hand from a `Value`; writing them uses the derive.
+impl<'de> Deserialize<'de> for Trigger {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_json::Value::deserialize(d)?;
+        match v.get("type").and_then(|t| t.as_str()) {
+            Some("manual") => Ok(Trigger::Manual),
+            Some("session-start") => Ok(Trigger::SessionStart),
+            Some("git") => {
+                let event = v
+                    .get("event")
+                    .and_then(|x| x.as_str())
+                    .ok_or_else(|| D::Error::custom("trigger git: missing \"event\""))?;
+                let repo = v
+                    .get("repo")
+                    .and_then(|x| x.as_str())
+                    .ok_or_else(|| D::Error::custom("trigger git: missing \"repo\""))?;
+                Ok(Trigger::Git {
+                    event: event.to_string(),
+                    repo: PathBuf::from(repo),
+                })
+            }
+            other => Err(D::Error::custom(format!(
+                "unknown trigger type {other:?}: expected manual, git or session-start"
+            ))),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Work {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_json::Value::deserialize(d)?;
+        match v.get("preset").and_then(|t| t.as_str()) {
+            Some("docs") => serde_json::from_value::<DocsSpec>(v)
+                .map(Work::Docs)
+                .map_err(D::Error::custom),
+            Some("learner") => serde_json::from_value::<LearnerSpec>(v)
+                .map(Work::Learner)
+                .map_err(D::Error::custom),
+            other => Err(D::Error::custom(format!(
+                "unknown work preset {other:?}: expected docs or learner"
+            ))),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -152,8 +201,11 @@ impl JobSpec {
                 )));
             }
         }
-        if !(self.budget.per_run_usd > 0.0) || !(self.budget.per_day_usd >= self.budget.per_run_usd)
-        {
+        let sane = self.budget.per_run_usd > 0.0
+            && self.budget.per_run_usd.is_finite()
+            && self.budget.per_day_usd >= self.budget.per_run_usd
+            && self.budget.per_day_usd.is_finite();
+        if !sane {
             return Err(KitError::User(format!(
                 "job {}: budget: per-run must be above 0 and per-day at least per-run",
                 self.id
