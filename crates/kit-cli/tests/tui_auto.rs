@@ -559,7 +559,7 @@ fn run_now_on_a_job_that_is_running_shows_a_popup_and_stages_nothing() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("daily-learn.running"),
-        json!({"pid": 4242, "started": "2026-12-14T08:00:00Z"}).to_string(),
+        json!({"pid": std::process::id(), "started": "2026-12-14T08:00:00Z"}).to_string(),
     )
     .unwrap();
     let mut app = t.app();
@@ -569,7 +569,10 @@ fn run_now_on_a_job_that_is_running_shows_a_popup_and_stages_nothing() {
     press(&mut app, "r");
     assert_eq!(app.pending_count(), 0);
     let m = text(&render(&mut app, 110, 30));
-    assert!(m.contains("is running now") && m.contains("4242"), "{m}");
+    assert!(
+        m.contains("is running now") && m.contains(&std::process::id().to_string()),
+        "{m}"
+    );
 }
 
 #[test]

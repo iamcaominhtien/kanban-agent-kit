@@ -324,6 +324,25 @@ fn convert_one(
     );
 }
 
+/// Called by the hook, inside the commit that fired it: with no checkpoint and no baseline yet,
+/// remember the commit before this one, so the run (which starts a moment later and may see
+/// newer commits) converts everything since.
+pub fn note_baseline(env: &Env, job: &JobSpec, d: &DocsSpec) {
+    let repo = d.repo.canonicalize().unwrap_or_else(|_| d.repo.clone());
+    let mut state = jobrun::load_state(env, &job.id);
+    if state["checkpoint"].as_str().is_some_and(|c| !c.is_empty())
+        || state["baseline"].as_str().is_some()
+    {
+        return;
+    }
+    let base = gitx::git(&repo, &["rev-parse", "--verify", "-q", "HEAD^"])
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| EMPTY_TREE.to_string());
+    state["baseline"] = json!(base);
+    let _ = jobrun::save_state(env, &job.id, &state);
+}
+
 /// One pass: convert what changed between the checkpoint and HEAD. Returns whether it should
 /// run again (HEAD moved or a trigger came in meanwhile).
 pub fn run_pass(
@@ -358,6 +377,13 @@ pub fn run_pass(
     } else if rec.trigger == "manual" {
         // the first run by hand is the initial sync: every matching file
         EMPTY_TREE.to_string()
+    } else if let Some(b) = state["baseline"].as_str().filter(|b| {
+        *b == EMPTY_TREE
+            || gitx::git(&repo, &["cat-file", "-e", &format!("{b}^{{commit}}")]).is_some()
+    }) {
+        // the commit before the first one a hook announced: a run that starts late, after
+        // more commits, still converts all of them
+        b.to_string()
     } else if gitx::git(&repo, &["rev-parse", "--verify", "-q", "HEAD^"]).is_some() {
         "HEAD^".to_string()
     } else {

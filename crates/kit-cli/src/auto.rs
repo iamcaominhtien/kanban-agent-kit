@@ -850,6 +850,9 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
                 if let Trigger::Git { event: e, repo: r } = &j.trigger {
                     let r = r.canonicalize().unwrap_or_else(|_| r.clone());
                     if e == event && r == repo && j.enabled {
+                        if let Work::Docs(d) = &j.work {
+                            kit_core::docsjob::note_baseline(&env, &j, d);
+                        }
                         spawn_detached(&["jobs", "run", &j.id, "--trigger", "git", "--yes"]);
                     }
                 }

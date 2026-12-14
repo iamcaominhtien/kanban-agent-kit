@@ -479,7 +479,8 @@ pub(crate) fn manifest_value<'a, 'b>(docs: &'b mut Docs<'a>) -> Result<&'b mut V
 }
 
 pub fn records(docs: &mut Docs) -> Result<Vec<Value>> {
-    let mp = docs.env.manifest();
+    let env = docs.env;
+    let mp = env.manifest();
     let v = manifest_value(docs)?;
     match v.get("setups") {
         None => Ok(Vec::new()),
@@ -494,6 +495,7 @@ pub fn records(docs: &mut Docs) -> Result<Vec<Value>> {
                     mp.display()
                 )));
             }
+            check_shape(&mp, env, a)?;
             Ok(a.clone())
         }
         Some(_) => Err(KitError::User(format!(
@@ -503,7 +505,7 @@ pub fn records(docs: &mut Docs) -> Result<Vec<Value>> {
     }
 }
 
-fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
+pub(crate) fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     let v = manifest_value(docs)?;
     let obj = v.as_object_mut().expect("manifest is an object");
     if list.is_empty() {
@@ -535,11 +537,30 @@ pub fn read_records(env: &Env) -> Result<Vec<Value>> {
                     env.backup_dir().display()
                 )));
             }
-            Ok(v.get("setups")
+            let list = v
+                .get("setups")
                 .and_then(Value::as_array)
                 .cloned()
-                .unwrap_or_default())
+                .unwrap_or_default();
+            check_shape(&mp, env, &list)?;
+            Ok(list)
         }
+    }
+}
+
+/// Every setup record names itself and lists its artifacts; an entry that does not is junk
+/// that would be listed with a blank id and could never be removed.
+fn check_shape(mp: &Path, env: &Env, list: &[Value]) -> Result<()> {
+    let ok =
+        |r: &Value| r["id"].as_str().is_some_and(|i| !i.is_empty()) && r["artifacts"].is_array();
+    match list.iter().position(|r| !ok(r)) {
+        None => Ok(()),
+        Some(n) => Err(KitError::User(format!(
+            "{}: setup record {} has no \"id\" or no \"artifacts\" list, so it is not one the kit wrote. Restore the manifest from {} (the newest copy), or delete it: kanban-kit then forgets what it installed",
+            mp.display(),
+            n + 1,
+            env.backup_dir().display()
+        ))),
     }
 }
 
@@ -558,6 +579,55 @@ pub fn journal_path(env: &Env, id: &str) -> PathBuf {
 fn read_journal(env: &Env, id: &str) -> Option<Value> {
     let t = std::fs::read_to_string(journal_path(env, id)).ok()?;
     serde_json::from_str(&t).ok()
+}
+
+/// Regions with the kit's markers in the files the kit writes into (the project's
+/// CLAUDE.local.md, `~/.claude/CLAUDE.md`, the git hooks) that no record in the manifest owns:
+/// what is left when the manifest was deleted or a record forgotten.
+pub fn stray_regions(env: &Env) -> Vec<String> {
+    let setups = read_records(env).unwrap_or_default();
+    let lessons = crate::lesson::read_records(env);
+    let mut files = vec![
+        env.project_main.join("CLAUDE.local.md"),
+        env.home.join(".claude").join("CLAUDE.md"),
+    ];
+    if let Ok(rd) = std::fs::read_dir(env.project_top.join(".git").join("hooks")) {
+        files.extend(rd.flatten().map(|e| e.path()));
+    }
+    let mut out = Vec::new();
+    for f in files {
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
+        for line in text.lines() {
+            let Some(rest) = line.split("kanban-kit:begin setup=").nth(1) else {
+                continue;
+            };
+            let id = rest.split_whitespace().next().unwrap_or("");
+            let key = |k: &str| {
+                rest.split_whitespace()
+                    .find_map(|w| w.strip_prefix(k))
+                    .unwrap_or("")
+                    .trim_end_matches("-->")
+                    .to_string()
+            };
+            let owned = if id == crate::lesson::OWNER {
+                let b = key("block=");
+                lessons.iter().any(|l| l["block"] == b.as_str())
+            } else {
+                setups.iter().any(|r| r["id"] == id)
+            };
+            if !owned {
+                out.push(format!(
+                    "{} has a kanban-kit region of setup {id} that no record owns (the manifest was deleted or lost the record): remove the region by hand, or restore the manifest from {}",
+                    f.display(),
+                    env.backup_dir().display()
+                ));
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Installs that were started and not finished: (setup id, when it started).
@@ -711,7 +781,17 @@ pub fn install(
                 edited.join(", ")
             )));
         }
-        remove_one(docs, &mut recs, &def.id, notes, kept)?;
+        // the old artifacts are taken out of the plan and the new ones written over them: the
+        // "removes ..." lines would promise a removal that does not happen
+        let mut scratch = Vec::new();
+        remove_one(docs, &mut recs, &def.id, &mut scratch, kept)?;
+        notes.push(format!(
+            "updates setup {} from version {} to {}: its artifacts are written again",
+            def.id,
+            old["version"].as_str().unwrap_or("?"),
+            def.version
+        ));
+        notes.extend(scratch.into_iter().filter(|n| !n.starts_with("removes ")));
     } else if i.replace {
         notes.push(format!("setup {} was not installed: installing it", def.id));
     }
@@ -1005,6 +1085,9 @@ pub fn install(
             }
         }
     }
+    if let Some(o) = &old_rec {
+        inherit_old(o, &mut art_recs);
+    }
     if let Some(p) = &prior {
         inherit_flags(p, &mut art_recs);
         leftovers_of(docs, p, false, notes);
@@ -1115,6 +1198,28 @@ fn leftovers_of(docs: &mut Docs, rec: &Value, dirs: bool, notes: &mut Vec<String
     }
 }
 
+/// An update removes the old artifacts in the plan and writes the new ones over them, so the
+/// files look as if they had always been there. What the old record says the kit created
+/// (a file, the folders in front of it) stays the kit's, so a later removal takes it away.
+fn inherit_old(old: &Value, art_recs: &mut [Value]) {
+    let old_arts = old["artifacts"].as_array().cloned().unwrap_or_default();
+    for a in art_recs.iter_mut() {
+        let Some(file) = a["file"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let made = old_arts
+            .iter()
+            .find(|o| o["file"] == file.as_str() && o["file_existed"] == Value::Bool(false));
+        let Some(o) = made else { continue };
+        a["file_existed"] = Value::Bool(false);
+        for k in ["dir_existed", "info_existed", "top_created"] {
+            if let Some(v) = o.get(k) {
+                a[k] = v.clone();
+            }
+        }
+    }
+}
+
 /// An install that finishes an interrupted one keeps what the first run recorded about the
 /// folders it made, so a later removal still takes them away.
 fn inherit_flags(prior: &Value, art_recs: &mut [Value]) {
@@ -1216,7 +1321,49 @@ pub fn uninstall(
         td.new = None;
         td.prune_to = Some(jobs::state_root(env));
     }
-    remove_one(docs, &mut recs, &r.id, notes, kept)
+    let job_ids: Vec<String> = recs
+        .iter()
+        .find(|x| x["id"] == r.id.as_str())
+        .and_then(|x| x["artifacts"].as_array())
+        .map(|a| {
+            a.iter()
+                .filter(|x| x["kind"] == "job")
+                .filter_map(|x| x["job"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    remove_one(docs, &mut recs, &r.id, notes, kept)?;
+    for id in job_ids {
+        drop_job_state(docs, &id, notes);
+    }
+    Ok(())
+}
+
+/// A job that is gone leaves no checkpoint, queue mark or lock behind: a job installed again
+/// under the same id starts from scratch, not from the commit the old one stopped at.
+pub(crate) fn drop_job_state(docs: &mut Docs, id: &str, notes: &mut Vec<String>) {
+    let env = docs.env;
+    let mut gone = Vec::new();
+    for p in [
+        crate::jobrun::state_path(env, id),
+        crate::jobrun::pending_path(env, id),
+        crate::jobrun::lock_path(env, id),
+    ] {
+        if !p.exists() {
+            continue;
+        }
+        if let Ok(td) = docs.text(&p) {
+            td.new = None;
+            td.prune_to = Some(jobs::state_root(env));
+            gone.push(p.display().to_string());
+        }
+    }
+    if !gone.is_empty() {
+        notes.push(format!(
+            "removes the checkpoint of job {id}: {}",
+            gone.join(", ")
+        ));
+    }
 }
 
 fn keep(kept: &mut Vec<Kept>, path: &str, why: String) {
@@ -1226,30 +1373,119 @@ fn keep(kept: &mut Vec<Kept>, path: &str, why: String) {
     });
 }
 
-/// Does another setup, or an approved lesson, still need this exclude line?
-fn exclude_used_elsewhere(env: &Env, recs: &[Value], a: &Value) -> bool {
-    recs.iter().any(|r| {
-        r["artifacts"]
-            .as_array()
-            .map(|x| {
-                x.iter().any(|o| {
-                    o["kind"] == "exclude"
-                        && o["file"] == a["file"]
-                        && o["line"] == a["line"]
-                        && !o["already_present"].as_bool().unwrap_or(false)
-                })
+/// Does another record (a setup or an approved lesson) still need the exclude line `a`, which
+/// the kit added? A record that found the line already there (because this one had put it
+/// there) takes the ownership over, so the line goes with the last record that needs it.
+/// Returns (still needed, a setup record changed, a lesson record changed); the records are
+/// changed in place and the caller writes them.
+pub(crate) fn exclude_handover(
+    a: &Value,
+    setups: &mut [Value],
+    lessons: &mut [Value],
+) -> (bool, bool, bool) {
+    if a["already_present"].as_bool().unwrap_or(false) {
+        return (false, false, false);
+    }
+    let same = |o: &Value| o["line"] == a["line"] && o["file"] == a["file"];
+    let present = |o: &Value| o["already_present"].as_bool().unwrap_or(false);
+    let mut heir: Option<(bool, usize, usize)> = None;
+    for (ri, r) in setups.iter().enumerate() {
+        for (ai, o) in r["artifacts"].as_array().into_iter().flatten().enumerate() {
+            if o["kind"] == "exclude" && same(o) {
+                if !present(o) {
+                    return (true, false, false);
+                }
+                heir.get_or_insert((true, ri, ai));
+            }
+        }
+    }
+    for (ri, r) in lessons.iter().enumerate() {
+        for (ai, o) in r["exclude"].as_array().into_iter().flatten().enumerate() {
+            if same(o) {
+                if !present(o) {
+                    return (true, false, false);
+                }
+                heir.get_or_insert((false, ri, ai));
+            }
+        }
+    }
+    match heir {
+        Some((true, ri, ai)) => {
+            setups[ri]["artifacts"][ai]["already_present"] = Value::Bool(false);
+            return (true, true, false);
+        }
+        Some((false, ri, ai)) => {
+            lessons[ri]["exclude"][ai]["already_present"] = Value::Bool(false);
+            return (true, false, true);
+        }
+        None => {}
+    }
+    // A record that wrote into the file this line hides depends on it even though the router
+    // found the line already there and recorded none: it takes the line over.
+    let root = a["file"]
+        .as_str()
+        .and_then(|f| f.strip_suffix("/.git/info/exclude"))
+        .map(str::to_owned);
+    let rel = a["line"].as_str().unwrap_or("").trim_start_matches('/');
+    let hides = |p: &str| {
+        !rel.is_empty()
+            && root.as_ref().is_none_or(|r| p.starts_with(r.as_str()))
+            && if rel.ends_with('/') {
+                p.contains(&format!("/{rel}"))
+            } else {
+                p.ends_with(&format!("/{rel}"))
+            }
+    };
+    let taken = || {
+        json!({"kind": "exclude", "file": a["file"], "line": a["line"], "prefix": "",
+               "already_present": false, "file_existed": true, "info_existed": true})
+    };
+    for r in setups.iter_mut() {
+        let depends = r["artifacts"].as_array().is_some_and(|x| {
+            x.iter().any(|o| {
+                (o["kind"] == "block" || o["kind"] == "file")
+                    && o["file"].as_str().is_some_and(hides)
             })
-            .unwrap_or(false)
-    }) || crate::lesson::read_records(env).iter().any(|l| {
-        l["exclude"]
-            .as_array()
-            .map(|x| {
-                x.iter().any(|o| {
-                    o["line"] == a["line"] && !o["already_present"].as_bool().unwrap_or(false)
-                })
-            })
-            .unwrap_or(false)
-    })
+        });
+        if depends {
+            if let Some(list) = r["artifacts"].as_array_mut() {
+                list.push(taken());
+            }
+            return (true, true, false);
+        }
+    }
+    for r in lessons.iter_mut() {
+        if r["file"].as_str().is_some_and(hides) {
+            let mut list = r["exclude"].as_array().cloned().unwrap_or_default();
+            list.push(taken());
+            r["exclude"] = Value::Array(list);
+            return (true, false, true);
+        }
+    }
+    (false, false, false)
+}
+
+/// Is there a file under `dir` that the plan does not delete? (Looks at most 500 entries deep
+/// and wide: a folder that large is not a few converted documents.)
+fn files_left(docs: &Docs, dir: &Path, depth: usize) -> bool {
+    if depth > 8 {
+        return true;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for e in rd.flatten().take(500) {
+        let p = e.path();
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_dir() {
+            if files_left(docs, &p, depth + 1) {
+                return true;
+            }
+        } else if docs.texts.get(&p).is_none_or(|t| t.new.is_some()) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Take the exclude line this record added out of its file, unless something still needs it
@@ -1277,6 +1513,21 @@ pub(crate) fn drop_exclude(
             file.display()
         ));
         return;
+    }
+    // a folder the line hides still holds files after the removal (the output of a job, for
+    // one): keep hiding it, or `git status` would suddenly list it
+    if line.ends_with('/') {
+        if let Some(root) = file.to_string_lossy().strip_suffix("/.git/info/exclude") {
+            let dir = Path::new(root).join(rel);
+            if files_left(docs, &dir, 0) {
+                notes.push(format!(
+                    "keeps the exclude line {line} in {}: files are still in {}",
+                    file.display(),
+                    dir.display()
+                ));
+                return;
+            }
+        }
     }
     let td = match docs.text(&file) {
         Ok(t) => t,
@@ -1410,7 +1661,12 @@ fn remove_one(
                 }
             }
             "exclude" => {
-                let others = exclude_used_elsewhere(env, recs, a);
+                let mut lessons = crate::lesson::records(docs)?;
+                let (others, _, lessons_changed) =
+                    exclude_handover(a, recs.as_mut_slice(), &mut lessons);
+                if lessons_changed {
+                    crate::lesson::set_records(docs, lessons)?;
+                }
                 drop_exclude(docs, a, others, notes, kept);
             }
             "file" => {

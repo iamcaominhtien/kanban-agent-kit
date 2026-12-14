@@ -91,7 +91,28 @@ pub fn next_run_text(env: &Env, j: &JobSpec) -> String {
 pub fn running(env: &Env, job: &str) -> Option<(u64, String)> {
     let t = std::fs::read_to_string(running_path(env, job)).ok()?;
     let v: Value = serde_json::from_str(&t).ok()?;
-    Some((v["pid"].as_u64()?, v["started"].as_str()?.to_string()))
+    let pid = v["pid"].as_u64()?;
+    // a run that was killed leaves its mark behind: a dead process is not "running now"
+    if !pid_alive(pid) {
+        return None;
+    }
+    Some((pid, v["started"].as_str()?.to_string()))
+}
+
+#[cfg(unix)]
+fn pid_alive(pid: u64) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(true)
+}
+
+#[cfg(not(unix))]
+fn pid_alive(_: u64) -> bool {
+    true
 }
 
 /// The history and the inbox must be readable before a model is called: a run that cannot

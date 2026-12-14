@@ -970,3 +970,196 @@ fn the_further_command_after_a_setup_is_gone_takes_its_lessons_out() {
     let list = w.ok(&["inbox", "list", "--all"]);
     assert!(list.matches("removed").count() == 2, "{list}");
 }
+
+fn note_setup(w: &W, id: &str, version: &str, text: &str, with_file: bool) -> PathBuf {
+    let mut arts = vec![json!({"kind":"block","dest":"personal-project","id":"note","text":text})];
+    if with_file {
+        arts.push(json!({"kind":"file","path":".kk/local-note.md","text":"made by the setup\n"}));
+    }
+    w.setup_file(
+        &format!("{id}-{version}.json"),
+        json!({"id":id,"version":version,"description":"a note","artifacts":arts}),
+    )
+}
+
+#[test]
+fn removing_the_first_of_two_setups_keeps_the_exclude_line_the_second_needs() {
+    let w = W::new();
+    let ex = w.sb.proj().join(".git/info/exclude");
+    let before = fs::read_to_string(&ex).unwrap_or_default();
+    w.install(&note_setup(&w, "one", "1", "Rule one.\n", false));
+    w.install(&note_setup(&w, "two", "1", "Rule two.\n", false));
+    w.ok(&["setups", "remove", "one", "--yes"]);
+    let mid = fs::read_to_string(&ex).unwrap();
+    assert!(
+        mid.lines().any(|l| l == "/CLAUDE.local.md"),
+        "the second setup's block is still in CLAUDE.local.md, so git must still ignore it: {mid}"
+    );
+    // the line goes with the last setup that needs it
+    w.ok(&["setups", "remove", "two", "--yes"]);
+    assert_eq!(fs::read_to_string(&ex).unwrap_or_default(), before);
+    assert!(!w.sb.proj().join("CLAUDE.local.md").exists());
+}
+
+#[test]
+fn an_update_then_a_removal_takes_away_what_the_kit_created() {
+    let w = W::new();
+    w.install(&note_setup(&w, "note", "1", "Rule v1.\n", true));
+    assert!(w.sb.proj().join(".kk/local-note.md").exists());
+    let f = note_setup(&w, "note", "2", "Rule v2.\n", true);
+    w.ok(&[
+        "setups",
+        "update",
+        f.to_str().unwrap(),
+        "--hook-command",
+        w.bin.to_str().unwrap(),
+        "--yes",
+    ]);
+    assert!(fs::read_to_string(w.sb.proj().join("CLAUDE.local.md"))
+        .unwrap()
+        .contains("Rule v2."));
+    w.ok(&["setups", "remove", "note", "--yes"]);
+    assert!(
+        !w.sb.proj().join("CLAUDE.local.md").exists(),
+        "the kit created the file, so it goes with the last block"
+    );
+    assert!(
+        !w.sb.proj().join(".kk").exists(),
+        "the kit created the folder, so it goes too"
+    );
+}
+
+#[test]
+fn doctor_names_a_region_no_record_owns_and_a_junk_record_is_refused() {
+    let w = W::new();
+    w.install(&note_setup(&w, "note", "1", "Rule.\n", false));
+    let manifest = w.sb.home().join(".claude/kanban-kit/manifest.json");
+    let keep = fs::read_to_string(&manifest).unwrap();
+    fs::remove_file(&manifest).unwrap();
+    let o = w.ok(&["doctor"]);
+    assert!(o.contains("no record owns"), "{o}");
+    assert!(!o.contains("Nothing to fix"), "{o}");
+    let j = stdout_json(&w.kk(&["doctor", "--json"]));
+    assert!(
+        j["stray_regions"].to_string().contains("CLAUDE.local.md"),
+        "{j}"
+    );
+    // a record without an id or artifacts is not one the kit wrote
+    fs::write(&manifest, r#"{"setups":[{"v":1}]}"#).unwrap();
+    let o = w.kk(&["setups", "list"]);
+    assert_eq!(o.status.code(), Some(2), "{} {}", so(&o), se(&o));
+    assert!(se(&o).contains("manifest"), "{}", se(&o));
+    fs::write(&manifest, keep).unwrap();
+    assert!(w.ok(&["doctor"]).contains("Nothing to fix"));
+}
+
+fn head_of(w: &W) -> String {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(w.sb.proj())
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+fn commit_without_hooks(w: &W, msg: &str) {
+    git(
+        &w.sb.proj(),
+        &["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", msg],
+    );
+}
+
+#[test]
+fn a_run_that_starts_late_converts_every_commit_since_the_hook_fired() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    let first = head_of(&w);
+    let state = w.sb.home().join(".claude/kanban-kit/state/docs-sync.json");
+    // the hook fires inside commit A; the converter fails, so no checkpoint is written
+    fs::write(w.root().join("kakemono.mode"), "fail").unwrap();
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "A");
+    w.ok(&[
+        "jobs",
+        "fire",
+        "--event",
+        "post-commit",
+        "--repo",
+        w.sb.proj().to_str().unwrap(),
+    ]);
+    w.wait_for("the first run", || !w.runs().is_empty());
+    let s: Value = serde_json::from_str(&fs::read_to_string(&state).unwrap()).unwrap();
+    assert_eq!(s["baseline"], first.as_str(), "the commit before A: {s}");
+    // commit B comes before the run that A started gets going again
+    fs::write(w.root().join("kakemono.mode"), "ok").unwrap();
+    add_doc(&w, "docs/b.pdf", "B1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "B");
+    w.ok(&["jobs", "run", "docs-sync", "--trigger", "git", "--yes"]);
+    let m = w.manifest();
+    assert!(
+        m["entries"]["docs/a.pdf"].is_object() && m["entries"]["docs/b.pdf"].is_object(),
+        "A and B are both converted: {m}"
+    );
+}
+
+#[test]
+fn jobs_rm_takes_the_checkpoint_with_it_and_a_dead_run_is_not_running_now() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    assert!(w.commit("A").status.success());
+    let state = w.sb.home().join(".claude/kanban-kit/state/docs-sync.json");
+    let marker =
+        w.sb.home()
+            .join(".claude/kanban-kit/state/docs-sync.running");
+    w.wait_for("the run to finish", || {
+        state.exists() && !w.runs().is_empty() && !marker.exists()
+    });
+    // a marker of a process that is gone
+    fs::write(
+        &marker,
+        json!({"pid": 999_999, "started": "2026-12-14T08:00:00Z"}).to_string(),
+    )
+    .unwrap();
+    let shown = w.ok(&["jobs", "show", "docs-sync"]);
+    assert!(!shown.contains("running now"), "{shown}");
+    w.ok(&["jobs", "rm", "docs-sync", "--yes"]);
+    assert!(!state.exists(), "the checkpoint goes with the job");
+}
+
+#[test]
+fn removing_a_setup_keeps_hiding_the_converted_files_that_stay() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    assert!(w.commit("A").status.success());
+    let out = w.sb.proj().join(".kk/converted/docs/a.pdf.md");
+    w.wait_for("conversion", || out.exists());
+    w.ok(&["setups", "remove", "docs-sync", "--yes"]);
+    assert!(out.exists(), "converted files stay");
+    let ex = fs::read_to_string(w.sb.proj().join(".git/info/exclude")).unwrap();
+    assert!(ex.lines().any(|l| l == "/.kk/"), "{ex}");
+    let st = Command::new("git")
+        .arg("-C")
+        .arg(w.sb.proj())
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&st.stdout).contains(".kk"));
+}
+
+#[test]
+fn doctor_says_when_the_state_folder_cannot_be_written() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    let state = w.sb.home().join(".claude/kanban-kit");
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o555)).unwrap();
+    let o = w.ok(&["doctor"]);
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(o.contains("cannot be written"), "{o}");
+}

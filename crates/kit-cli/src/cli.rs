@@ -1531,6 +1531,7 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
             "setups": r.setups.iter().map(|x| json!({"id": x.id, "version": x.version, "problems": x.problems})).collect::<Vec<_>>(),
             "unfinished_installs": r.unfinished.iter().map(|(id, at)| json!({"id": id, "started": at})).collect::<Vec<_>>(),
             "job_problems": r.job_problems,
+            "stray_regions": r.stray_regions,
             "backups": {"dir": r.backups.dir.display().to_string(), "count": r.backups.count, "bytes": r.backups.bytes},
         });
         println!("{}", serde_json::to_string_pretty(&v).expect("json"));
@@ -1592,6 +1593,9 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
         for p in &r.job_problems {
             println!("Job problem: {p}");
         }
+        for p in &r.stray_regions {
+            println!("Unowned region: {p}");
+        }
         println!(
             "Backups: {} file(s), {} in {} (the newest {} of each config file are kept)",
             r.backups.count,
@@ -1607,6 +1611,7 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
             && r.unrecorded.is_empty()
             && r.unfinished.is_empty()
             && r.job_problems.is_empty()
+            && r.stray_regions.is_empty()
             && r.setups.iter().all(|x| x.problems.is_empty())
         {
             println!("Nothing to fix.");

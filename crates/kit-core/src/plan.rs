@@ -248,6 +248,7 @@ impl Engine {
                     }
                     td.new = None;
                     td.prune_to = Some(root);
+                    crate::setup::drop_job_state(&mut docs, id, &mut notes);
                     notes.push(format!("job {id} removed; the setup that made it still lists it, `kanban-kit doctor` will say so"));
                 }
                 Op::LessonApply(a) => {

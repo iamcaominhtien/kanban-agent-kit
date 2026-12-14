@@ -282,7 +282,9 @@ impl Budgeter {
             None => {
                 self.unknown_costs += 1;
                 // about 3 characters a token, priced at $5 per million tokens in, plus a margin
-                (input_chars as f64 / 3.0) * 5e-6 + 0.001
+                // for the fixed overhead of a call (system prompt, the answer): until a real run
+                // has measured it, a call counts as at least $0.004
+                (input_chars as f64 / 3.0) * 5e-6 + 0.004
             }
         };
         self.spent_run += cost;
@@ -385,6 +387,21 @@ mod tests {
         let g = Budgeter::new(&b, 0.012);
         assert!(g.next_cap().is_none());
         assert!(g.stop_reason().starts_with("per-day budget"));
+    }
+
+    #[test]
+    fn calls_with_no_reported_cost_stop_a_small_cap_after_a_few_calls() {
+        let b = Budget {
+            per_run_usd: 0.010,
+            ..Budget::default()
+        };
+        let mut g = Budgeter::new(&b, 0.0);
+        let mut calls = 0;
+        while g.next_cap().is_some() && calls < 10 {
+            g.add(None, 600);
+            calls += 1;
+        }
+        assert!(calls <= 3, "{calls} calls fit under a $0.010 cap");
     }
 
     #[test]

@@ -710,7 +710,8 @@ impl App {
             .iter()
             .filter(|r| r.started.starts_with(&today))
             .map(|r| r.cost_usd)
-            .sum::<f64>();
+            .sum::<f64>()
+            + 0.0;
         let estimated = self
             .auto
             .runs

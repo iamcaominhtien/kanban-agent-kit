@@ -35,7 +35,7 @@ pub struct LessonRemove {
     pub item: u64,
 }
 
-fn records(docs: &mut Docs) -> Result<Vec<Value>> {
+pub(crate) fn records(docs: &mut Docs) -> Result<Vec<Value>> {
     let v = manifest_value(docs)?;
     Ok(v.get("lessons")
         .and_then(Value::as_array)
@@ -43,7 +43,7 @@ fn records(docs: &mut Docs) -> Result<Vec<Value>> {
         .unwrap_or_default())
 }
 
-fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
+pub(crate) fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     let v = manifest_value(docs)?;
     let obj = v.as_object_mut().expect("manifest is an object");
     if list.is_empty() {
@@ -327,24 +327,16 @@ pub fn remove(
     }
     // the exclude lines this lesson added go too, unless another lesson or setup needs them or
     // text of yours stays in the file they hide
-    let setup_recs = crate::setup::records(docs)?;
+    let mut setup_recs = crate::setup::records(docs)?;
+    let mut setups_changed = false;
     for a in rec["exclude"].as_array().cloned().unwrap_or_default() {
-        let uses = |list: &[Value], key: Option<&str>| {
-            list.iter().any(|r| {
-                let arts = match key {
-                    Some(k) => r[k].as_array().cloned().unwrap_or_default(),
-                    None => r["artifacts"].as_array().cloned().unwrap_or_default(),
-                };
-                arts.iter().any(|o| {
-                    o["line"] == a["line"]
-                        && o["file"] == a["file"]
-                        && !o["already_present"].as_bool().unwrap_or(false)
-                        && (key.is_some() || o["kind"] == "exclude")
-                })
-            })
-        };
-        let others = uses(&recs, Some("exclude")) || uses(&setup_recs, None);
+        let (others, s, _) =
+            crate::setup::exclude_handover(&a, setup_recs.as_mut_slice(), recs.as_mut_slice());
+        setups_changed |= s;
         crate::setup::drop_exclude(docs, &a, others, notes, kept);
+    }
+    if setups_changed {
+        crate::setup::set_records(docs, setup_recs)?;
     }
     set_records(docs, recs)?;
     Ok(())

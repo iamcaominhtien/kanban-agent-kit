@@ -172,7 +172,9 @@ pub fn day_cost(env: &Env, day: &str) -> f64 {
         .iter()
         .filter(|r| r.started.starts_with(day))
         .map(|r| r.cost_usd)
-        .sum()
+        .sum::<f64>()
+        // an empty sum is -0.0, which prints as "-0.0000"
+        + 0.0
 }
 
 #[cfg(test)]

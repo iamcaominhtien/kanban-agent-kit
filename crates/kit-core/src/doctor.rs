@@ -54,6 +54,8 @@ pub struct Report {
     pub unfinished: Vec<(String, String)>,
     /// Jobs that cannot run as they are: unreadable file, converter missing, state in a repo.
     pub job_problems: Vec<String>,
+    /// Kit regions in files the kit writes into that no manifest record owns.
+    pub stray_regions: Vec<String>,
 }
 
 fn setup_info(env: &Env) -> Result<Vec<SetupInfo>> {
@@ -87,6 +89,27 @@ fn job_problems(env: &Env) -> Vec<String> {
                 ));
             }
         }
+    }
+    // a state folder the kit cannot write to makes every run vanish without a trace
+    let state = jobs::state_root(env);
+    if state.exists() {
+        let probe = state.join(format!(".probe-{}", std::process::id()));
+        match std::fs::write(&probe, b"") {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&probe);
+            }
+            Err(e) => out.push(format!(
+                "{} cannot be written ({e}): runs leave no history there and a documents job cannot keep its checkpoint. Fix its permissions",
+                state.display()
+            )),
+        }
+    }
+    let bad = crate::jobrun::unreadable_lines(env);
+    if bad > 0 {
+        out.push(format!(
+            "{} has {bad} unreadable line(s): they are skipped, so the cost counted for today may be too low. Remove the bad lines (or the file) by hand",
+            jobs::runs_path(env).display()
+        ));
     }
     // the kit's own state must not sit in a git repository where `git status` would show it
     let root = jobs::state_root(env);
@@ -191,6 +214,7 @@ pub fn report(env: &Env) -> Result<Report> {
         setups: setup_info(env)?,
         unfinished: crate::setup::unfinished(env),
         job_problems: job_problems(env),
+        stray_regions: crate::setup::stray_regions(env),
     })
 }
 

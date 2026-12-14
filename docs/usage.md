@@ -86,7 +86,7 @@ The setup file is JSON:
 - `block`: a marked region (`<!-- kanban-kit:begin setup=ID block=BID -->` ... `end`) in the file the router picks for `dest` (`personal-project`, `personal-all` or `exploratory`). The kit never writes into a file git tracks.
 - `exclude`: a line added to the repository's exclude file (`.git/info/exclude`, shared by worktrees), so git does not list the personal files.
 - `file`: a new file inside the project. An existing file is never overwritten.
-- `git-hook`: lines appended to the hook (before a top-level `exit` or `exec` line, never replacing the hook). A hook that is not a shell script is refused. The lines run `kanban-kit jobs fire --event E --repo "$(git rev-parse --show-toplevel)" >/dev/null 2>&1 || true` (the repository of the commit, so a hook folder shared by several repositories starts only the jobs of the repository the commit is in), and a hook never blocks a commit.
+- `git-hook`: lines appended to the hook (before a top-level `exit` or `exec` line, never replacing the hook). A hook that is not a shell script is refused. The lines run `kanban-kit jobs fire --event E --repo "$(git rev-parse --show-toplevel 2>/dev/null)" >/dev/null 2>&1 || true` (the repository of the commit, so a hook folder shared by several repositories starts only the jobs of the repository the commit is in), and a hook never blocks a commit.
 - `job`: a job file in `~/.claude/kanban-kit/jobs/`. A documents job records the exact command you approved.
 - `schedule-record`: a note that you created a scheduled task in the Claude Desktop app. The kit does not create tasks; `doctor` lists the record.
 - Removal works from the manifest records and hashes. A block you edited, a hook region you edited, or a file you changed is kept and named. The exclude line stays while text of yours is still in the file it hides.
@@ -99,7 +99,7 @@ The setup file is JSON:
 |---|---|
 | `jobs list` | Each job: kind, on or off, what starts it, when it runs next, the last run with its cost, and what was spent today |
 | `jobs show ID` | What starts it, what it does (a documents job shows its command word for word), its budget, its last runs |
-| `jobs run ID` | Run it now. A model job shows what it will read and a rough price first; `--yes` goes ahead. `--since COMMIT`, `--all` (documents job) |
+| `jobs run ID` | Run it now. A model job shows what it will read and a rough price first; `--yes` goes ahead. `--since COMMIT`, `--all` (documents job: look at every matching file again; one whose content did not change is still skipped as unchanged) |
 | `jobs enable ID` / `jobs disable ID` | Turn it on or off. Saying it twice is fine ("already enabled") |
 | `jobs budget ID --per-run USD --per-day USD` | Change the most it may spend. Without options it prints the current caps |
 | `jobs history [ID]` | Earlier runs: when, who started it, status, cost, message, warnings (`--limit N`) |
@@ -109,7 +109,7 @@ The setup file is JSON:
 - Triggers: `manual` (only `jobs run`), `git` (a hook calls `jobs fire`), `session-start` (needs the tick hook, which is off until you turn it on).
 - A model job is never started by a schedule before you have run it by hand once (`jobs run ID`, which shows what it reads and what it may cost): the log says "first run must be started by hand". Turning a job on does not start it.
 - Only one run of a job at a time (a lock). A second manual run exits 3 and says which process holds it; a run started by a hook is queued and logged as skipped.
-- Budget, enforced by the kit and not by the model: default $0.05 per run and $0.25 per day. A call that would pass the cap is not started. When the model program gives no cost, the kit uses an estimate and marks the run "estimate".
+- Budget, enforced by the kit and not by the model: default $0.05 per run and $0.25 per day. A "day" is the UTC calendar day, whatever your time zone. A call that would pass the cap is not started. When the model program gives no cost, the kit counts at least $0.004 a call plus the size of the input and marks the run "estimate".
 - A killed run is noticed on the next run and logged as `interrupted`.
 - History: `~/.claude/kanban-kit/runs.jsonl`, one JSON line per run. State and locks: `~/.claude/kanban-kit/state/`.
 - TUI, Jobs tab: space turns a job on or off, `r` starts a background run (the preview shows what it reads and what it may cost; a job that is already running shows a message instead), `b` changes the budget, Enter opens the history, `w` previews, `y` writes. The tab rereads the files about once a second, so a running job and its result show up by themselves.
@@ -119,7 +119,8 @@ The setup file is JSON:
 - On a git event it converts only the files that changed since the last checkpoint commit (`git diff --name-status -z -M`), with the command you approved. A rename moves the converted file, a delete is recorded, nothing else is touched.
 - `<repo>/<output_dir>/manifest.json` lists each source with its path, hash and the tool version, and each output with its hash. A file that failed is recorded with the reason.
 - It never blocks a commit and always exits 0. When the converter fails the checkpoint does not move, so the next run retries.
-- The first manual run converts everything; the first run started by a hook starts from `HEAD^`.
+- The first manual run converts everything; the first run started by a hook starts from the commit before the first commit the hook announced, so two commits made close together are both converted.
+- Removing the setup (or `jobs rm`) also takes away the job's checkpoint, so a job installed again converts from scratch. The converted files stay; while any are left in the output folder the setup's exclude line for that folder stays too, so `git status` does not start listing them.
 - A repository with a git remote is skipped unless the setup was installed with `--allow-remote`: converting documents there may send them to wherever your converter sends them.
 - If the command in the job file differs from the one you approved at install, the job does not run. `doctor` warns when the converter is not on `PATH`.
 
