@@ -1076,6 +1076,99 @@ fn keep(kept: &mut Vec<Kept>, path: &str, why: String) {
     });
 }
 
+/// Does another setup, or an approved lesson, still need this exclude line?
+fn exclude_used_elsewhere(env: &Env, recs: &[Value], a: &Value) -> bool {
+    recs.iter().any(|r| {
+        r["artifacts"]
+            .as_array()
+            .map(|x| {
+                x.iter().any(|o| {
+                    o["kind"] == "exclude"
+                        && o["file"] == a["file"]
+                        && o["line"] == a["line"]
+                        && !o["already_present"].as_bool().unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    }) || crate::lesson::read_records(env).iter().any(|l| {
+        l["exclude"]
+            .as_array()
+            .map(|x| {
+                x.iter().any(|o| {
+                    o["line"] == a["line"] && !o["already_present"].as_bool().unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    })
+}
+
+/// Take the exclude line this record added out of its file, unless something still needs it
+/// or text of the user's stays in the file it hides.
+pub(crate) fn drop_exclude(
+    docs: &mut Docs,
+    a: &Value,
+    others_use: bool,
+    notes: &mut Vec<String>,
+    kept: &[Kept],
+) {
+    if a["already_present"].as_bool().unwrap_or(false) {
+        return;
+    }
+    let file = PathBuf::from(a["file"].as_str().unwrap_or(""));
+    let line = a["line"].as_str().unwrap_or("");
+    if others_use {
+        return;
+    }
+    // a block of yours stays in the file this line hides from git: keep hiding it
+    let rel = line.trim_start_matches('/').trim_end_matches('/');
+    if !rel.is_empty() && kept.iter().any(|k| k.path.to_string_lossy().ends_with(rel)) {
+        notes.push(format!(
+            "keeps the exclude line {line} in {}: text of yours is still in that file",
+            file.display()
+        ));
+        return;
+    }
+    let td = match docs.text(&file) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+    let Some(cur) = td.new.clone() else { return };
+    let eol = eol_of(&cur);
+    let mut lines: Vec<&str> = cur.split_inclusive('\n').collect();
+    if let Some(idx) = lines
+        .iter()
+        .rposition(|l| l.trim_end_matches(['\r', '\n']) == line)
+    {
+        lines.remove(idx);
+        let mut t: String = lines.concat();
+        let prefix = a["prefix"].as_str().unwrap_or("");
+        if !prefix.is_empty() && t.ends_with(eol) && idx == lines.len() {
+            t.truncate(t.len() - eol.len());
+        }
+        notes.push(format!(
+            "removes the exclude line {line} from {}",
+            file.display()
+        ));
+        let created = !a["file_existed"].as_bool().unwrap_or(true);
+        if created && t.trim().is_empty() {
+            td.new = None;
+            if !a["info_existed"].as_bool().unwrap_or(true) {
+                td.prune_to = file
+                    .parent()
+                    .and_then(|p| p.parent())
+                    .map(Path::to_path_buf);
+            }
+        } else {
+            td.new = Some(t);
+        }
+    } else {
+        notes.push(format!(
+            "the line {line} is no longer in {}",
+            file.display()
+        ));
+    }
+}
+
 fn remove_one(
     docs: &mut Docs,
     recs: &mut Vec<Value>,
@@ -1167,77 +1260,8 @@ fn remove_one(
                 }
             }
             "exclude" => {
-                if a["already_present"].as_bool().unwrap_or(false) {
-                    continue;
-                }
-                let file = PathBuf::from(a["file"].as_str().unwrap_or(""));
-                let line = a["line"].as_str().unwrap_or("");
-                // another setup of ours may still need this line
-                let others = recs.iter().any(|r| {
-                    r["artifacts"]
-                        .as_array()
-                        .map(|x| {
-                            x.iter().any(|o| {
-                                o["kind"] == "exclude"
-                                    && o["file"] == a["file"]
-                                    && o["line"] == a["line"]
-                                    && !o["already_present"].as_bool().unwrap_or(false)
-                            })
-                        })
-                        .unwrap_or(false)
-                }) || crate::lesson::read_records(env).iter().any(|l| {
-                    l["exclude"]
-                        .as_array()
-                        .map(|x| {
-                            x.iter().any(|o| {
-                                o["line"] == a["line"]
-                                    && !o["already_present"].as_bool().unwrap_or(false)
-                            })
-                        })
-                        .unwrap_or(false)
-                });
-                if others {
-                    continue;
-                }
-                let td = match docs.text(&file) {
-                    Ok(t) => t,
-                    Err(_) => continue,
-                };
-                let Some(cur) = td.new.clone() else { continue };
-                let eol = eol_of(&cur);
-                let mut lines: Vec<&str> = cur.split_inclusive('\n').collect();
-                if let Some(idx) = lines
-                    .iter()
-                    .rposition(|l| l.trim_end_matches(['\r', '\n']) == line)
-                {
-                    lines.remove(idx);
-                    let mut t: String = lines.concat();
-                    let prefix = a["prefix"].as_str().unwrap_or("");
-                    if !prefix.is_empty() && t.ends_with(eol) && idx == lines.len() {
-                        t.truncate(t.len() - eol.len());
-                    }
-                    notes.push(format!(
-                        "removes the exclude line {line} from {}",
-                        file.display()
-                    ));
-                    let created = !a["file_existed"].as_bool().unwrap_or(true);
-                    if created && t.trim().is_empty() {
-                        td.new = None;
-                        if !a["info_existed"].as_bool().unwrap_or(true) {
-                            td.prune_to = file
-                                .parent()
-                                .and_then(|p| p.parent())
-                                .map(Path::to_path_buf);
-                        }
-                    } else {
-                        td.new = Some(t);
-                    }
-                } else {
-                    notes.push(format!(
-                        "the line {line} is no longer in {}",
-                        file.display()
-                    ));
-                }
+                let others = exclude_used_elsewhere(env, recs, a);
+                drop_exclude(docs, a, others, notes, kept);
             }
             "file" => {
                 let file = PathBuf::from(a["file"].as_str().unwrap_or(""));

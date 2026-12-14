@@ -88,6 +88,8 @@ pub enum Mode {
     JobHistory(String),
     /// Typing the path of a setup file to update an installed setup from.
     SetupFile(String),
+    /// Typing a job's new budget: the most per run and per day, in US dollars.
+    JobBudget(String),
     Help,
 }
 
@@ -822,11 +824,14 @@ impl App {
             s.push_str(n);
             s.push('\n');
         }
-        for f in &plan.files {
+        for k in &plan.kept {
+            s.push_str(&format!("kept {}: {}\n", k.path.display(), k.reason));
+        }
+        for f in plan.visible() {
             s.push_str(&f.diff);
             s.push('\n');
         }
-        if plan.files.is_empty() {
+        if !plan.changed() {
             s.push_str("no file would change\n");
         }
         s
@@ -972,6 +977,19 @@ impl App {
                 KeyCode::Char(c) => {
                     buf.push(c);
                     self.mode = Mode::SetupFile(buf);
+                }
+                _ => {}
+            },
+            Mode::JobBudget(mut buf) => match k.code {
+                KeyCode::Enter => self.stage_job_budget(&buf),
+                KeyCode::Esc => self.mode = Mode::List,
+                KeyCode::Backspace => {
+                    buf.pop();
+                    self.mode = Mode::JobBudget(buf);
+                }
+                KeyCode::Char(c) => {
+                    buf.push(c);
+                    self.mode = Mode::JobBudget(buf);
                 }
                 _ => {}
             },
@@ -1178,6 +1196,16 @@ impl App {
                     "Update a setup",
                     Color::Cyan,
                     &format!("Path of the setup file (same id as the installed setup): {buf}_\nEnter stages the update, Esc cancels"),
+                );
+            }
+            Mode::JobBudget(buf) => {
+                self.draw_body(f, rows[2]);
+                popup(
+                    f,
+                    rows[2],
+                    "Change the budget",
+                    Color::Cyan,
+                    &format!("Most per run and most per day, in US dollars (for example 0.05 0.25; - keeps one as it is): {buf}_\nEnter stages it, Esc cancels"),
                 );
             }
             Mode::List | Mode::Filter(_) | Mode::Deny(_) => self.draw_body(f, rows[2]),
@@ -2168,7 +2196,7 @@ impl App {
         let per_tab = vec![
             Line::from("  Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade"),
             Line::from("  Bundles, a setup row: space removes it, U updates it from a file"),
-            Line::from("  Jobs: space on/off, r run now (background), Enter history"),
+            Line::from("  Jobs: space on/off, r run now, b budget, Enter history"),
             Line::from("  Inbox: space approve, x reject, e edit, D done by hand, f forget"),
         ];
         let legend = vec![
@@ -2237,7 +2265,9 @@ impl App {
             ),
             Mode::Help => (vec![], vec![]),
             Mode::JobHistory(_) => (vec![("any key", "close")], vec![]),
-            Mode::SetupFile(_) => (vec![("Enter", "stage"), ("Esc", "cancel")], vec![]),
+            Mode::SetupFile(_) | Mode::JobBudget(_) => {
+                (vec![("Enter", "stage"), ("Esc", "cancel")], vec![])
+            }
             Mode::List => {
                 let base: Vec<(&'static str, &'static str)> = match self.tab {
                     3 => vec![
@@ -2267,6 +2297,7 @@ impl App {
                     8 => vec![
                         ("space", "on/off"),
                         ("r", "run now"),
+                        ("b", "budget"),
                         ("Enter", "history"),
                         ("w", "apply"),
                     ],

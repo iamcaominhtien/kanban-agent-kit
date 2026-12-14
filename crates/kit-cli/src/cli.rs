@@ -1174,7 +1174,7 @@ pub(crate) fn run_ops(
             "bundle": bundle,
             "version": if version.is_empty() { serde_json::Value::Null } else { json!(version) },
             "scope": cli.scope().as_str(),
-            "files": plan.files.iter().map(|f| json!({"path": f.path.display().to_string(), "op": op_of(f), "diff": f.diff})).collect::<Vec<_>>(),
+            "files": plan.visible().map(|f| json!({"path": f.path.display().to_string(), "op": op_of(f), "diff": f.diff})).collect::<Vec<_>>(),
             "kept": plan.kept.iter().map(|k| json!({"path": k.path.display().to_string(), "reason": k.reason})).collect::<Vec<_>>(),
             "backups": backups,
             "notes": plan.notes,
@@ -1185,7 +1185,7 @@ pub(crate) fn run_ops(
     for n in &plan.notes {
         println!("{n}");
     }
-    for f in &plan.files {
+    for f in plan.visible() {
         if cli.dry_run {
             println!("{}", f.diff);
         } else {
@@ -1528,6 +1528,9 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
         let v = json!({
             "manifest": r.manifest.display().to_string(),
             "records": recs, "orphans": orphans, "unrecorded": un,
+            "setups": r.setups.iter().map(|x| json!({"id": x.id, "version": x.version, "problems": x.problems})).collect::<Vec<_>>(),
+            "unfinished_installs": r.unfinished.iter().map(|(id, at)| json!({"id": id, "started": at})).collect::<Vec<_>>(),
+            "job_problems": r.job_problems,
             "backups": {"dir": r.backups.dir.display().to_string(), "count": r.backups.count, "bytes": r.backups.bytes},
         });
         println!("{}", serde_json::to_string_pretty(&v).expect("json"));
@@ -1571,6 +1574,24 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
                 );
             }
         }
+        for x in &r.setups {
+            if x.problems.is_empty() {
+                println!("  setup {} {}  ok", x.id, x.version);
+            } else {
+                println!("  setup {} {}  does not match its record:", x.id, x.version);
+                for p in &x.problems {
+                    println!("    {p}");
+                }
+            }
+        }
+        for (id, at) in &r.unfinished {
+            println!(
+                "Unfinished install of setup {id} (started {at}): `kanban-kit setups install FILE --yes` finishes it, `kanban-kit setups remove {id} --yes` takes back what it wrote."
+            );
+        }
+        for p in &r.job_problems {
+            println!("Job problem: {p}");
+        }
         println!(
             "Backups: {} file(s), {} in {} (the newest {} of each config file are kept)",
             r.backups.count,
@@ -1582,7 +1603,12 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
             println!(
                 "{orphans} record(s) belong to a project folder that is gone: `kanban-kit doctor --fix` forgets them (nothing else is touched; the old manifest is kept as a backup)."
             );
-        } else if orphans == 0 && r.unrecorded.is_empty() {
+        } else if orphans == 0
+            && r.unrecorded.is_empty()
+            && r.unfinished.is_empty()
+            && r.job_problems.is_empty()
+            && r.setups.iter().all(|x| x.problems.is_empty())
+        {
             println!("Nothing to fix.");
         }
     }

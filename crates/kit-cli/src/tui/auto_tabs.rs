@@ -38,6 +38,8 @@ pub struct AutoState {
     job_switch: BTreeMap<String, bool>,
     /// Jobs to start in the background after `y`.
     job_run: BTreeSet<String>,
+    /// Staged budget changes: (per run, per day) in US dollars.
+    job_budget: BTreeMap<String, (Option<f64>, Option<f64>)>,
     inbox_acts: BTreeMap<u64, InboxAct>,
     setup_acts: BTreeMap<String, SetupAct>,
     /// Set by `e`: the proposal to edit in `$EDITOR`; the main loop takes it.
@@ -56,6 +58,7 @@ impl AutoState {
             last_poll: Instant::now(),
             job_switch: BTreeMap::new(),
             job_run: BTreeSet::new(),
+            job_budget: BTreeMap::new(),
             inbox_acts: BTreeMap::new(),
             setup_acts: BTreeMap::new(),
             editor: None,
@@ -67,7 +70,11 @@ impl AutoState {
     }
 
     pub fn staged_count(&self) -> usize {
-        self.job_switch.len() + self.job_run.len() + self.inbox_acts.len() + self.setup_acts.len()
+        self.job_switch.len()
+            + self.job_run.len()
+            + self.job_budget.len()
+            + self.inbox_acts.len()
+            + self.setup_acts.len()
     }
 
     fn reload(&mut self, env: &kit_core::Env) {
@@ -129,7 +136,11 @@ impl AutoState {
     pub fn tab_has_staged(&self, tab: usize) -> bool {
         match tab {
             7 => !self.setup_acts.is_empty(),
-            8 => !self.job_switch.is_empty() || !self.job_run.is_empty(),
+            8 => {
+                !self.job_switch.is_empty()
+                    || !self.job_run.is_empty()
+                    || !self.job_budget.is_empty()
+            }
             9 => !self.inbox_acts.is_empty(),
             _ => false,
         }
@@ -138,6 +149,7 @@ impl AutoState {
     pub fn clear_staged(&mut self) {
         self.job_switch.clear();
         self.job_run.clear();
+        self.job_budget.clear();
         self.inbox_acts.clear();
         self.setup_acts.clear();
         self.invalidate();
@@ -148,6 +160,9 @@ impl AutoState {
         let mut ops = Vec::new();
         for (id, on) in &self.job_switch {
             ops.push(Op::JobEnable(id.clone(), *on));
+        }
+        for (id, (run, day)) in &self.job_budget {
+            ops.push(Op::JobBudget(id.clone(), *run, *day));
         }
         for (id, a) in &self.setup_acts {
             match a {
@@ -434,6 +449,12 @@ impl App {
                 self.job_run_toggle();
                 true
             }
+            (8, KeyCode::Char('b')) => {
+                if self.auto.jobs.get(self.sel[8]).is_some() {
+                    self.mode = Mode::JobBudget(String::new());
+                }
+                true
+            }
             (8, KeyCode::Enter) => {
                 let i = self.sel[8];
                 if let Some(j) = self.auto.jobs.get(i) {
@@ -495,8 +516,50 @@ impl App {
         let Some(j) = self.auto.jobs.get(self.sel[8]).cloned() else {
             return;
         };
-        if !self.auto.job_run.remove(&j.id) {
-            self.auto.job_run.insert(j.id);
+        if self.auto.job_run.remove(&j.id) {
+            return;
+        }
+        if let Some((pid, since)) = kit_core::jobexec::running(&self.auto_env(), &j.id) {
+            self.mode = Mode::Message(format!(
+                "{} is running now (process {pid}, since {since}). A second run cannot start while the first holds the lock: wait for it to finish (this tab updates by itself), then press r again.",
+                j.id
+            ));
+            return;
+        }
+        self.auto.job_run.insert(j.id);
+    }
+
+    /// Enter in the budget prompt: "PER_RUN PER_DAY" in US dollars; `-` leaves one as it is.
+    pub(super) fn stage_job_budget(&mut self, text: &str) {
+        let Some(j) = self.auto.jobs.get(self.sel[8]).cloned() else {
+            self.mode = Mode::List;
+            return;
+        };
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let parse = |w: &str| -> Result<Option<f64>, String> {
+            if w == "-" {
+                return Ok(None);
+            }
+            match w.trim_start_matches('$').parse::<f64>() {
+                Ok(v) if v.is_finite() && v > 0.0 => Ok(Some(v)),
+                _ => Err(format!("{w:?} is not an amount above zero")),
+            }
+        };
+        let res = match words.as_slice() {
+            [a] => parse(a).map(|a| (a, None)),
+            [a, b] => parse(a).and_then(|a| parse(b).map(|b| (a, b))),
+            _ => Err("type the most per run, then the most per day, in US dollars (for example 0.05 0.25); - keeps one as it is".into()),
+        };
+        match res {
+            Ok((None, None)) => {
+                self.auto.job_budget.remove(&j.id);
+                self.mode = Mode::List;
+            }
+            Ok((run, day)) => {
+                self.auto.job_budget.insert(j.id, (run, day));
+                self.mode = Mode::List;
+            }
+            Err(e) => self.mode = Mode::Message(format!("not staged: {e}")),
         }
     }
 
@@ -610,6 +673,7 @@ impl App {
         self.auto_load();
         let n = self.auto.jobs.len();
         let sel = self.sel[8].min(n.saturating_sub(1));
+        let env = self.auto_env();
         let today = kit_core::timeutil::day(kit_core::timeutil::now_secs());
         let spent = self
             .auto
@@ -618,12 +682,22 @@ impl App {
             .filter(|r| r.started.starts_with(&today))
             .map(|r| r.cost_usd)
             .sum::<f64>();
+        let estimated = self
+            .auto
+            .runs
+            .iter()
+            .any(|r| r.started.starts_with(&today) && r.cost_estimated);
         let title = Line::from(vec![
             Span::styled(" Jobs ", st_bold()),
             Span::styled(
                 format!(
-                    " row {}/{n}  spent today ${spent:.4} ",
-                    if n == 0 { 0 } else { sel + 1 }
+                    " row {}/{n}  spent today ${spent:.4}{} ",
+                    if n == 0 { 0 } else { sel + 1 },
+                    if estimated {
+                        " (includes estimates)"
+                    } else {
+                        ""
+                    }
                 ),
                 st_dim(),
             ),
@@ -651,6 +725,7 @@ impl App {
                 let is_sel = i == sel;
                 let st = |x: Style| if is_sel { Style::default() } else { x };
                 let staged_sw = self.auto.job_switch.get(&j.id).copied();
+                let staged_bu = self.auto.job_budget.contains_key(&j.id);
                 let running = self.auto.job_run.contains(&j.id);
                 let on = staged_sw.unwrap_or(j.enabled);
                 let mark = match (staged_sw, on) {
@@ -673,7 +748,7 @@ impl App {
                         let s = if r.status == "running" {
                             "running".to_string()
                         } else {
-                            format!("{} {}", r.status, ago(&r.started))
+                            format!("{} {} ${:.4}", r.status, ago(&r.started), r.cost_usd)
                         };
                         (s, r.status.clone())
                     })
@@ -684,24 +759,26 @@ impl App {
                     "stopped" | "skipped" => st_warn(),
                     _ => st_dim(),
                 };
-                let kind = match j.work {
-                    Work::Docs(_) => "documents",
-                    Work::Learner(_) => "learner",
+                let live = kit_core::jobexec::running(&env, &j.id).is_some();
+                let next = if live {
+                    "running now".to_string()
+                } else {
+                    kit_core::jobexec::next_run_text(&env, j)
                 };
-                let name = if staged_sw.is_some() || running {
+                let name = if staged_sw.is_some() || running || staged_bu {
                     format!("{} *{}", j.id, if running { " run" } else { "" })
                 } else {
                     j.id.clone()
                 };
                 Row::new(vec![
                     Cell::from(format!(" {mark}")).style(st(mark_style)),
-                    Cell::from(name).style(st(if staged_sw.is_some() || running {
+                    Cell::from(name).style(st(if staged_sw.is_some() || running || staged_bu {
                         st_pend()
                     } else {
                         Style::default()
                     })),
-                    Cell::from(kind).style(st(st_dim())),
                     Cell::from(trigger_short(&j.trigger)),
+                    Cell::from(next).style(st(if live { st_pend() } else { st_dim() })),
                     Cell::from(last.0).style(st(last_style)),
                 ])
             })
@@ -715,14 +792,14 @@ impl App {
             rows,
             [
                 Constraint::Length(5),
-                Constraint::Length(22),
-                Constraint::Length(10),
-                Constraint::Length(14),
+                Constraint::Length(17),
+                Constraint::Length(12),
+                Constraint::Length(17),
                 Constraint::Min(8),
             ],
         )
         .column_spacing(1)
-        .header(Row::new(["", "Job", "Kind", "Starts", "Last run"]).style(st_head()))
+        .header(Row::new(["", "Job", "Starts", "Next", "Last run, cost"]).style(st_head()))
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
         let mut ts = TableState::default();
         ts.select(Some(sel));
@@ -780,11 +857,35 @@ impl App {
                 st_pend(),
             ));
         }
+        if let Some((run, day)) = self.auto.job_budget.get(&j.id) {
+            let part = |name: &str, v: &Option<f64>| {
+                v.map(|v| format!("{name} ${v:.4}"))
+                    .unwrap_or_else(|| format!("{name} unchanged"))
+            };
+            lines.extend(wrap_labeled(
+                "Staged: ",
+                &format!(
+                    "budget: {}, {}; w reviews first",
+                    part("per run", run),
+                    part("per day", day)
+                ),
+                w,
+                st_pend(),
+                st_pend(),
+            ));
+        }
         if !j.description.is_empty() {
             lines.extend(wrap(&j.description, w).into_iter().map(Line::from));
         }
         match &j.work {
             Work::Docs(d) => {
+                lines.extend(wrap_labeled(
+                    "kind     ",
+                    "deterministic: no model is called",
+                    w,
+                    st_dim(),
+                    Style::default(),
+                ));
                 lines.extend(wrap_labeled(
                     "command  ",
                     &d.command,
@@ -801,6 +902,13 @@ impl App {
                 ));
             }
             Work::Learner(l) => {
+                lines.extend(wrap_labeled(
+                    "kind     ",
+                    "model job: calls a model",
+                    w,
+                    st_dim(),
+                    Style::default(),
+                ));
                 lines.extend(wrap_labeled(
                     "reads    ",
                     &format!(
@@ -839,8 +947,12 @@ impl App {
             lines.extend(wrap_labeled(
                 "last run ",
                 &format!(
-                    "{} {} ${:.4}: {}",
-                    r.started, r.status, r.cost_usd, r.message
+                    "{} {} ${:.4}{}: {}",
+                    r.started,
+                    r.status,
+                    r.cost_usd,
+                    if r.cost_estimated { " (estimate)" } else { "" },
+                    r.message
                 ),
                 w,
                 st_dim(),

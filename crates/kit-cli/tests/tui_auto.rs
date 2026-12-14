@@ -497,3 +497,113 @@ fn empty_tabs_say_what_to_do() {
     press(&mut a, " xDefar");
     assert_eq!(a.pending_count(), 0);
 }
+
+#[test]
+fn jobs_table_has_next_run_and_cost_columns_and_a_budget_prompt_stages_a_change() {
+    let t = t();
+    t.job_setup();
+    let mut r = RunRecord::begin("daily-learn", "manual");
+    r.cost_usd = 0.0123;
+    r.cost_estimated = true;
+    r.finish("ok", "read");
+    jobrun::append_run(&t.env, &r).unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 8);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("Next") && s.contains("by hand") && s.contains("off"),
+        "{s}"
+    );
+    assert!(s.contains("$0.0123"), "cost in the row: {s}");
+    assert!(s.contains("includes estimates"), "{s}");
+    // the same table fits 80 columns and keeps the Next column
+    let s80 = text(&render(&mut app, 80, 24));
+    assert!(s80.contains("Next") && s80.contains("daily-learn"), "{s80}");
+    // b opens the budget prompt; a bad amount is refused with a reason
+    press(&mut app, "b");
+    assert!(matches!(app.mode, Mode::JobBudget(_)));
+    press(&mut app, "abc");
+    app.on_key(key(KeyCode::Enter));
+    assert!(text(&render(&mut app, 110, 30)).contains("not an amount above zero"));
+    app.on_key(key(KeyCode::Esc));
+    let job_file = t.sb.home().join(".claude/kanban-kit/jobs/daily-learn.json");
+    let before = fs::read_to_string(&job_file).unwrap();
+    press(&mut app, "b");
+    press(&mut app, "0.01 0.02");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.pending_count(), 1);
+    assert_eq!(
+        fs::read_to_string(&job_file).unwrap(),
+        before,
+        "staging writes nothing"
+    );
+    assert!(text(&render(&mut app, 110, 30)).contains("budget: per run $0.0100"));
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 30));
+    assert!(
+        prev.contains("per_run_usd") && prev.contains("0.01"),
+        "{prev}"
+    );
+    press(&mut app, "y");
+    let v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&job_file).unwrap()).unwrap();
+    assert_eq!(v["budget"]["per_run_usd"], 0.01);
+    assert_eq!(v["budget"]["per_day_usd"], 0.02);
+}
+
+#[test]
+fn run_now_on_a_job_that_is_running_shows_a_popup_and_stages_nothing() {
+    let t = t();
+    t.job_setup();
+    let dir = t.sb.home().join(".claude/kanban-kit/state");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("daily-learn.running"),
+        json!({"pid": 4242, "started": "2026-12-14T08:00:00Z"}).to_string(),
+    )
+    .unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 8);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(s.contains("running now"), "{s}");
+    press(&mut app, "r");
+    assert_eq!(app.pending_count(), 0);
+    let m = text(&render(&mut app, 110, 30));
+    assert!(m.contains("is running now") && m.contains("4242"), "{m}");
+}
+
+#[test]
+fn a_setup_removal_preview_lists_what_is_kept_because_you_edited_it() {
+    let t = t();
+    let repo = t.sb.proj_key();
+    t.install(json!({"id":"notes-sync","version":"1","description":"d","artifacts":[
+        {"kind":"block","dest":"personal-project","id":"notes","text":"First line.\nSecond line.\n"},
+        {"kind":"job","job":{"id":"notes-sync","enabled":false,"trigger":{"type":"manual"},
+          "work":{"preset":"docs","repo":repo,"command":"kakemono convert {input} -o {output}","output_dir":".kk/c"}}}
+    ]}));
+    let p = t.sb.proj().join("CLAUDE.local.md");
+    let edited = fs::read_to_string(&p)
+        .unwrap()
+        .replace("Second line.", "Second, mine.");
+    fs::write(&p, edited).unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 7);
+    for _ in 0..40 {
+        app.on_key(key(KeyCode::Down));
+    }
+    press(&mut app, " ");
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 40));
+    assert!(
+        prev.contains("kept") && prev.contains("edited by you"),
+        "the preview says what stays: {prev}"
+    );
+    press(&mut app, "y");
+    assert!(fs::read_to_string(&p).unwrap().contains("Second, mine."));
+    assert!(
+        fs::read_to_string(t.sb.proj().join(".git/info/exclude"))
+            .unwrap()
+            .contains("/CLAUDE.local.md"),
+        "the file with your text stays hidden from git"
+    );
+}

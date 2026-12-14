@@ -132,8 +132,14 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// True when a file the user would see changes (the install journal does not count).
     pub fn changed(&self) -> bool {
-        !self.files.is_empty()
+        self.files.iter().any(|f| !f.ephemeral)
+    }
+
+    /// The files the user sees and approves: everything but the install journal.
+    pub fn visible(&self) -> impl Iterator<Item = &FilePlan> {
+        self.files.iter().filter(|f| !f.ephemeral)
     }
 }
 

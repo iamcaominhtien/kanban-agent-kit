@@ -261,7 +261,7 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
 pub fn remove(
     docs: &mut Docs,
     r: &LessonRemove,
-    _notes: &mut Vec<String>,
+    notes: &mut Vec<String>,
     kept: &mut Vec<Kept>,
 ) -> Result<()> {
     let mut recs = records(docs)?;
@@ -303,6 +303,27 @@ pub fn remove(
                 reason: format!("the markers of {target} are damaged: nothing was removed"),
             }),
         }
+    }
+    // the exclude lines this lesson added go too, unless another lesson or setup needs them or
+    // text of yours stays in the file they hide
+    let setup_recs = crate::setup::records(docs)?;
+    for a in rec["exclude"].as_array().cloned().unwrap_or_default() {
+        let uses = |list: &[Value], key: Option<&str>| {
+            list.iter().any(|r| {
+                let arts = match key {
+                    Some(k) => r[k].as_array().cloned().unwrap_or_default(),
+                    None => r["artifacts"].as_array().cloned().unwrap_or_default(),
+                };
+                arts.iter().any(|o| {
+                    o["line"] == a["line"]
+                        && o["file"] == a["file"]
+                        && !o["already_present"].as_bool().unwrap_or(false)
+                        && (key.is_some() || o["kind"] == "exclude")
+                })
+            })
+        };
+        let others = uses(&recs, Some("exclude")) || uses(&setup_recs, None);
+        crate::setup::drop_exclude(docs, &a, others, notes, kept);
     }
     set_records(docs, recs)?;
     Ok(())

@@ -222,7 +222,7 @@ fn confirm_and_run(
         for n in &plan.notes {
             eprintln!("{n}");
         }
-        for f in plan.files.iter().filter(|f| !f.ephemeral) {
+        for f in plan.visible() {
             eprintln!("{}", f.diff);
         }
         for k in &plan.kept {
@@ -564,37 +564,6 @@ fn last_run(env: &Env, id: &str) -> Option<RunRecord> {
         .find(|r| r.job == id)
 }
 
-/// When a job runs next, in words.
-fn next_run_text(env: &Env, j: &JobSpec) -> String {
-    match &j.trigger {
-        Trigger::Manual => "only when you run it".into(),
-        Trigger::Git { event, .. } => {
-            if j.enabled {
-                format!("at the next {event}")
-            } else {
-                "off".into()
-            }
-        }
-        Trigger::SessionStart => {
-            if !j.enabled {
-                return "off".into();
-            }
-            if !jobexec::had_manual_run(env, &j.id) {
-                return "after your first run by hand".into();
-            }
-            let today = timeutil::day(timeutil::now_secs());
-            if jobrun::read_runs(env)
-                .iter()
-                .any(|r| r.job == j.id && r.trigger == "tick" && r.started.starts_with(&today))
-            {
-                "tomorrow, at the first session".into()
-            } else {
-                "at the next session start".into()
-            }
-        }
-    }
-}
-
 fn cost_text(r: &RunRecord) -> String {
     if r.cost_estimated {
         format!(
@@ -621,7 +590,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
                     .iter()
                     .map(|j| {
                         json!({"id": j.id, "kind": j.kind(), "enabled": j.enabled, "trigger": j.trigger,
-                               "next_run": next_run_text(&env, j), "setup": j.setup, "budget": j.budget,
+                               "next_run": jobexec::next_run_text(&env, j), "setup": j.setup, "budget": j.budget,
                                "last_run": last_run(&env, &j.id), "spent_today_usd": total,
                                "today_includes_estimates": unknown})
                     })
@@ -645,7 +614,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
                     format!("{:?}", j.kind()).to_lowercase(),
                     if j.enabled { "on" } else { "off" },
                     trigger_text(&j.trigger),
-                    next_run_text(&env, j),
+                    jobexec::next_run_text(&env, j),
                     last
                 );
             }
@@ -665,7 +634,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
             if cli.json {
                 let mut v = serde_json::to_value(&j).expect("json");
                 v["kind"] = json!(j.kind());
-                v["next_run"] = json!(next_run_text(&env, &j));
+                v["next_run"] = json!(jobexec::next_run_text(&env, &j));
                 v["last_runs"] = json!(jobrun::read_runs(&env)
                     .into_iter()
                     .rev()
@@ -680,7 +649,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
             println!("{}  {}", j.id, j.description);
             println!("state: {}", if j.enabled { "on" } else { "off" });
             println!("starts: {}", trigger_text(&j.trigger));
-            println!("next: {}", next_run_text(&env, &j));
+            println!("next: {}", jobexec::next_run_text(&env, &j));
             println!("budget: ${:.4} per run, ${:.4} per day (the kit enforces both; `kanban-kit jobs budget {id}` changes them)", j.budget.per_run_usd, j.budget.per_day_usd);
             println!(
                 "kit state (job file, history, inbox, lock): {}",

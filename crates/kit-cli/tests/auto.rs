@@ -360,6 +360,7 @@ fn envelope(v: Value) -> String {
 #[test]
 fn learner_reads_sessions_verifies_quotes_and_fills_the_inbox() {
     let w = W::new();
+    let ex_before = fs::read_to_string(w.sb.proj().join(".git/info/exclude")).unwrap_or_default();
     w.install(&learner_setup(&w));
     session(
         &w,
@@ -464,6 +465,11 @@ fn learner_reads_sessions_verifies_quotes_and_fills_the_inbox() {
         !w.sb.proj().join("CLAUDE.local.md").exists(),
         "the file the kit made goes with its last lesson"
     );
+    assert_eq!(
+        fs::read_to_string(w.sb.proj().join(".git/info/exclude")).unwrap_or_default(),
+        ex_before,
+        "the exclude line the lesson added goes with it"
+    );
 }
 
 #[test]
@@ -556,4 +562,241 @@ fn the_first_scheduled_run_waits_for_a_manual_one_and_an_off_job_does_nothing() 
     let o = w.ok(&["jobs", "run", "daily-learn", "--trigger", "tick", "--yes"]);
     assert!(o.contains("first run must be started by hand"), "{o}");
     assert!(!w.root().join("claude.count").exists(), "no model call");
+}
+
+fn stdout_json(o: &Output) -> Value {
+    serde_json::from_str(&so(o)).unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {}", so(o)))
+}
+
+#[test]
+fn a_write_needs_yes_and_a_dry_run_writes_nothing() {
+    let w = W::new();
+    let f = w.docs_setup();
+    let o = w.kk(&["setups", "install", f.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+    assert!(se(&o).contains("--yes"), "{}", se(&o));
+    assert!(!w.sb.home().join(".claude/kanban-kit").exists());
+    let d = w.kk(&["setups", "install", f.to_str().unwrap(), "--dry-run"]);
+    assert!(d.status.success(), "{}", se(&d));
+    assert!(
+        !so(&d).contains("journal"),
+        "the install journal is not shown: {}",
+        so(&d)
+    );
+    assert!(!w.sb.home().join(".claude/kanban-kit").exists());
+    assert!(
+        fs::read_to_string(w.sb.proj().join(".git/hooks/post-commit")).is_err(),
+        "no hook written"
+    );
+}
+
+#[test]
+fn json_output_is_an_array_and_stdout_carries_only_json() {
+    let w = W::new();
+    let o = w.kk(&["jobs", "list", "--json"]);
+    assert_eq!(stdout_json(&o), json!([]));
+    assert_eq!(stdout_json(&w.kk(&["setups", "list", "--json"])), json!([]));
+    assert_eq!(stdout_json(&w.kk(&["inbox", "list", "--json"])), json!([]));
+    assert_eq!(
+        stdout_json(&w.kk(&["jobs", "history", "--json"])),
+        json!([])
+    );
+    w.install(&learner_setup(&w));
+    let v = stdout_json(&w.kk(&["jobs", "list", "--json"]));
+    assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v[0]["id"], "daily-learn");
+    // a message that is not JSON goes to stderr under --json
+    let o = w.kk(&["jobs", "enable", "daily-learn", "--yes", "--json"]);
+    assert!(o.status.success(), "{}", se(&o));
+    let o = w.kk(&["jobs", "enable", "daily-learn", "--yes", "--json"]);
+    assert!(so(&o).trim().is_empty(), "stdout: {}", so(&o));
+    assert!(se(&o).contains("already enabled"), "{}", se(&o));
+}
+
+#[test]
+fn an_unknown_job_is_a_user_mistake_and_the_message_lists_the_jobs() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    for args in [
+        &["jobs", "show", "nope"][..],
+        &["jobs", "run", "nope", "--yes"],
+        &["jobs", "enable", "nope", "--yes"],
+        &["jobs", "disable", "nope", "--yes"],
+        &["jobs", "history", "nope"],
+        &["jobs", "rm", "nope", "--yes"],
+        &["jobs", "budget", "nope", "--per-run", "0.01", "--yes"],
+    ] {
+        let o = w.kk(args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", se(&o));
+        assert!(se(&o).contains("daily-learn"), "{args:?}: {}", se(&o));
+    }
+}
+
+#[test]
+fn enable_and_disable_are_idempotent_and_budget_is_changed_in_place() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    let o = w.ok(&["jobs", "disable", "daily-learn", "--yes"]);
+    assert!(o.contains("already disabled"), "{o}");
+    w.ok(&["jobs", "enable", "daily-learn", "--yes"]);
+    let o = w.ok(&["jobs", "enable", "daily-learn", "--yes"]);
+    assert!(o.contains("already enabled"), "{o}");
+    let o = w.ok(&["jobs", "budget", "daily-learn"]);
+    assert!(o.contains("0.0500") && o.contains("0.2500"), "{o}");
+    w.ok(&[
+        "jobs",
+        "budget",
+        "daily-learn",
+        "--per-run",
+        "0.01",
+        "--per-day",
+        "0.02",
+        "--yes",
+    ]);
+    let v = stdout_json(&w.kk(&["jobs", "show", "daily-learn", "--json"]));
+    assert_eq!(v["budget"]["per_run_usd"], 0.01, "{v}");
+    assert_eq!(v["budget"]["per_day_usd"], 0.02, "{v}");
+    assert_eq!(v["enabled"], true);
+    // enable and budget leave the rest of the job file as it was
+    let o = w.kk(&["jobs", "budget", "daily-learn", "--per-run", "-1", "--yes"]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+}
+
+#[test]
+fn rm_of_the_only_job_removes_its_setup_and_keeps_the_history() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    assert!(w.commit("add").status.success());
+    w.wait_for("a run", || !w.runs().is_empty());
+    let o = w.ok(&["jobs", "rm", "docs-sync", "--yes"]);
+    assert!(o.contains("history"), "{o}");
+    assert!(w.ok(&["setups", "list"]).contains("no setups"));
+    assert!(
+        !fs::read_to_string(w.sb.proj().join(".git/hooks/post-commit"))
+            .unwrap_or_default()
+            .contains("kanban-kit")
+    );
+    assert!(!w.runs().is_empty(), "history stays");
+    let h = w.ok(&["jobs", "history", "docs-sync"]);
+    assert!(h.contains("docs-sync"), "{h}");
+}
+
+#[test]
+fn tick_says_why_a_job_did_not_start() {
+    let w = W::new();
+    w.install(&w.setup_file(
+        "tick.json",
+        json!({"id":"tick-learn","version":"1","description":"d","artifacts":[
+            {"kind":"job","job":{"id":"tick-learn","enabled":true,"trigger":{"type":"session-start"},
+              "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5}}}
+        ]}),
+    ));
+    let o = w.ok(&["jobs", "tick"]);
+    assert!(o.contains("first run must be started by hand"), "{o}");
+    let v = stdout_json(&w.kk(&["jobs", "list", "--json"]));
+    assert_eq!(v[0]["next_run"], "first run by hand", "{v}");
+}
+
+#[test]
+fn reject_of_an_applied_item_names_forget_and_an_editor_that_fails_exits_1() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(
+        &w,
+        "abc-1",
+        30,
+        &[("user", "Always use pnpm here"), ("assistant", "ok")],
+    );
+    let s1 = envelope(json!({"records":[
+        {"kind":"preference","summary":"s","lesson":"Use pnpm","quote":"Always use pnpm here","turn":1,"explicit":true}]}));
+    let s2 = envelope(json!({"proposals":[
+        {"kind":"add","category":"personal-project","text":"Use pnpm, not npm.","why":"explicit","evidence":[{"session":"abc-1","turn":1}]}]}));
+    fs::write(w.root().join("claude.out.1"), s1).unwrap();
+    fs::write(w.root().join("claude.out.2"), s2).unwrap();
+    w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+    w.ok(&["inbox", "apply", "1", "--yes"]);
+    let o = w.kk(&["inbox", "reject", "1"]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+    assert!(se(&o).contains("inbox forget 1"), "{}", se(&o));
+    // an unknown id is a user mistake
+    let o = w.kk(&["inbox", "show", "99"]);
+    assert_eq!(o.status.code(), Some(2), "{}", se(&o));
+
+    // a pending item to edit: run again with a new session
+    session(
+        &w,
+        "abc-2",
+        29,
+        &[("user", "Please keep answers short"), ("assistant", "ok")],
+    );
+    let t1 = envelope(json!({"records":[
+        {"kind":"preference","summary":"s","lesson":"short","quote":"Please keep answers short","turn":1,"explicit":true}]}));
+    let t2 = envelope(json!({"proposals":[
+        {"kind":"add","category":"personal-project","text":"Keep answers short.","why":"explicit","evidence":[{"session":"abc-2","turn":1}]}]}));
+    fs::write(w.root().join("claude.out.3"), t1).unwrap();
+    fs::write(w.root().join("claude.out.4"), t2).unwrap();
+    w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+    let id = stdout_json(&w.kk(&["inbox", "list", "--json"]))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let bad = w.root().join("bin/badeditor");
+    script(&bad, "exit 3\n");
+    let o = Command::new(&w.bin)
+        .env_clear()
+        .envs(os_env())
+        .env("HOME", w.sb.home())
+        .env("EDITOR", &bad)
+        .current_dir(w.sb.proj())
+        .args(["inbox", "edit", &id])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", se(&o));
+    assert!(w
+        .ok(&["inbox", "show", &id])
+        .contains("Keep answers short."));
+}
+
+#[test]
+fn doctor_reports_setup_drift_a_missing_converter_and_an_unfinished_install() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    let d = w.ok(&["doctor"]);
+    assert!(d.contains("setup docs-sync 1  ok"), "{d}");
+    // the hook line is removed by hand
+    fs::write(
+        w.sb.proj().join(".git/hooks/post-commit"),
+        "#!/bin/sh\necho mine\n",
+    )
+    .unwrap();
+    let d = w.ok(&["doctor"]);
+    assert!(d.contains("does not match its record"), "{d}");
+    assert!(d.contains("git-hook post-commit"), "{d}");
+    // the converter is not on PATH
+    let o = Command::new(&w.bin)
+        .env_clear()
+        .envs(os_env())
+        .env("HOME", w.sb.home())
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(w.sb.proj())
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    let v = stdout_json(&o);
+    assert!(v["job_problems"].to_string().contains("kakemono"), "{v}");
+    assert_eq!(v["setups"][0]["id"], "docs-sync");
+    // an interrupted install leaves a journal that doctor and setups list name
+    let j = w.sb.home().join(".claude/kanban-kit/journal");
+    fs::create_dir_all(&j).unwrap();
+    fs::write(
+        j.join("half.json"),
+        json!({"id":"half","version":"1","started":"2026-12-14T00:00:00Z","pid":1,"artifacts":[]})
+            .to_string(),
+    )
+    .unwrap();
+    let d = w.ok(&["doctor"]);
+    assert!(d.contains("Unfinished install of setup half"), "{d}");
+    assert!(w.ok(&["setups", "list"]).contains("UNFINISHED"));
 }

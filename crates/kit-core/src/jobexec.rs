@@ -55,6 +55,38 @@ pub fn had_manual_run(env: &Env, job: &str) -> bool {
     })
 }
 
+/// When a job runs next, in a few words (the Jobs tab and `jobs list` show this).
+pub fn next_run_text(env: &Env, j: &JobSpec) -> String {
+    use jobs::Trigger;
+    match &j.trigger {
+        Trigger::Manual => "by hand".into(),
+        Trigger::Git { event, .. } => {
+            if j.enabled {
+                format!("next {event}")
+            } else {
+                "off".into()
+            }
+        }
+        Trigger::SessionStart => {
+            if !j.enabled {
+                return "off".into();
+            }
+            if matches!(j.work, Work::Learner(_)) && !had_manual_run(env, &j.id) {
+                return "first run by hand".into();
+            }
+            let today = timeutil::day(timeutil::now_secs());
+            if jobrun::read_runs(env)
+                .iter()
+                .any(|r| r.job == j.id && r.trigger == "tick" && r.started.starts_with(&today))
+            {
+                "tomorrow".into()
+            } else {
+                "next session".into()
+            }
+        }
+    }
+}
+
 /// A run in progress, if one is: (pid, started).
 pub fn running(env: &Env, job: &str) -> Option<(u64, String)> {
     let t = std::fs::read_to_string(running_path(env, job)).ok()?;
