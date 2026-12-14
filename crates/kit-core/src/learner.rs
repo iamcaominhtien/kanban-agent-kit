@@ -453,7 +453,16 @@ fn call_model(
             rec.cost_usd += c;
             Err("stopped: the model program's own budget cap ended the call".into())
         }
-        Err(e) => Err(e.to_string()),
+        Err(e) => {
+            // the program ran to the end and printed something unusable: it was billed, we
+            // just do not know how much
+            if matches!(e, CallError::Malformed(_)) {
+                rec.cost_estimated = true;
+                let c = budget.add(None, stdin.chars().count());
+                rec.cost_usd += c;
+            }
+            Err(e.to_string())
+        }
     }
 }
 
@@ -550,6 +559,14 @@ pub fn run(
             rec.warnings.push(format!("inbox full ({pending_before} pending): the merge call was skipped; the records are kept for the next run"));
         } else {
             let limit = l.max_proposals as usize;
+            let all_rejected = inbox::list(env)
+                .unwrap_or_default()
+                .iter()
+                .filter(|i| i.status == "rejected")
+                .count();
+            if all_rejected > REJECTED_SHOWN {
+                rec.warnings.push(format!("the model was shown the last {REJECTED_SHOWN} of {all_rejected} rejected proposals; a proposal like an older one is still dropped as rejected earlier"));
+            }
             let input = stage2_input(env, &carried, limit);
             match call_model(
                 ctx,

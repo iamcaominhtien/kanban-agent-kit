@@ -466,7 +466,7 @@ fn every_new_screen_fits_80x24_and_110x30_and_the_help_lists_the_keys() {
     let help = text(&render(&mut app, 100, 40));
     for k in [
         "Jobs: space on/off, r run now",
-        "Inbox: space approve, x reject, e edit",
+        "Inbox: space or a approve, x reject, e edit",
         "I install a setup file; setup row: space removes",
     ] {
         assert!(help.contains(k), "{k}\n{help}");
@@ -754,4 +754,121 @@ fn a_proposal_the_cli_applied_meanwhile_is_not_written_a_second_time() {
     press(&mut app, "y");
     let body = fs::read_to_string(t.sb.proj().join("CLAUDE.local.md")).unwrap();
     assert_eq!(body.matches("kanban-kit:begin").count(), 1, "{body}");
+}
+
+/// Every line of a box that starts with a border ends with one: a wide character, a long id or a
+/// long quote never pushes the right border out or leaves half a cell.
+fn borders_intact(s: &str, what: &str) {
+    for l in s.lines() {
+        let first = l.chars().next().unwrap_or(' ');
+        if matches!(first, '│' | '├' | '╭' | '╰') {
+            let last = l.chars().last().unwrap();
+            assert!(
+                matches!(last, '│' | '┤' | '╮' | '╯'),
+                "{what}: a box line without its right border: {l:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn history_preview_message_and_help_fit_with_none_one_and_forty_rows() {
+    for rows in [0usize, 1, 40] {
+        let t = t();
+        if rows > 0 {
+            t.job_setup();
+        }
+        for i in 0..rows {
+            t.item(
+                &format!(
+                    "{}-{i} Tiếng Việt có dấu 😀 日本語 {}",
+                    "a-very-long-rule-id".repeat(4),
+                    "quote ".repeat(70)
+                ),
+                "personal-project",
+            );
+        }
+        for (w, h) in [(80u16, 24u16), (110, 30), (20, 5), (1, 1)] {
+            let mut app = t.app();
+            let check = |app: &mut App, what: &str| {
+                let s = text(&render(app, w, h));
+                assert!(
+                    s.lines().count() <= h as usize,
+                    "{rows} rows {w}x{h} {what}"
+                );
+                if w >= 80 {
+                    borders_intact(&s, &format!("{rows} rows {w}x{h} {what}"));
+                }
+            };
+            // the help
+            press(&mut app, "?");
+            check(&mut app, "help");
+            app.on_key(key(KeyCode::Esc));
+            // a message
+            tab_to(&mut app, 9);
+            press(&mut app, "y");
+            check(&mut app, "message");
+            app.on_key(key(KeyCode::Esc));
+            // the preview of an approval
+            if rows > 0 {
+                press(&mut app, " w");
+                check(&mut app, "preview");
+                app.on_key(key(KeyCode::Esc));
+            }
+            // the history of a job
+            if rows > 0 {
+                tab_to(&mut app, 8);
+                app.on_key(key(KeyCode::Enter));
+                check(&mut app, "history");
+                for _ in 0..5 {
+                    app.on_key(key(KeyCode::PageDown));
+                }
+                check(&mut app, "history scrolled");
+                app.on_key(key(KeyCode::Esc));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_skipped_run_keeps_its_cost_at_80_columns_and_an_unreadable_job_file_is_named() {
+    let t = t();
+    t.job_setup();
+    let mut r = RunRecord::begin("daily-learn", "tick");
+    r.finish("skipped", "nothing new");
+    jobrun::append_run(&t.env, &r).unwrap();
+    // a job file that cannot be read does not vanish without a word
+    let bad = t.sb.home().join(".claude/kanban-kit/jobs/broken.json");
+    fs::write(&bad, "{\"id\": \"bro").unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 8);
+    let s = text(&render(&mut app, 80, 24));
+    assert!(s.contains("skipped") && s.contains("$0.0000"), "{s}");
+    assert!(!s.contains("$-0"), "no negative zero: {s}");
+    let s = text(&render(&mut app, 110, 30));
+    assert!(s.contains("cannot be read"), "{s}");
+}
+
+#[test]
+fn a_removal_proposal_has_a_headline_in_the_list() {
+    let t = t();
+    t.job_setup();
+    inbox::add(
+        &t.env,
+        vec![NewItem {
+            kind: "remove".into(),
+            category: "personal-project".into(),
+            text: String::new(),
+            why: "no longer true".into(),
+            block: Some("item-3".into()),
+            area: None,
+            evidence: vec![],
+            job: "daily-learn".into(),
+        }],
+    )
+    .unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 9);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(s.contains("remove block item-3"), "{s}");
 }

@@ -286,6 +286,17 @@ pub fn rejected_recent(env: &Env, limit: usize) -> Vec<Item> {
     v
 }
 
+impl Item {
+    /// The first line of the proposal for a list; a removal has no text, so it says what goes.
+    pub fn headline(&self) -> String {
+        let first = self.text.lines().next().unwrap_or("").to_string();
+        match (&self.block, first.is_empty()) {
+            (Some(b), true) => format!("{} block {b}", self.kind),
+            _ => first,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1163,3 +1163,38 @@ fn doctor_says_when_the_state_folder_cannot_be_written() {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(o.contains("cannot be written"), "{o}");
 }
+
+#[test]
+fn a_damaged_state_file_stops_the_learner_before_it_spends_money() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(&w, "s1", 30, &[("user", "hello there")]);
+    fs::write(w.root().join("claude.out"), envelope(json!({"records":[]}))).unwrap();
+    w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+    let state =
+        w.sb.home()
+            .join(".claude/kanban-kit/state/daily-learn.json");
+    assert!(state.exists());
+    fs::write(&state, "{\"processed\": {").unwrap();
+    let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+    assert!(!o.status.success(), "{} {}", so(&o), se(&o));
+    let calls = fs::read_to_string(w.root().join("claude.count")).unwrap();
+    assert_eq!(calls.trim(), "1", "no second model call");
+    let r = w.runs().pop().unwrap();
+    assert!(r["message"].as_str().unwrap().contains("is damaged"), "{r}");
+    assert_eq!(fs::read_to_string(&state).unwrap(), "{\"processed\": {");
+}
+
+#[test]
+fn unusable_model_output_still_counts_as_an_estimated_cost() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(&w, "s1", 30, &[("user", "hello there")]);
+    fs::write(w.root().join("claude.mode"), "malformed").unwrap();
+    let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+    assert!(!o.status.success());
+    let r = w.runs().pop().unwrap();
+    assert_eq!(r["status"], "failed");
+    assert_eq!(r["cost_estimated"], true, "{r}");
+    assert!(r["cost_usd"].as_f64().unwrap() > 0.0, "{r}");
+}

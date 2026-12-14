@@ -33,7 +33,7 @@ Changed from v0.2.0: `kanban skill` used to turn the MCP server off; now it does
 | `kanban skill` / `kanban mcp` | Work the Kanban board through the `kanban-ticket` skill (it calls `kanban-kit kb`) or through the Kanban MCP server, in this project. `skill` installs the skill for you (user scope, once) and turns it on; the MCP server stays as it is unless you add `--mcp-off`, which also turns it off and says what you lose (typed tool schemas; `kb tool NAME` shows them). `mcp` turns the skill off and turns the MCP server on only if kanban-kit had turned it off (one that you turned off yourself stays off, and it says so; a server of `.mcp.json` that you never approved is not approved; if you turn the server on and off again by hand between two runs, kanban-kit cannot tell). `--mcp-name` names the server (default `kanban`; a server that comes from a plugin cannot be listed, so it is not switched). In the TUI, `K` steps through both on, skill only, MCP only (`kanban-kit tui --mcp-name NAME`) |
 | `kb` | Work the board with short commands: `kanban-kit kb help` lists them. Needs the board app running; exit 0 done, 2 the call was wrong, 3 the board refused it, 1 the board is not reachable |
 | `setups`, `jobs`, `inbox` | Flows that run by themselves and the proposals they make: see "Setups, jobs and the inbox" below |
-| `tui` | Tabs, space to toggle, `u`/`p` scope, `s` sort, `/` filter, `?` help, `w` to review the diff, `y` to write; the header shows the start context now and after your pending toggles |
+| `tui` | Tabs (`Tab`, `Shift+Tab`, Left, Right), Up/Down/`j`/`k`, `PageUp`/`PageDown`, `Home`/`End`, space to toggle, `u`/`p` scope, `s` sort, `/` filter, `K` Kanban, Agents tab `m` model, `d` deny, `F` force, `?` help, `w` (or Enter, except on Jobs where it opens the history) to review the diff, `y` to write, `Ctrl+C` to quit at once without writing; the header shows the start context now and after your pending toggles |
 
 Flags: `--scope user\|project` (default project), `--shared` (project: the committed `.claude/settings.json`), `--dry-run`, `--json`, `--reformat`.
 
@@ -172,16 +172,16 @@ The setup file is JSON:
 | `jobs enable`, `jobs disable` | Jobs tab, space |
 | `jobs budget` | Jobs tab, `b` (type the most per run and per day) |
 | `jobs history` | Jobs tab, Enter; Up, Down, PageUp, PageDown scroll, Esc closes |
-| `jobs rm ID` | Bundles tab: remove the setup row that holds the job (a job with no setup is removed by the CLI only) |
+| `jobs rm ID` | Bundles tab: remove the setup row that holds the job (a job with no setup has no row there and is removed by the CLI only: `jobs rm ID`) |
 | `jobs tick`, `jobs fire` | CLI only: a hook or a script calls them, nobody presses them |
 | `setups list`, `setups show` | Bundles tab: setup rows and their detail |
 | `setups update FILE` | Bundles tab, `U` on a setup row |
 | `setups remove ID` | Bundles tab, space on a setup row; the preview lists hook lines, schedule records and kept text |
 | `setups install FILE` | Bundles tab, `I` (type the path; an installed id is updated, a new one installed) |
-| `setups purge` | CLI only |
+| `setups purge` | CLI only: it deletes the kit's own state (manifest, history, backups) for good, so it is left to a typed command |
 | `inbox list`, `inbox show` | Inbox tab |
 | `inbox apply`, `reject`, `done`, `forget`, `edit` | Inbox tab: space or `a`, `x`, `D`, `f`, `e` |
-| `doctor` | CLI only |
+| `doctor` | CLI only: a read-only report you run and read (`--fix` only forgets records of project folders that are gone) |
 
 ### `doctor`
 

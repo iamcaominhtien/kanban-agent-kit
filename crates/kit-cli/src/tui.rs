@@ -2208,7 +2208,10 @@ impl App {
             k("K", "Kanban: both, skill only, MCP only"),
             k("u / p,  s", "user / project scope;  sort tokens / name"),
             k("/", "filter (Enter keep, Esc clear)"),
-            k("w or Enter", "review the diff, then y or n"),
+            k(
+                "w (Enter too, except on Jobs)",
+                "review the diff, then y or n",
+            ),
             k("q or Esc,  ?", "quit (asks if unsaved);  this help"),
             k("Ctrl+C", "quit at once and never write"),
         ];
@@ -2216,7 +2219,7 @@ impl App {
             Line::from("  Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade"),
             Line::from("  Bundles: I install a setup file; setup row: space removes, U updates"),
             Line::from("  Jobs: space on/off, r run now, b budget, Enter history"),
-            Line::from("  Inbox: space approve, x reject, e edit, D done by hand, f forget"),
+            Line::from("  Inbox: space or a approve, x reject, e edit, D done by hand, f forget"),
         ];
         let legend = vec![
             note(

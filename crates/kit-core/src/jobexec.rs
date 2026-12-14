@@ -117,12 +117,25 @@ fn pid_alive(_: u64) -> bool {
 
 /// The history and the inbox must be readable before a model is called: a run that cannot
 /// record what it did must not spend money.
-fn state_readable(env: &Env) -> Result<()> {
+fn state_readable(env: &Env, spec: &JobSpec) -> Result<()> {
     let p = jobs::runs_path(env);
     if p.exists() {
         std::fs::read(&p).map_err(|e| KitError::io(&p, e))?;
     }
     crate::inbox::list(env)?;
+    // the learner's list of sessions it has read lives in the state file: unreadable, it would
+    // read them all again, and that costs money
+    if matches!(spec.work, Work::Learner(_)) {
+        let sp = jobrun::state_path(env, &spec.id);
+        if let Ok(t) = std::fs::read_to_string(&sp) {
+            if serde_json::from_str::<Value>(&t).is_err() {
+                return Err(KitError::User(format!(
+                    "{} is damaged, so the job would read every session again and spend money on it. Restore it from a copy, or delete it to start over",
+                    sp.display()
+                )));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -203,7 +216,7 @@ pub fn execute(env: &Env, id: &str, opts: &RunOpts) -> Result<Outcome> {
         jobrun::append_run(env, rec)
     };
     rec.details = json!({"kind": match spec.work { Work::Docs(_) => "deterministic", Work::Learner(_) => "model" }});
-    if let Err(e) = state_readable(env) {
+    if let Err(e) = state_readable(env, &spec) {
         rec.finish("failed", e.to_string());
         finish(env, &mut rec)?;
         return Ok(Outcome::Ran(Box::new(rec)));

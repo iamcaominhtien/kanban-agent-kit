@@ -720,8 +720,16 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
                 }
             }
             println!(
-                "spent today (all jobs): ${:.4}",
-                jobrun::day_cost(&env, &today)
+                "spent today (all jobs): ${:.4}{}",
+                jobrun::day_cost(&env, &today),
+                if jobrun::read_runs(&env)
+                    .iter()
+                    .any(|r| r.started.starts_with(&today) && r.cost_estimated)
+                {
+                    " (includes estimates)"
+                } else {
+                    ""
+                }
             );
             if let Some((pid, since)) = jobexec::running(&env, id) {
                 println!("running now: process {pid} since {since}");
@@ -1083,7 +1091,7 @@ pub fn run_inbox(cli: &Cli, c: &InboxCmd) -> R {
                 println!("inbox is empty");
             }
             for it in &items {
-                let first = it.text.lines().next().unwrap_or("");
+                let first = it.headline();
                 println!(
                     "#{:<3} {:<8} {:<7} {:<16} {}",
                     it.id, it.status, it.kind, it.category, first
@@ -1131,7 +1139,10 @@ pub fn run_inbox(cli: &Cli, c: &InboxCmd) -> R {
                     Ok(())
                 }
                 Err(e) => {
-                    if e.to_string().contains("is outdated") && !cli.dry_run {
+                    let pending = inbox::get(&eng.env, *id)
+                        .map(|i| i.status == "pending")
+                        .unwrap_or(false);
+                    if e.to_string().contains("is outdated") && !cli.dry_run && pending {
                         let msg = e.to_string();
                         let _ = inbox::update(&eng.env, *id, |i| {
                             i.status = "outdated".into();

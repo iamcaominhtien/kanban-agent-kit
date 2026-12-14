@@ -33,6 +33,10 @@ pub struct AutoState {
     items: Vec<Item>,
     setups: Vec<Value>,
     loaded: bool,
+    /// A write invalidated what was read: the next tick rereads it, even with a popup open.
+    stale: bool,
+    /// Job files that could not be read (name and why).
+    bad_jobs: Vec<String>,
     last_poll: Instant,
     /// Staged on/off switches (true = on).
     job_switch: BTreeMap<String, bool>,
@@ -60,6 +64,8 @@ impl AutoState {
             items: Vec::new(),
             setups: Vec::new(),
             loaded: false,
+            stale: false,
+            bad_jobs: Vec::new(),
             last_poll: Instant::now(),
             job_switch: BTreeMap::new(),
             job_run: BTreeSet::new(),
@@ -85,7 +91,9 @@ impl AutoState {
     }
 
     fn reload(&mut self, env: &kit_core::Env) {
-        self.jobs = jobs::load_all(env).0;
+        let (list, bad) = jobs::load_all(env);
+        self.jobs = list;
+        self.bad_jobs = bad;
         let mut runs = jobrun::read_runs(env);
         if runs.len() > 400 {
             runs = runs.split_off(runs.len() - 400);
@@ -104,6 +112,7 @@ impl AutoState {
 
     /// Forget what was read: the next draw reads again (after a write).
     pub fn invalidate(&mut self) {
+        self.stale = self.stale || self.loaded;
         self.loaded = false;
     }
 
@@ -303,11 +312,25 @@ impl AutoState {
 
     /// A write failed because a proposal went out of date: remember that in the inbox.
     pub fn on_commit_error(&mut self, env: &kit_core::Env, msg: &str) {
+        // the CLI applied it meanwhile: the staged approval is stale, drop it
+        for id in self.inbox_acts.keys().copied().collect::<Vec<_>>() {
+            if msg.contains(&format!("proposal {id} is already applied")) {
+                self.inbox_acts.remove(&id);
+                self.inbox_at.remove(&id);
+                self.invalidate();
+            }
+        }
         if !msg.contains("is outdated") {
             return;
         }
         for (id, a) in self.inbox_acts.clone() {
-            if a == InboxAct::Apply && msg.contains(&format!("proposal {id} is outdated")) {
+            let pending = inbox::get(env, id)
+                .map(|i| i.status == "pending")
+                .unwrap_or(false);
+            if a == InboxAct::Apply
+                && pending
+                && msg.contains(&format!("proposal {id} is outdated"))
+            {
                 let m = msg.to_string();
                 let _ = inbox::update(env, id, |i| {
                     i.status = "outdated".into();
@@ -327,6 +350,11 @@ impl AutoState {
         }
         self.last_poll = Instant::now();
         if !self.loaded {
+            if self.stale {
+                self.stale = false;
+                self.reload(env);
+                return true;
+            }
             return false;
         }
         let before = (
@@ -717,8 +745,17 @@ impl App {
             .runs
             .iter()
             .any(|r| r.started.starts_with(&today) && r.cost_estimated);
+        let bad = self.auto.bad_jobs.len();
         let title = Line::from(vec![
             Span::styled(" Jobs ", st_bold()),
+            Span::styled(
+                if bad > 0 {
+                    format!(" {bad} job file(s) cannot be read: `kanban-kit jobs list` names them ")
+                } else {
+                    String::new()
+                },
+                st_err(),
+            ),
             Span::styled(
                 format!(
                     " row {}/{n}  spent today ${spent:.4}{} ",
@@ -746,6 +783,8 @@ impl App {
             );
             return;
         }
+        // what is left of the row after the fixed columns
+        let last_w = (inner.width as usize).saturating_sub(4 + 15 + 12 + 16 + 4);
         let rows: Vec<Row> = self
             .auto
             .jobs
@@ -778,7 +817,14 @@ impl App {
                         let s = if r.status == "running" {
                             "running".to_string()
                         } else {
-                            format!("{} {} ${:.4}", r.status, ago(&r.started), r.cost_usd)
+                            let full =
+                                format!("{} {} ${:.4}", r.status, ago(&r.started), r.cost_usd);
+                            if full.chars().count() <= last_w {
+                                full
+                            } else {
+                                // too narrow: the cost matters more than how long ago
+                                format!("{} ${:.4}", r.status, r.cost_usd)
+                            }
                         };
                         (s, r.status.clone())
                     })
@@ -821,10 +867,10 @@ impl App {
         let table = Table::new(
             rows,
             [
-                Constraint::Length(5),
-                Constraint::Length(17),
+                Constraint::Length(4),
+                Constraint::Length(15),
                 Constraint::Length(12),
-                Constraint::Length(17),
+                Constraint::Length(16),
                 Constraint::Min(8),
             ],
         )
@@ -1049,7 +1095,7 @@ impl App {
                 } else {
                     st_dim()
                 };
-                let first = it.text.lines().next().unwrap_or("").to_string();
+                let first = it.headline();
                 Row::new(vec![
                     Cell::from(format!(" {mark}")).style(st(mark_style)),
                     Cell::from(format!("#{}", it.id)),
