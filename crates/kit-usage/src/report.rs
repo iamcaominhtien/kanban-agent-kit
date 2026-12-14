@@ -29,7 +29,7 @@ pub struct Price {
 pub const PRICES: &[Price] = &[
     Price {
         prefix: "claude-opus-4-1",
-        from: "2026-01-01",
+        from: "2024-01-01",
         input: 15.0,
         output: 75.0,
         cache_read: 1.5,
@@ -38,7 +38,7 @@ pub const PRICES: &[Price] = &[
     },
     Price {
         prefix: "claude-opus-4-2025",
-        from: "2026-01-01",
+        from: "2024-01-01",
         input: 15.0,
         output: 75.0,
         cache_read: 1.5,
@@ -47,7 +47,7 @@ pub const PRICES: &[Price] = &[
     },
     Price {
         prefix: "claude-opus",
-        from: "2026-01-01",
+        from: "2024-01-01",
         input: 5.0,
         output: 25.0,
         cache_read: 0.5,
@@ -65,7 +65,7 @@ pub const PRICES: &[Price] = &[
     },
     Price {
         prefix: "claude-sonnet",
-        from: "2026-01-01",
+        from: "2024-01-01",
         input: 3.0,
         output: 15.0,
         cache_read: 0.3,
@@ -92,7 +92,7 @@ pub const PRICES: &[Price] = &[
     },
     Price {
         prefix: "claude-haiku",
-        from: "2026-01-01",
+        from: "2024-01-01",
         input: 1.0,
         output: 5.0,
         cache_read: 0.1,
@@ -110,24 +110,30 @@ pub const PRICES: &[Price] = &[
     },
 ];
 
-/// The newest price row whose date is not after `day` (a day before every row uses the oldest row).
-pub fn price_for(model: &str, day: &str) -> Option<&'static Price> {
-    let longest = PRICES
+/// The newest price row of the model's longest matching prefix that is valid on `day`
+/// (`YYYY-MM-DD`). None when the model is unknown or no row is valid yet on that day: such a
+/// session is "not priced", never priced with a rate that did not exist.
+pub fn price_for_in<'a>(table: &'a [Price], model: &str, day: &str) -> Option<&'a Price> {
+    let longest = table
         .iter()
         .filter(|p| model.starts_with(p.prefix))
         .map(|p| p.prefix.len())
         .max()?;
-    let mut rows: Vec<&Price> = PRICES
+    let mut rows: Vec<&Price> = table
         .iter()
         .filter(|p| model.starts_with(p.prefix) && p.prefix.len() == longest)
         .collect();
     rows.sort_by_key(|p| p.from);
-    rows.iter()
-        .rev()
-        .find(|p| p.from <= day)
-        .or(rows.first())
-        .copied()
+    rows.iter().rev().find(|p| p.from <= day).copied()
 }
+
+pub fn price_for(model: &str, day: &str) -> Option<&'static Price> {
+    price_for_in(PRICES, model, day)
+}
+
+/// Where the rates of `PRICES` come from and the day they were read (shown with every estimate).
+pub const PRICE_TABLE_URL: &str = "https://platform.claude.com/docs/en/about-claude/pricing";
+pub const PRICE_TABLE_DATE: &str = "2026-12-14";
 
 pub fn estimate_usd(model: &str, day: &str, t: &ModelTotals) -> Option<f64> {
     let p = price_for(model, day)?;
@@ -150,6 +156,11 @@ pub struct Cost {
     /// Why the number needs a word, when it does (a cost-state that went down).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<&'static str>,
+    /// For an estimate: the price table used (its vendor page) and the day it was read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_table: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_table_date: Option<&'static str>,
     pub usd: Option<f64>,
     /// "cost-state", "estimate" (price table) or "pending" (a running session) or "unknown".
     pub source: &'static str,
@@ -176,9 +187,15 @@ pub struct SessionRow {
     pub agents: usize,
     /// Lines of the main transcript that were not readable records.
     pub skipped_lines: u64,
+    /// The last assistant turn was not followed by a tool error or an interrupt (build decision 10).
+    /// None while the session runs or when it has no assistant turn: not counted, not "failed".
+    pub ended_cleanly: Option<bool>,
+    /// The main transcript is gone; only its subagent files are left (cost-state included).
+    pub orphan: bool,
     /// The session dates from a clock that was wrong (before 2000 or after tomorrow).
     pub date_suspect: bool,
-    /// Models with real usage that the price table does not know: the cost leaves them out.
+    /// Models with real usage that the price table does not know. Without a cost-state the session
+    /// then has no estimate at all ("not priced"); with one, its cost is exact and includes them.
     pub unpriced_models: usize,
     /// None when the version did not record them (never shown as 0).
     pub lines_added: Option<u64>,
@@ -203,7 +220,9 @@ fn session_cost(main: &Entry, subs: &[&Entry], running: bool) -> Cost {
     let a = &main.agg;
     if running {
         return Cost {
-            note: None,
+            note: Some("the session is still running: its cost is not final yet"),
+            price_table: None,
+            price_table_date: None,
             usd: None,
             source: "pending",
         };
@@ -213,6 +232,8 @@ fn session_cost(main: &Entry, subs: &[&Entry], running: bool) -> Cost {
             note: a
                 .cost_decreased
                 .then_some("the cost-state went down; the last record is used"),
+            price_table: None,
+            price_table_date: None,
             usd: a.own_cost_usd(),
             source: "cost-state",
         };
@@ -222,13 +243,17 @@ fn session_cost(main: &Entry, subs: &[&Entry], running: bool) -> Cost {
     if files().all(|e| e.agg.models.values().all(|t| t.total() == 0)) {
         return Cost {
             note: None,
+            price_table: None,
+            price_table_date: None,
             usd: None,
             source: "no-usage",
         };
     }
     let est = estimate_files(files());
     Cost {
-        note: None,
+        note: (est.is_none()).then_some("a model has no price in the table for its day"),
+        price_table: est.map(|_| PRICE_TABLE_URL),
+        price_table_date: est.map(|_| PRICE_TABLE_DATE),
         usd: est,
         source: if est.is_some() { "estimate" } else { "unknown" },
     }
@@ -251,8 +276,9 @@ fn estimate_files<'a>(files: impl Iterator<Item = &'a Entry>) -> Option<f64> {
     sum
 }
 
-fn is_running(e: &Entry, now_iso: &str, window_s: i64) -> bool {
+pub(crate) fn is_running(e: &Entry, now_iso: &str, window_s: i64) -> bool {
     !e.deleted
+        && !e.agg.ends_with_cost_state
         && e.agg
             .last_ts
             .as_deref()
@@ -278,10 +304,8 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
     let mut rows = Vec::new();
     for e in idx.files.values().filter(|e| !e.agg.is_subagent) {
         let a = &e.agg;
-        if a.session_id.is_empty()
-            || (a.first_ts.is_none() && a.models.is_empty() && a.cost.is_none())
-        {
-            continue; // an empty or unreadable file: no session
+        if a.session_id.is_empty() || a.offset == 0 {
+            continue; // a file with nothing read (zero bytes, or unreadable): no session
         }
         let running = is_running(e, now_iso, window_s);
         let tokens_main = main_total(e);
@@ -321,6 +345,8 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             running,
             sandbox: is_sandbox(a.cwd.as_deref()),
             skipped_lines: a.skipped_lines,
+            ended_cleanly: (!running && a.had_assistant).then_some(!a.pending_issue),
+            orphan: false,
             date_suspect: a
                 .first_ts
                 .as_deref()
@@ -342,6 +368,61 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
                 }
                 set.len()
             },
+        });
+    }
+    // Subagent files whose main transcript is gone: one row per parent session, marked as deleted.
+    let mains: std::collections::BTreeSet<&str> = idx
+        .files
+        .values()
+        .filter(|e| !e.agg.is_subagent)
+        .map(|e| e.agg.session_id.as_str())
+        .collect();
+    for (parent, files) in &sub_files {
+        if mains.contains(parent) {
+            continue;
+        }
+        let first = files[0];
+        let mut tokens = ModelTotals::default();
+        for f in files {
+            tokens.add(&main_total(f));
+        }
+        let first_ts = files.iter().filter_map(|f| f.agg.first_ts.clone()).min();
+        let last_ts = files.iter().filter_map(|f| f.agg.last_ts.clone()).max();
+        let mut models = std::collections::BTreeSet::new();
+        for f in files {
+            models.extend(f.agg.models.keys().cloned());
+        }
+        rows.push(SessionRow {
+            session_id: parent.to_string(),
+            project_dir: first.project_dir.clone(),
+            cwd: first.agg.cwd.clone(),
+            first_ts,
+            last_ts,
+            version: first.agg.version.clone(),
+            models: models.into_iter().collect(),
+            effort: None,
+            tokens_main: ModelTotals::default(),
+            tokens,
+            start_tokens: None,
+            cost: Cost {
+                note: Some("the main transcript was deleted: its cost-state is gone"),
+                price_table: None,
+                price_table_date: None,
+                usd: None,
+                source: "unknown",
+            },
+            agents: files.len(),
+            lines_added: None,
+            lines_removed: None,
+            compactions: 0,
+            deleted: true,
+            running: false,
+            sandbox: is_sandbox(first.agg.cwd.as_deref()),
+            skipped_lines: 0,
+            ended_cleanly: None,
+            orphan: true,
+            date_suspect: false,
+            unpriced_models: 0,
         });
     }
     rows.sort_by(|x, y| y.last_ts.cmp(&x.last_ts));
@@ -430,6 +511,13 @@ pub struct Totals {
 
 pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
     let mut t = Totals::default();
+    // a subagent belongs to its main session's project (as its cost does); an orphan keeps its own
+    let main_key: BTreeMap<&str, String> = idx
+        .files
+        .values()
+        .filter(|e| !e.agg.is_subagent)
+        .map(|e| (e.agg.session_id.as_str(), project_key(e)))
+        .collect();
     for e in idx
         .files
         .values()
@@ -444,7 +532,12 @@ pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
             t.by_model.entry(m.clone()).or_default().add(mt);
             t.by_agent.entry(key.clone()).or_default().add(mt);
             // the project's tokens include its subagents, as its cost does
-            t.by_project.entry(project_key(e)).or_default().add(mt);
+            let pk = e
+                .parent_session
+                .as_deref()
+                .and_then(|p| main_key.get(p).cloned())
+                .unwrap_or_else(|| project_key(e));
+            t.by_project.entry(pk).or_default().add(mt);
         }
         for (bucket, ms) in &e.agg.days {
             let d = crate::transcript::bucket_day_label(bucket);
@@ -462,7 +555,7 @@ pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
 pub struct GroupCost {
     pub cost_usd: Option<f64>,
     pub cost_source: String,
-    /// How many parts of the group have no price (an unknown model): `cost_usd` leaves them out.
+    /// How many sessions (model-session pairs in a model group) of the group have no price: `cost_usd` leaves them out.
     pub unpriced: usize,
 }
 

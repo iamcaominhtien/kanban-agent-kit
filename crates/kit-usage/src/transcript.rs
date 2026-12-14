@@ -127,6 +127,16 @@ pub struct SessionAgg {
     /// Lines of the file that were not readable records (not JSON, or nested too deep).
     #[serde(default)]
     pub skipped_lines: u64,
+    /// The last record of this session's own is a cost-state: Claude Code writes one when a session
+    /// ends, so a recent file that ends this way is not running (build decision 8, "end marker").
+    #[serde(default)]
+    pub ends_with_cost_state: bool,
+    /// An assistant turn was written at least once.
+    #[serde(default)]
+    pub had_assistant: bool,
+    /// After the last assistant turn came a tool error or an interrupt: the session did not end cleanly.
+    #[serde(default)]
+    pub pending_issue: bool,
     /// Bytes of complete lines already read.
     pub offset: u64,
     /// Notable moments for the Session timeline: (ISO time, kind). Kinds: "hook", "hook_failed",
@@ -186,23 +196,28 @@ pub fn bucket_local_day(bucket: &str) -> String {
     }
 }
 
-/// The label of the day of a bucket for reports: the local day, or `check date` when it is before
-/// 2000 or later than tomorrow (a clock that was wrong; such usage is not put on a real day).
-pub fn bucket_day_label(bucket: &str) -> String {
-    let d = bucket_local_day(bucket);
-    let tomorrow = (chrono::Utc::now() + chrono::Duration::days(1))
+/// True when a local day (`YYYY-MM-DD`) is before 2000 or later than tomorrow: a clock that was wrong.
+fn day_is_suspect(day: &str) -> bool {
+    let tomorrow = (chrono::Local::now() + chrono::Duration::days(1))
         .format("%Y-%m-%d")
         .to_string();
-    if d.as_str() < "2000-01-01" || d > tomorrow {
+    day < "2000-01-01" || day > tomorrow.as_str()
+}
+
+/// The label of the day of a bucket for reports: the local day, or `check date` when it is suspect
+/// (such usage is not put on a real day).
+pub fn bucket_day_label(bucket: &str) -> String {
+    let d = bucket_local_day(bucket);
+    if day_is_suspect(&d) {
         "check date".to_string()
     } else {
         d
     }
 }
 
-/// True when a timestamp is before 2000 or later than tomorrow.
+/// True when a timestamp is before 2000 or later than tomorrow (in the local time zone).
 pub fn date_is_suspect(ts: &str) -> bool {
-    local_day(ts).is_some_and(|d| bucket_day_label(&format!("{d}T00:00")) == "check date")
+    local_day(ts).is_some_and(|d| day_is_suspect(&d))
 }
 
 /// The machine's local day of a timestamp, `YYYY-MM-DD`; None when it is not a valid timestamp.
@@ -266,8 +281,15 @@ impl SessionAgg {
         if let Some(s) = v.get("version").and_then(Value::as_str) {
             self.version.get_or_insert_with(|| s.to_string());
         }
+        if matches!(ty, "assistant" | "user" | "system" | "cost-state") {
+            self.ends_with_cost_state = ty == "cost-state";
+        }
         match ty {
-            "assistant" => self.assistant(v),
+            "assistant" => {
+                self.had_assistant = true;
+                self.pending_issue = false;
+                self.assistant(v)
+            }
             "user" => self.user(v),
             "cost-state" => self.cost_state(v),
             "system" => self.system(v),
@@ -409,16 +431,33 @@ impl SessionAgg {
             if v.get("message").is_some() && v.get("isMeta").is_none() {
                 self.user_turns += 1; // a plain string prompt
             }
+            if v.get("message")
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.contains("[Request interrupted"))
+            {
+                self.pending_issue = true;
+            }
             return;
         };
         let results: Vec<&Value> = c
             .iter()
             .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
             .collect();
-        self.tool_errors += results
+        let errs = results
             .iter()
             .filter(|b| b.get("is_error").and_then(Value::as_bool) == Some(true))
             .count() as u64;
+        self.tool_errors += errs;
+        // an interrupt is written as a user message; only its marker is looked at, never kept
+        let marker = |t: &str| t.contains("[Request interrupted");
+        let interrupted = c.iter().any(|b| {
+            b.get("type").and_then(Value::as_str) == Some("text")
+                && b.get("text").and_then(Value::as_str).is_some_and(marker)
+        });
+        if errs > 0 || interrupted {
+            self.pending_issue = true;
+        }
         if results.is_empty() && v.get("isMeta").is_none() {
             self.user_turns += 1;
         }

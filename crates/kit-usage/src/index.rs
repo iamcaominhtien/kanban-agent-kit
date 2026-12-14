@@ -52,8 +52,10 @@ pub enum IndexFile {
 }
 
 pub fn inspect(path: &Path) -> IndexFile {
-    let Ok(bytes) = std::fs::read(path) else {
-        return IndexFile::Missing;
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return IndexFile::Missing,
+        Err(_) => return IndexFile::Unreadable, // there, but not readable (permissions): never replaced
     };
     match serde_json::from_slice::<serde_json::Value>(&bytes) {
         Ok(v) => match v.get("version").and_then(|x| x.as_u64()) {
@@ -153,7 +155,11 @@ impl Index {
                         .ok()
                         .and_then(|t| t.elapsed().ok())
                         .is_some_and(|age| age.as_secs() > 60);
-                    if n.starts_with(&format!("{name}.tmp")) && stale {
+                    // exactly what `save` writes: `<stem>.tmp<pid>`; nothing else in the folder is ours
+                    let ours = n.strip_prefix(&format!("{name}.tmp")).is_some_and(|rest| {
+                        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
+                    });
+                    if ours && stale {
                         let _ = std::fs::remove_file(ent.path());
                     }
                 }
@@ -213,7 +219,25 @@ impl Index {
             if size < e.agg.offset {
                 *e = new_entry(&rel, &abs); // the file shrank or was replaced: read it again
             } else if e.head.1 > 0 && head_hash(&abs, e.head.1).is_some_and(|h| h != e.head.0) {
-                *e = new_entry(&rel, &abs); // another file of the same size or larger: read it again
+                // another file of the same size or larger: read it again, and drop what was
+                // indexed only once the new one has been read (a vanished file keeps its history)
+                let mut fresh = new_entry(&rel, &abs);
+                if read_new(&abs, &mut fresh.agg).is_ok() {
+                    st.bytes_read += fresh.agg.offset;
+                    st.files_changed += 1;
+                    let n = fresh.agg.offset.min(4096);
+                    if let Some(h) = head_hash(&abs, n) {
+                        fresh.head = (h, n);
+                    }
+                    fresh.size = size;
+                    *e = fresh;
+                    continue;
+                }
+                st.files_unreadable += 1;
+                if st.unreadable_paths.len() < 20 {
+                    st.unreadable_paths.push(abs.display().to_string());
+                }
+                continue;
             }
             if size > e.agg.offset {
                 let before = e.agg.offset;

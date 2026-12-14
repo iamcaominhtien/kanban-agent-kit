@@ -4,6 +4,16 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.12.0] - 2026-12-15
+
+### Added
+
+- Add the usage data layer and the usage CLI ([#19](https://github.com/iamcaominhtien/kanban-agent-kit/pull/19))
+
+  New: `kanban-kit usage` shows the tokens and cost of your Claude Code sessions, per project, model, day and agent (`--json` for scripts), and which loaded items were never used. A project is the repository folder a session ran in, with its Claude worktrees folded in. `kanban-kit app` and the `A` key in the TUI are a launcher: the monitor window arrives with the next change, until then they say it is not found.
+
+  The `--json` output carries, besides tokens and cost: `cost.source` (`cost-state`, `estimate`, `pending`, `unknown`, `no-usage`) with `cost.note`, `cost.price_table` and `cost.price_table_date` where they apply; `ended_cleanly`, `orphan`, `skipped_lines`, `date_suspect` and `unpriced_models` per session; `unreadable_files`, `unreadable_paths` and `skipped_lines` on `usage sessions`; `timezone`, and `unpriced` per group, on `usage report`; `ended_cleanly_rate` on `usage insights`; `loaded_in_sessions` and `used_in_sessions` per row of `usage loaded`. Cache write splits that a Claude Code version did not record are `null`, never 0.
+
 ## [0.11.0] - 2026-12-14
 
 ### Added
@@ -11,9 +21,6 @@ pull requests (see CONTRIBUTING.md).
 - **kk-breakdown:** Ship each child of a story in its own session ([#17](https://github.com/iamcaominhtien/kanban-agent-kit/pull/17))
 
   - `kk-breakdown` (lean-agents 2.7.0) ships each child of a story in its own session, so the conversation that planned the story only coordinates and no longer fills up and compacts. In the desktop app each child gets a new session. In a terminal each child is a background `claude -p` run in its own worktree, in auto permission mode.
-- Add the usage data layer and the usage CLI ([#19](https://github.com/iamcaominhtien/kanban-agent-kit/pull/19))
-
-  New: `kanban-kit usage` shows the tokens and cost of your Claude Code sessions, per project, model, day and agent (`--json` for scripts), and which loaded items were never used. `kanban-kit app` and the `A` key in the TUI are a launcher: the monitor window arrives with the next change, until then they say it is not found.
 
 ## [0.10.0] - 2026-12-14
 

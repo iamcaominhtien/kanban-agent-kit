@@ -14,9 +14,20 @@ pub struct Insights {
     pub hooks_clean_rate: Option<f64>,
     pub hooks_ok: u64,
     pub hooks_failed: u64,
+    /// Share of finished sessions whose last assistant turn was not followed by a tool error or an
+    /// interrupt (build decision 10). Running sessions and sessions with no assistant turn are left out.
+    pub ended_cleanly_rate: Option<f64>,
+    pub ended_cleanly: usize,
+    pub finished_sessions: usize,
 }
 
 pub fn compute(idx: &Index, include_sandbox: bool) -> Insights {
+    // nothing is running at the end of time
+    compute_at(idx, include_sandbox, "9999-12-31T00:00:00Z", 0)
+}
+
+pub fn compute_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i64) -> Insights {
+    let (mut finished, mut clean_end) = (0usize, 0usize);
     let (mut calls, mut turns, mut errors) = (0u64, 0u64, 0u64);
     let (mut ok, mut bad) = (0u64, 0u64);
     let (mut with_hooks, mut clean) = (0usize, 0usize);
@@ -26,6 +37,10 @@ pub fn compute(idx: &Index, include_sandbox: bool) -> Insights {
     }) {
         let a = &e.agg;
         n += 1;
+        if a.had_assistant && !crate::report::is_running(e, now_iso, window_s) {
+            finished += 1;
+            clean_end += (!a.pending_issue) as usize;
+        }
         calls += a.tool_calls;
         turns += a.user_turns;
         errors += a.tool_errors + a.hooks_failed;
@@ -43,6 +58,9 @@ pub fn compute(idx: &Index, include_sandbox: bool) -> Insights {
         hooks_clean_rate: (with_hooks > 0).then(|| clean as f64 / with_hooks as f64),
         hooks_ok: ok,
         hooks_failed: bad,
+        ended_cleanly_rate: (finished > 0).then(|| clean_end as f64 / finished as f64),
+        ended_cleanly: clean_end,
+        finished_sessions: finished,
     }
 }
 

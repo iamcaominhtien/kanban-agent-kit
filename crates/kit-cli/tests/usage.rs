@@ -567,7 +567,11 @@ fn an_orphan_subagent_is_counted_and_a_broken_meta_json_does_not_crash() {
         "sessions",
     ]);
     assert_eq!(v["orphan_subagents"], 1);
-    assert_eq!(v["sessions"].as_array().unwrap().len(), 0);
+    // the session whose transcript is gone is listed, marked as deleted and orphan
+    let rows = v["sessions"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["session_id"], "gone-session");
+    assert!(rows[0]["orphan"] == true && rows[0]["deleted"] == true);
 }
 
 /// Build decision 8: the day is the machine's local day. Three events around local midnight land

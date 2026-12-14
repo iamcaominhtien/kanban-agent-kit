@@ -162,8 +162,16 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                     kit_usage::index::INDEX_VERSION
                 )));
             }
+            kit_usage::index::IndexFile::Unreadable if std::fs::read(&idx_path).is_err() => {
+                // it is there but we may not read it: replacing it would destroy what it holds
+                return Err(KitError::Io(format!(
+                    "cannot read the index {}: {}. Fix its permissions, or use --no-index or another --index file; the file is left as it is.",
+                    idx_path.display(),
+                    std::fs::read(&idx_path).err().map(|e| e.to_string()).unwrap_or_default()
+                )));
+            }
             kit_usage::index::IndexFile::Unreadable => eprintln!(
-                "warning: the index {0} could not be read. It was kept as {0}.bad and is rebuilt from the transcripts; what it knew of transcripts Claude Code has since deleted cannot be rebuilt.",
+                "warning: the index {0} could not be read. A copy was kept next to it ({0}.bad, or .bad1, ...) and it is rebuilt from the transcripts; what it knew of transcripts Claude Code has since deleted cannot be rebuilt.",
                 idx_path.display()
             ),
             _ => {}
@@ -199,7 +207,8 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         }
     }
     for p in &stats.unreadable_paths {
-        eprintln!("warning: cannot read {p}: it is not counted. Give yourself read access (chmod u+r '{p}') to count it.");
+        let q = shell_quote(p);
+        eprintln!("warning: cannot read {p}: it is not counted. Give yourself read access (chmod u+rX {q}) to count it.");
     }
     match &a.what {
         UsageCmd::Sessions => {
@@ -266,7 +275,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             }
         }
         UsageCmd::Insights => {
-            let i = kit_usage::insights::compute(&idx, a.include_sandbox);
+            let i = kit_usage::insights::compute_at(&idx, a.include_sandbox, &now_iso(), 120);
             if json_out {
                 let ai_state = if ai_enabled(&home) {
                     "no_labels"
@@ -390,10 +399,17 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
 }
 
 /// The time zone the days of a report are cut in: its name (`TZ`, when set) and its UTC offset now.
+/// The zone name the system clock is set to (`/etc/localtime` points into a zoneinfo folder), when it says.
+fn system_zone_name() -> Option<String> {
+    let l = std::fs::read_link("/etc/localtime").ok()?;
+    let s = l.to_string_lossy().to_string();
+    s.split_once("zoneinfo/").map(|(_, z)| z.to_string())
+}
+
 fn timezone_info() -> serde_json::Value {
     let offset = chrono::Local::now().offset().local_minus_utc() / 60;
     json!({
-        "name": std::env::var("TZ").ok().filter(|z| !z.is_empty()).unwrap_or_else(|| "local".into()),
+        "name": std::env::var("TZ").ok().filter(|z| !z.is_empty()).or_else(system_zone_name).unwrap_or_else(|| "local".into()),
         "utc_offset_minutes": offset,
     })
 }

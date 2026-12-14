@@ -15,6 +15,10 @@ pub struct Row {
     pub used: u64,
     /// Another loaded item spells the same in tool names (`my-server` and `my_server`): the count is shared, not exact.
     pub ambiguous: bool,
+    /// In how many of the sessions read the item was loaded (its tokens were in the start context).
+    pub loaded_in_sessions: usize,
+    /// In how many of them it was called at least once.
+    pub used_in_sessions: usize,
     pub controllable: String,
 }
 
@@ -61,40 +65,78 @@ fn counts(
     (tools, skills, agents)
 }
 
+type Counts = BTreeMap<String, u64>;
+
+/// How often `i` was called in the given counts (the matching rules of build decision 14).
+fn used_in(i: &Item, tools: &Counts, skills: &Counts, agents: &Counts) -> u64 {
+    match i.kind {
+        // Exact name only: a plugin skill `plug:review` is not the local skill `review`.
+        Kind::Skill => skills.get(&i.name).copied().unwrap_or(0),
+        Kind::Mcp | Kind::Connector | Kind::Desktop => {
+            let p = format!("mcp__{}__", mcp_key(&i.name));
+            tools
+                .iter()
+                .filter(|(k, _)| k.starts_with(&p))
+                .map(|(_, v)| v)
+                .sum()
+        }
+        Kind::Plugin => {
+            let pn = plugin_name(&i.name);
+            let sk: u64 = skills
+                .iter()
+                .filter(|(k, _)| k.starts_with(&format!("{pn}:")))
+                .map(|(_, v)| v)
+                .sum();
+            let p = format!("mcp__plugin_{}_", mcp_key(pn));
+            sk + tools
+                .iter()
+                .filter(|(k, _)| k.starts_with(&p))
+                .map(|(_, v)| v)
+                .sum::<u64>()
+        }
+        Kind::Agent => agents.get(&i.name).copied().unwrap_or(0),
+        Kind::Tool => tools.get(&i.name).copied().unwrap_or(0),
+    }
+}
+
+/// Counts per session: a main transcript and its subagent files together.
+fn per_session(idx: &Index) -> Vec<(Counts, Counts, Counts)> {
+    let mut by: BTreeMap<String, (Counts, Counts, Counts)> = BTreeMap::new();
+    for e in idx.files.values() {
+        let key = if e.agg.is_subagent {
+            e.parent_session.clone().unwrap_or_default()
+        } else {
+            e.agg.session_id.clone()
+        };
+        if key.is_empty() {
+            continue;
+        }
+        let c = by.entry(key).or_default();
+        for (k, v) in &e.agg.tools {
+            *c.0.entry(k.clone()).or_default() += v;
+        }
+        for (k, v) in &e.agg.skills_used {
+            *c.1.entry(k.clone()).or_default() += v;
+        }
+        for (k, v) in &e.agg.agent_types_used {
+            *c.2.entry(k.clone()).or_default() += v;
+        }
+    }
+    by.into_values().collect()
+}
+
 pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
     let (tools, skills, agents) = counts(idx);
+    let sessions = per_session(idx);
     items
         .iter()
         .filter(|i| i.enabled)
         .map(|i| {
-            let used = match i.kind {
-                // Exact name only: a plugin skill `plug:review` is not the local skill `review`.
-                Kind::Skill => skills.get(&i.name).copied().unwrap_or(0),
-                Kind::Mcp | Kind::Connector | Kind::Desktop => {
-                    let p = format!("mcp__{}__", mcp_key(&i.name));
-                    tools
-                        .iter()
-                        .filter(|(k, _)| k.starts_with(&p))
-                        .map(|(_, v)| v)
-                        .sum()
-                }
-                Kind::Plugin => {
-                    let pn = plugin_name(&i.name);
-                    let sk: u64 = skills
-                        .iter()
-                        .filter(|(k, _)| k.starts_with(&format!("{pn}:")))
-                        .map(|(_, v)| v)
-                        .sum();
-                    let p = format!("mcp__plugin_{}_", mcp_key(pn));
-                    sk + tools
-                        .iter()
-                        .filter(|(k, _)| k.starts_with(&p))
-                        .map(|(_, v)| v)
-                        .sum::<u64>()
-                }
-                Kind::Agent => agents.get(&i.name).copied().unwrap_or(0),
-                Kind::Tool => tools.get(&i.name).copied().unwrap_or(0),
-            };
+            let used = used_in(i, &tools, &skills, &agents);
+            let used_in_sessions = sessions
+                .iter()
+                .filter(|(t, s, a)| used_in(i, t, s, a) > 0)
+                .count();
             let key = mcp_key(&i.name);
             let ambiguous = matches!(
                 i.kind,
@@ -113,6 +155,9 @@ pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
                 scope: i.scope.clone(),
                 est_tokens: i.est_tokens,
                 used,
+                // the item is part of the start context of every session read
+                loaded_in_sessions: sessions.len(),
+                used_in_sessions,
                 controllable: i.controllable.clone(),
             }
         })

@@ -242,7 +242,8 @@ fn dates_before_2000_or_after_tomorrow_are_suspect() {
     assert!(flag("s1") && flag("s2") && !flag("s3"));
     let t = report::totals(&idx, true);
     assert_eq!(t.by_day["check date"].input, 20);
-    assert_eq!(t.by_day["2026-11-01"].input, 10);
+    let day = kit_usage::transcript::local_day("2026-11-01T10:00:00Z").unwrap();
+    assert_eq!(t.by_day[&day].input, 10);
     assert!(!t.by_day.contains_key("2099-01-01"));
 }
 
@@ -370,4 +371,355 @@ fn an_index_file_is_missing_ok_newer_or_unreadable() {
     .save(&f)
     .unwrap();
     assert_eq!(inspect(&f), IndexFile::Ok);
+}
+
+/// TC-11: an estimate names the price table and the day it was read.
+#[test]
+fn an_estimate_names_its_price_table_and_date() {
+    let d = tempfile::tempdir().unwrap();
+    write(
+        d.path(),
+        "-p/s1.jsonl",
+        &[rec(
+            "s1",
+            "m1",
+            "2026-11-01T10:00:00Z",
+            "claude-sonnet-4-6",
+            1000,
+            "/w/p",
+        )],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2027-01-01T00:00:00Z", 120);
+    let v = serde_json::to_value(&rows[0].cost).unwrap();
+    assert_eq!(v["source"], "estimate");
+    assert!(v["price_table"].as_str().unwrap().starts_with("https://"));
+    assert_eq!(v["price_table_date"], report::PRICE_TABLE_DATE);
+}
+
+/// TC-12: the rate valid on the session's day is used; before the first row there is no price.
+#[test]
+fn the_price_row_valid_on_the_day_is_used_and_an_earlier_day_has_none() {
+    use report::{price_for_in, Price};
+    let row = |from: &'static str, input: f64| Price {
+        prefix: "claude-x",
+        from,
+        input,
+        output: 0.0,
+        cache_read: 0.0,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    };
+    let table = [row("2026-01-01", 3.0), row("2026-06-01", 2.0)];
+    assert_eq!(
+        price_for_in(&table, "claude-x-1", "2026-03-01")
+            .unwrap()
+            .input,
+        3.0
+    );
+    assert_eq!(
+        price_for_in(&table, "claude-x-1", "2026-06-01")
+            .unwrap()
+            .input,
+        2.0
+    );
+    assert!(price_for_in(&table, "claude-x-1", "2025-12-31").is_none());
+    // the real table: a session from before its first row is not priced
+    let d = tempfile::tempdir().unwrap();
+    write(
+        d.path(),
+        "-p/s1.jsonl",
+        &[rec(
+            "s1",
+            "m1",
+            "2019-05-01T10:00:00Z",
+            "claude-sonnet-4-6",
+            1000,
+            "/w/p",
+        )],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2027-01-01T00:00:00Z", 120);
+    assert_eq!((rows[0].cost.usd, rows[0].cost.source), (None, "unknown"));
+}
+
+fn tool_error() -> String {
+    r#"{"type":"user","sessionId":"s1","cwd":"/w/p","timestamp":"2026-11-01T10:00:10Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"x"}]}}"#.to_string()
+}
+
+/// TC-36: ended cleanly (build decision 10): the last assistant turn is not followed by a tool error or an interrupt.
+#[test]
+fn ended_cleanly_follows_the_last_assistant_turn_and_leaves_running_sessions_out() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    write(
+        d.path(),
+        "-p/clean.jsonl",
+        &[rec("clean", "m1", "2026-11-01T10:00:00Z", m, 1, "/w/p")],
+    );
+    // an error in the middle is answered by the next assistant turn: still clean
+    write(
+        d.path(),
+        "-p/recovered.jsonl",
+        &[
+            rec("recovered", "m2", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            tool_error().replace("s1", "recovered"),
+            rec("recovered", "m3", "2026-11-01T10:00:20Z", m, 1, "/w/p"),
+        ],
+    );
+    write(
+        d.path(),
+        "-p/failed.jsonl",
+        &[
+            rec("failed", "m4", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            tool_error().replace("s1", "failed"),
+        ],
+    );
+    let interrupted = r#"{"type":"user","sessionId":"intr","cwd":"/w/p","timestamp":"2026-11-01T10:00:10Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#;
+    write(
+        d.path(),
+        "-p/intr.jsonl",
+        &[
+            rec("intr", "m5", "2026-11-01T10:00:00Z", m, 1, "/w/p"),
+            interrupted.to_string(),
+        ],
+    );
+    write(
+        d.path(),
+        "-p/noassistant.jsonl",
+        &[r#"{"type":"user","sessionId":"noassistant","cwd":"/w/p","timestamp":"2026-11-01T10:00:00Z","message":{"role":"user","content":"hi"}}"#.to_string()],
+    );
+    write(
+        d.path(),
+        "-p/live.jsonl",
+        &[
+            rec("live", "m6", "2026-11-01T10:01:20Z", m, 1, "/w/p"),
+            tool_error()
+                .replace("s1", "live")
+                .replace("10:00:10", "10:01:25"),
+        ],
+    );
+    let idx = refreshed(d.path());
+    // `live` was written a few seconds before `now`: it runs and is not counted
+    let now = "2026-11-01T10:01:30Z";
+    let rows = report::sessions(&idx, now, 60);
+    let ec = |id: &str| {
+        rows.iter()
+            .find(|r| r.session_id == id)
+            .unwrap()
+            .ended_cleanly
+    };
+    assert_eq!(ec("noassistant"), None);
+    // all of these were written within the window too, so a late `now` is used for the finished ones
+    let late = report::sessions(&idx, "2027-01-01T00:00:00Z", 120);
+    let ecl = |id: &str| {
+        late.iter()
+            .find(|r| r.session_id == id)
+            .unwrap()
+            .ended_cleanly
+    };
+    assert_eq!(ecl("clean"), Some(true));
+    assert_eq!(ecl("recovered"), Some(true));
+    assert_eq!(ecl("failed"), Some(false));
+    assert_eq!(ecl("intr"), Some(false));
+    assert_eq!(ecl("live"), Some(false));
+    assert_eq!(
+        ec("live"),
+        None,
+        "a running session is not counted as failed"
+    );
+    let i = kit_usage::insights::compute(&idx, true);
+    assert_eq!((i.ended_cleanly, i.finished_sessions), (2, 5));
+    assert!((i.ended_cleanly_rate.unwrap() - 0.4).abs() < 1e-9);
+    let running = kit_usage::insights::compute_at(&idx, true, now, 120);
+    assert_eq!(
+        running.finished_sessions, 0,
+        "everything was written within 120 s of `now`"
+    );
+}
+
+/// TC-37: running means written in the last 120 s and no end marker (a cost-state as the last record).
+#[test]
+fn a_recent_session_that_ended_with_a_cost_state_is_not_running() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    let cs = r#"{"type":"cost-state","sessionId":"done","totalCostUSD":1.5}"#.to_string();
+    write(
+        d.path(),
+        "-p/done.jsonl",
+        &[rec("done", "m1", "2026-11-01T10:00:00Z", m, 1, "/w/p"), cs],
+    );
+    write(
+        d.path(),
+        "-p/going.jsonl",
+        &[rec("going", "m2", "2026-11-01T10:00:00Z", m, 1, "/w/p")],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2026-11-01T10:00:30Z", 120);
+    let done = rows.iter().find(|r| r.session_id == "done").unwrap();
+    assert!(!done.running);
+    assert_eq!((done.cost.usd, done.cost.source), (Some(1.5), "cost-state"));
+    let going = rows.iter().find(|r| r.session_id == "going").unwrap();
+    assert!(going.running);
+    assert_eq!(going.cost.source, "pending");
+    assert!(going.cost.note.unwrap().contains("not final"));
+}
+
+/// TC-59: each row says in how many sessions the item was loaded and in how many it was used.
+#[test]
+fn loaded_rows_count_sessions() {
+    use kit_core::{Item, Kind};
+    let item = |name: &str| Item {
+        kind: Kind::Skill,
+        name: name.into(),
+        source: String::new(),
+        scope: "user".into(),
+        enabled: true,
+        est_tokens: 100,
+        est_source: String::new(),
+        controllable: "yes".into(),
+        note: None,
+    };
+    let d = tempfile::tempdir().unwrap();
+    let skill = |sid: &str, id: &str, name: &str| {
+        format!(
+            r#"{{"type":"assistant","sessionId":"{sid}","cwd":"/w/p","timestamp":"2026-11-01T10:00:00Z","message":{{"id":"{id}","model":"claude-sonnet-4-6","content":[{{"type":"tool_use","id":"t-{id}","name":"Skill","input":{{"skill":"{name}"}}}}],"usage":{{"input_tokens":1,"output_tokens":1}}}}}}"#
+        )
+    };
+    write(
+        d.path(),
+        "-p/a.jsonl",
+        &[skill("a", "m1", "kk-ship"), skill("a", "m2", "kk-ship")],
+    );
+    write(d.path(), "-p/b.jsonl", &[skill("b", "m3", "kk-ship")]);
+    write(
+        d.path(),
+        "-p/c.jsonl",
+        &[rec(
+            "c",
+            "m4",
+            "2026-11-01T10:00:00Z",
+            "claude-sonnet-4-6",
+            1,
+            "/w/p",
+        )],
+    );
+    let rows =
+        kit_usage::loaded::loaded_vs_used(&[item("kk-ship"), item("idle")], &refreshed(d.path()));
+    assert_eq!(
+        (
+            rows[0].used,
+            rows[0].used_in_sessions,
+            rows[0].loaded_in_sessions
+        ),
+        (3, 2, 3)
+    );
+    assert_eq!(
+        (
+            rows[1].used,
+            rows[1].used_in_sessions,
+            rows[1].loaded_in_sessions
+        ),
+        (0, 0, 3)
+    );
+}
+
+/// Advisor: a subagent whose cwd differs from its parent's is in its parent's project, in tokens as in cost.
+#[test]
+fn a_subagent_belongs_to_its_parents_project_in_tokens_and_cost() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    write(
+        d.path(),
+        "-w-p/s1.jsonl",
+        &[rec("s1", "m1", "2026-11-01T10:00:00Z", m, 1000, "/w/p")],
+    );
+    write(
+        d.path(),
+        "-w-p/s1/subagents/agent-a.jsonl",
+        &[rec(
+            "s1",
+            "m2",
+            "2026-11-01T10:00:00Z",
+            m,
+            500_000,
+            "/w/p/sub",
+        )],
+    );
+    let idx = refreshed(d.path());
+    let t = report::totals(&idx, true);
+    let c = report::cost_totals(&idx, "2027-01-01T00:00:00Z", 120, true);
+    assert_eq!(
+        t.by_project.keys().collect::<Vec<_>>(),
+        c.by_project.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(t.by_project["/w/p"].input, 501_000);
+}
+
+/// Advisor: only the files this tool writes (`<stem>.tmp<pid>`) are cleaned; a user's `.tmpl` survives.
+#[test]
+fn only_our_own_temp_files_are_cleaned() {
+    let d = tempfile::tempdir().unwrap();
+    let idx_path = d.path().join("notes.json");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let mut theirs = Vec::new();
+    for n in ["notes.tmpl", "notes.tmp.backup", "notes.tmp"] {
+        let p = d.path().join(n);
+        std::fs::write(&p, "keep").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        theirs.push(p);
+    }
+    let ours = d.path().join("notes.tmp4242");
+    std::fs::write(&ours, "x").unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&ours)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    Index {
+        version: INDEX_VERSION,
+        ..Default::default()
+    }
+    .save(&idx_path)
+    .unwrap();
+    assert!(!ours.exists());
+    assert!(theirs.iter().all(|p| p.exists()));
+}
+
+/// Advisor: an index that exists but cannot be read is reported as such, never as missing.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_index_file_is_not_missing() {
+    use kit_usage::index::{inspect, IndexFile};
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("i.json");
+    Index {
+        version: INDEX_VERSION,
+        ..Default::default()
+    }
+    .save(&f)
+    .unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let r = inspect(&f);
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(r, IndexFile::Unreadable);
+}
+
+/// Advisor: a date near the edge is judged by its local day, in every time zone.
+#[test]
+fn the_date_flag_and_the_day_bucket_agree() {
+    use kit_usage::transcript::{bucket_day_label, date_is_suspect, utc_bucket};
+    for ts in [
+        "2000-01-01T12:00:00Z",
+        "1999-12-31T23:59:00Z",
+        "2026-11-01T12:00:00Z",
+        "2099-01-01T00:00:00Z",
+    ] {
+        let label = bucket_day_label(&utc_bucket(ts).unwrap());
+        assert_eq!(date_is_suspect(ts), label == "check date", "{ts}");
+    }
 }

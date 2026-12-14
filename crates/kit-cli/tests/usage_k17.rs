@@ -278,3 +278,45 @@ fn compare_with_a_missing_run_says_a_second_run_is_needed() {
     assert_eq!(o.status.code(), Some(2));
     assert!(se(&o).contains("two saved runs"), "{}", se(&o));
 }
+
+/// An index that exists but cannot be read is not replaced.
+#[cfg(unix)]
+#[test]
+fn an_index_that_cannot_be_read_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sb::new();
+    let d = projects();
+    let idx = sb.dir.path().join("idx.json");
+    let root = d.path().to_str().unwrap();
+    let ok = run(
+        &sb,
+        &[
+            "usage",
+            "--projects",
+            root,
+            "--index",
+            idx.to_str().unwrap(),
+            "--json",
+            "sessions",
+        ],
+    );
+    assert!(ok.status.success());
+    let before = std::fs::read(&idx).unwrap();
+    std::fs::set_permissions(&idx, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let o = run(
+        &sb,
+        &[
+            "usage",
+            "--projects",
+            root,
+            "--index",
+            idx.to_str().unwrap(),
+            "--json",
+            "sessions",
+        ],
+    );
+    std::fs::set_permissions(&idx, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", se(&o));
+    assert!(se(&o).contains("cannot read the index"), "{}", se(&o));
+    assert_eq!(std::fs::read(&idx).unwrap(), before);
+}

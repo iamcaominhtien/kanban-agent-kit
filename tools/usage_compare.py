@@ -32,7 +32,7 @@ for f in samp:
     if not x:
         print("missing", o["session_id"]); bad += 1; continue
     t = x["tokens_main"]
-    mine = (t["input"], t["output"], t["cache_read"], t["cache_write_5m"] + t["cache_write_1h"] + t["cache_write_unsplit"])
+    mine = (t["input"], t["output"], t["cache_read"], (t["cache_write_5m"] or 0) + (t["cache_write_1h"] or 0) + t["cache_write_unsplit"])
     om = tuple(sum(m[k] for m in o["models"].values()) for k in ("input", "output", "cache_read", "cache_write"))
     cost_ok = (o["cost_usd"] is None and x["cost"]["source"] != "cost-state") or (
         o["cost_usd"] is not None and abs(o["cost_usd"] - (x["cost"]["usd"] if x["cost"]["usd"] is not None else -1)) < 1e-9)
