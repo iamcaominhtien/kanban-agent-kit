@@ -515,7 +515,7 @@ fn budget_stops_the_run_before_the_next_call() {
         "tiny.json",
         json!({"id":"tiny","version":"1","artifacts":[{"kind":"job","job":{"id":"tiny","enabled":false,"trigger":{"type":"manual"},
           "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5},
-          "budget":{"per_run_usd":0.003,"per_day_usd":0.003}}}]}),
+          "budget":{"per_run_usd":0.012,"per_day_usd":0.012}}}]}),
     );
     w.install(&spec);
     for i in 0..4 {
@@ -526,8 +526,13 @@ fn budget_stops_the_run_before_the_next_call() {
             &[("user", &format!("turn text {i}"))],
         );
     }
-    // every call reports $0.002: the second call is the last one the cap allows to start
-    fs::write(w.root().join("claude.out"), envelope(json!({"records":[]}))).unwrap();
+    // every call reports $0.005 (a call is only started when its estimate, about $0.004, fits in
+    // what is left): the second call is the last one the cap allows to start
+    fs::write(
+        w.root().join("claude.out"),
+        json!({"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.005,"structured_output":{"records":[]}}).to_string(),
+    )
+    .unwrap();
     let out = w.ok(&["jobs", "run", "tiny", "--yes"]);
     assert!(out.contains("stopped"), "{out}");
     let n: u32 = fs::read_to_string(w.root().join("claude.count"))
@@ -1039,6 +1044,7 @@ fn an_update_then_a_removal_takes_away_what_the_kit_created() {
     ]);
     assert_eq!(fs::read_to_string(&ex).unwrap(), after_update);
     w.ok(&["setups", "remove", "note", "--yes"]);
+    assert!(!w.sb.proj().join(".kk").exists(), "no empty folder left");
     assert!(
         !fs::read_to_string(&ex)
             .unwrap_or_default()
@@ -1417,4 +1423,167 @@ fn an_update_that_was_cut_off_is_named_by_doctor_and_finished_by_the_same_comman
     w.ok(&["setups", "remove", "note", "--yes"]);
     assert!(!w.sb.proj().join("CLAUDE.local.md").exists());
     assert!(!w.sb.proj().join(".kk").exists());
+}
+
+fn docs_setup_with(w: &W, output_dir: &str) -> PathBuf {
+    let repo = w.sb.proj_key();
+    w.setup_file(
+        "docs-od.json",
+        json!({"id":"docs-sync","version":"1","description":"d","artifacts":[
+            {"kind":"job","job":{"id":"docs-sync","enabled":true,
+              "trigger":{"type":"git","event":"post-commit","repo":repo},
+              "work":{"preset":"docs","repo":repo,"extensions":["pdf"],"command":"kakemono convert {input} -o {output}","output_dir":output_dir}}}
+        ]}),
+    )
+}
+
+#[test]
+fn an_output_folder_that_could_overwrite_your_files_is_refused() {
+    for bad in [".", "", "../x", "/tmp/x", ".git/x"] {
+        let w = W::new();
+        let o = w.kk(&[
+            "setups",
+            "install",
+            docs_setup_with(&w, bad).to_str().unwrap(),
+            "--yes",
+        ]);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}: {} {}", so(&o), se(&o));
+        assert!(se(&o).contains("output_dir"), "{bad:?}: {}", se(&o));
+    }
+    // a folder git tracks files in is refused at run time, and the file stays as it was
+    let w = W::new();
+    w.install(&docs_setup_with(&w, "out"));
+    fs::create_dir_all(w.sb.proj().join("out")).unwrap();
+    fs::write(w.sb.proj().join("out/manifest.json"), "{\"name\":\"mine\"}").unwrap();
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "A");
+    let o = w.kk(&["jobs", "run", "docs-sync", "--yes"]);
+    assert!(!o.status.success(), "{} {}", so(&o), se(&o));
+    assert_eq!(
+        fs::read_to_string(w.sb.proj().join("out/manifest.json")).unwrap(),
+        "{\"name\":\"mine\"}"
+    );
+}
+
+#[test]
+fn a_path_in_the_manifest_never_decides_which_file_is_deleted() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "A");
+    w.ok(&["jobs", "run", "docs-sync", "--yes"]);
+    let victim = w.root().join("victim.txt");
+    fs::write(&victim, "keep me").unwrap();
+    let mp = w.sb.proj().join(".kk/converted/manifest.json");
+    let mut m: Value = serde_json::from_str(&fs::read_to_string(&mp).unwrap()).unwrap();
+    m["entries"]["docs/a.pdf"]["converted"] = json!(victim.to_str().unwrap());
+    fs::write(&mp, serde_json::to_string(&m).unwrap()).unwrap();
+    git(&w.sb.proj(), &["rm", "-q", "docs/a.pdf"]);
+    commit_without_hooks(&w, "delete");
+    w.ok(&["jobs", "run", "docs-sync", "--yes"]);
+    assert!(
+        victim.exists(),
+        "a file outside the repository is never deleted"
+    );
+    assert!(!w.sb.proj().join(".kk/converted/docs/a.pdf.md").exists());
+}
+
+#[test]
+fn a_file_you_had_stays_when_the_setup_goes_and_a_symlinked_folder_is_refused() {
+    let w = W::new();
+    let mine = w.sb.proj().join("tools/note.txt");
+    fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    fs::write(&mine, "my own notes\n").unwrap();
+    let f = w.setup_file(
+        "note-file.json",
+        json!({"id":"s","version":"1","description":"d","artifacts":[
+            {"kind":"file","path":"tools/note.txt","text":"my own notes\n"}]}),
+    );
+    w.install(&f);
+    w.ok(&["setups", "remove", "s", "--yes"]);
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "my own notes\n");
+    // a folder that is a symlink would send the file outside the project
+    let outside = w.root().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, w.sb.proj().join("linked")).unwrap();
+    let f = w.setup_file(
+        "note-link.json",
+        json!({"id":"t","version":"1","description":"d","artifacts":[
+            {"kind":"file","path":"linked/note.txt","text":"x\n"}]}),
+    );
+    let o = w.kk(&["setups", "install", f.to_str().unwrap(), "--yes"]);
+    assert_eq!(o.status.code(), Some(2), "{} {}", so(&o), se(&o));
+    assert!(!outside.join("note.txt").exists());
+}
+
+#[test]
+fn the_setup_file_cannot_grant_the_remote_permission() {
+    let w = W::new();
+    git(
+        &w.sb.proj(),
+        &["remote", "add", "origin", "https://example.invalid/x.git"],
+    );
+    let repo = w.sb.proj_key();
+    let f = w.setup_file(
+        "remote.json",
+        json!({"id":"docs-sync","version":"1","description":"d","artifacts":[
+            {"kind":"job","job":{"id":"docs-sync","enabled":true,"allow_remote":true,
+              "trigger":{"type":"git","event":"post-commit","repo":repo},
+              "work":{"preset":"docs","repo":repo,"command":"kakemono convert {input} -o {output}","output_dir":".kk/converted"}}}
+        ]}),
+    );
+    let out = w.install(&f);
+    assert!(out.contains("remote"), "the warning is printed: {out}");
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "A");
+    w.ok(&["jobs", "run", "docs-sync", "--yes"]);
+    assert!(!w.sb.proj().join(".kk/converted/docs/a.pdf.md").exists());
+}
+
+#[test]
+fn what_a_killed_run_had_spent_is_counted_by_the_next_run() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(&w, "s1", 30, &[("user", "hello there")]);
+    let marker =
+        w.sb.home()
+            .join(".claude/kanban-kit/state/daily-learn.running");
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    fs::write(
+        &marker,
+        json!({"pid": 999_999, "started": "2026-12-14T08:00:00Z", "spent": 0.04}).to_string(),
+    )
+    .unwrap();
+    fs::write(w.root().join("claude.out"), envelope(json!({"records":[]}))).unwrap();
+    w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+    let runs = w.runs();
+    let dead = runs.iter().find(|r| r["status"] == "interrupted").unwrap();
+    assert_eq!(dead["cost_usd"], 0.04, "{dead}");
+}
+
+#[test]
+fn a_file_added_by_an_update_leaves_no_folder_behind_when_the_setup_goes() {
+    let w = W::new();
+    let v1 = w.setup_file(
+        "dirs1.json",
+        json!({"id":"d","version":"1","description":"d","artifacts":[
+            {"kind":"file","path":"deep/dir/a.txt","text":"a\n"}]}),
+    );
+    w.install(&v1);
+    let v2 = w.setup_file(
+        "dirs2.json",
+        json!({"id":"d","version":"2","description":"d","artifacts":[
+            {"kind":"file","path":"deep/dir/a.txt","text":"a\n"},
+            {"kind":"file","path":"deep/dir/b.txt","text":"b\n"}]}),
+    );
+    w.ok(&["setups", "update", v2.to_str().unwrap(), "--yes"]);
+    assert!(w.sb.proj().join("deep/dir/b.txt").exists());
+    w.ok(&["setups", "remove", "d", "--yes"]);
+    assert!(
+        !w.sb.proj().join("deep").exists(),
+        "the folders the kit made go too"
+    );
 }

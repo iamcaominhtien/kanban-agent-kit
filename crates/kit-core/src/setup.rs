@@ -112,7 +112,7 @@ impl SetupDef {
             .ok_or_else(|| {
                 KitError::User("invalid setup file: missing \"artifacts\" list".into())
             })?;
-        let d = SetupDef {
+        let mut d = SetupDef {
             id: str_field(&v, "id", "the setup")?,
             version: str_field(&v, "version", "the setup")?,
             description: v
@@ -122,6 +122,13 @@ impl SetupDef {
                 .to_string(),
             artifacts: arts.iter().map(artifact_from).collect::<Result<Vec<_>>>()?,
         };
+        // the permission to run in a repository with a remote is given at install time
+        // (`--allow-remote`), never by the file
+        for a in &mut d.artifacts {
+            if let Artifact::Job { job } = a {
+                job.allow_remote = false;
+            }
+        }
         d.validate()?;
         Ok(d)
     }
@@ -715,6 +722,23 @@ pub fn on_path(prog: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// A folder on the way to the file that is a symlink would send the write somewhere else.
+fn refuse_symlinked_folders(top: &Path, full: &Path) -> Result<()> {
+    let mut cur = top.to_path_buf();
+    if let Ok(rel) = full.strip_prefix(top) {
+        for c in rel.components() {
+            cur.push(c);
+            if std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(KitError::User(format!(
+                    "{} is a symlink: a file written through it would land outside the project. Nothing was written",
+                    cur.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn rel_ok(rel: &str) -> bool {
     let p = Path::new(rel);
     !rel.is_empty()
@@ -900,6 +924,8 @@ pub fn install(
                     )));
                 }
                 let full = env.project_top.join(path);
+                refuse_symlinked_folders(&env.project_top, &full)?;
+                router::guard_write(env, &full)?;
                 if gitx::is_tracked(&env.project_top, &full) {
                     return Err(KitError::User(format!(
                         "{} is tracked by git: kanban-kit will not write it",
@@ -1102,7 +1128,8 @@ pub fn install(
                     "spec": serde_json::to_value(&spec).expect("plain data"),
                 });
                 if let Work::Docs(d) = &spec.work {
-                    rec["approved_command_sha"] = json!(sha_hex(&d.command));
+                    rec["approved_command_sha"] = json!(sha_hex(&d.approval_text()));
+                    rec["approved_scope"] = json!(d.approval_text());
                     rec["approved_command"] = json!(d.command);
                 }
                 art_recs.push(rec);
@@ -1304,7 +1331,19 @@ fn inherit_old(old: &Value, art_recs: &mut [Value]) {
         let made = old_arts
             .iter()
             .find(|o| o["file"] == file.as_str() && o["file_existed"] == Value::Bool(false));
-        let Some(o) = made else { continue };
+        let Some(o) = made else {
+            // a new file in a folder the old record created: the folder is still the kit's
+            if a["top_created"].is_null() {
+                let top = old_arts
+                    .iter()
+                    .filter_map(|o| o["top_created"].as_str())
+                    .find(|t| Path::new(&file).starts_with(t));
+                if let Some(t) = top {
+                    a["top_created"] = json!(t);
+                }
+            }
+            continue;
+        };
         a["file_existed"] = Value::Bool(false);
         for k in ["dir_existed", "info_existed", "top_created"] {
             if let Some(v) = o.get(k) {
@@ -1790,6 +1829,15 @@ fn remove_one(
             }
             "file" => {
                 let file = PathBuf::from(a["file"].as_str().unwrap_or(""));
+                // a file that was there before the install (with the same text) was adopted, not
+                // made: it stays
+                if a["file_existed"].as_bool().unwrap_or(false) {
+                    notes.push(format!(
+                        "keeps {}: it was there before the setup was installed",
+                        file.display()
+                    ));
+                    continue;
+                }
                 let td = match docs.text(&file) {
                     Ok(t) => t,
                     Err(_) => continue,

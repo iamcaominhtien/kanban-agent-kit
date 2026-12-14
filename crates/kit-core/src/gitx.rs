@@ -105,6 +105,27 @@ pub fn is_tracked(cwd: &Path, path: &Path) -> bool {
     )
 }
 
+/// A folder that has a `.git` which git cannot read (a "dubious ownership" refusal, a damaged
+/// repository): the answer to "is this file tracked?" would be a silent "no". Returns the reason.
+pub fn unreadable_repo(cwd: &Path) -> Option<String> {
+    let mut dir = Some(cwd);
+    while let Some(d) = dir {
+        if d.join(".git").exists() {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(d)
+                .args(["rev-parse", "--git-dir"])
+                .stdin(Stdio::null())
+                .output()
+                .ok()?;
+            return (!out.status.success())
+                .then(|| String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        dir = d.parent();
+    }
+    None
+}
+
 /// Is `path` ignored by git (a `.gitignore`, the exclude file or the global ignore)?
 pub fn is_ignored(cwd: &Path, path: &Path) -> bool {
     git_ok(cwd, &["check-ignore", "-q", "--", &path.to_string_lossy()])

@@ -266,6 +266,14 @@ pub fn route_area(env: &Env, category: Category, area: Option<&str>) -> Result<R
 /// git would show as new. Called before every write of a lesson.
 pub fn guard_write(env: &Env, path: &Path) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
+    if dir.exists() {
+        if let Some(why) = gitx::unreadable_repo(dir) {
+            return Err(KitError::User(format!(
+                "git cannot read the repository around {}, so the kit cannot tell whether the file is tracked: {why}. Nothing was written",
+                path.display()
+            )));
+        }
+    }
     if dir.exists() && gitx::is_tracked(dir, path) {
         return Err(KitError::User(format!(
             "{} is tracked by git: kanban-kit never writes lessons into a file the team shares. \

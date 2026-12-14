@@ -87,7 +87,10 @@ pub fn owned_block_text(env: &crate::paths::Env, block: &str) -> Option<String> 
 
 /// Write (or replace, or remove) one lesson. Returns the block id the lesson now lives in.
 pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Result<Option<String>> {
-    let item = &a.item;
+    // the proposal as it is now: it may have been edited, rejected or applied since the caller
+    // read it (the CLI asks you first; the other actor does not wait)
+    let fresh = crate::inbox::get(docs.env, a.item.id).ok();
+    let item = fresh.as_ref().unwrap_or(&a.item);
     if item.status == "applied" {
         return Err(KitError::User(format!(
             "proposal {} is already applied",

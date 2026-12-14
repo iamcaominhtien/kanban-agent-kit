@@ -39,6 +39,9 @@ pub enum CallError {
     /// The program failed to start, exited non-zero or timed out. Carries the first line of
     /// its error text.
     Failed(String),
+    /// The program failed after it had done (and billed) some work: the message and the cost it
+    /// reported.
+    Billed(String, f64),
     /// The program ran but printed something that is not the answer we asked for.
     Malformed(String),
     /// The program's own budget cap stopped it; carries the cost it reported.
@@ -48,7 +51,9 @@ pub enum CallError {
 impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CallError::Failed(s) => write!(f, "the model call failed: {s}"),
+            CallError::Failed(s) | CallError::Billed(s, _) => {
+                write!(f, "the model call failed: {s}")
+            }
             CallError::Malformed(s) => write!(f, "the model call returned something unusable: {s}"),
             CallError::BudgetStop(c) => write!(
                 f,
@@ -215,9 +220,14 @@ pub fn parse_envelope(text: &str) -> Result<Reply, CallError> {
         || (!subtype.is_empty() && subtype != "success")
     {
         let msg = v.get("result").and_then(Value::as_str).unwrap_or(subtype);
-        return Err(CallError::Failed(
-            msg.lines().next().unwrap_or("error").to_string(),
-        ));
+        let mut first = msg.lines().next().unwrap_or("error").to_string();
+        if !subtype.is_empty() && subtype != "success" && !first.contains(subtype) {
+            first = format!("{first} ({subtype})");
+        }
+        return Err(match cost {
+            Some(c) if c > 0.0 => CallError::Billed(first, c),
+            _ => CallError::Failed(first),
+        });
     }
     let value = match v.get("structured_output") {
         Some(s) if s.is_object() || s.is_array() => s.clone(),
@@ -259,6 +269,33 @@ impl Budgeter {
             .min(self.per_day - self.spent_day_before - self.spent_run);
         (left > 1e-9).then_some(left)
     }
+    /// What a call with `input_chars` of input is counted at when its cost is not reported.
+    pub fn estimate(input_chars: usize) -> f64 {
+        // about 3 characters a token, priced at $5 per million tokens in, plus a margin for the
+        // fixed overhead of a call (system prompt, the answer): until a real run has measured
+        // it, a call counts as at least $0.004
+        (input_chars as f64 / 3.0) * 5e-6 + 0.004
+    }
+    /// Money left for a call with this much input, or why it must not start: the model
+    /// program's own cap only stops a call after it ran, so a call whose estimate is above what
+    /// is left is not started.
+    pub fn cap_for(&self, input_chars: usize) -> std::result::Result<f64, String> {
+        let left = self.next_cap().ok_or_else(|| self.stop_reason())?;
+        let est = Budgeter::estimate(input_chars);
+        if est > left {
+            return Err(format!(
+                "the next call is estimated at ${est:.4} and only ${left:.4} is left under the {} cap (${:.4} spent in this run, ${:.4} today)",
+                if self.per_run - self.spent_run <= self.per_day - self.spent_day_before - self.spent_run {
+                    "per-run"
+                } else {
+                    "per-day"
+                },
+                self.spent_run,
+                self.spent_day_before + self.spent_run
+            ));
+        }
+        Ok(left)
+    }
     /// Which cap stops the run and the figures behind it, for the message.
     pub fn stop_reason(&self) -> String {
         if self.per_run - self.spent_run <= 1e-9 {
@@ -281,10 +318,7 @@ impl Budgeter {
             Some(c) => c,
             None => {
                 self.unknown_costs += 1;
-                // about 3 characters a token, priced at $5 per million tokens in, plus a margin
-                // for the fixed overhead of a call (system prompt, the answer): until a real run
-                // has measured it, a call counts as at least $0.004
-                (input_chars as f64 / 3.0) * 5e-6 + 0.004
+                Budgeter::estimate(input_chars)
             }
         };
         self.spent_run += cost;
@@ -402,6 +436,38 @@ mod tests {
             calls += 1;
         }
         assert!(calls <= 3, "{calls} calls fit under a $0.010 cap");
+    }
+
+    #[test]
+    fn an_error_envelope_keeps_the_cost_it_reports() {
+        let e = parse_envelope(
+            r#"{"subtype":"error_max_turns","is_error":true,"total_cost_usd":0.03,"result":"ran out of turns"}"#,
+        )
+        .unwrap_err();
+        match e {
+            CallError::Billed(m, c) => {
+                assert_eq!(c, 0.03);
+                assert!(m.contains("error_max_turns"), "{m}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            parse_envelope(r#"{"is_error":true,"result":"x"}"#).unwrap_err(),
+            CallError::Failed(_)
+        ));
+    }
+
+    #[test]
+    fn a_call_is_not_started_when_its_estimate_is_above_what_is_left() {
+        let b = Budget {
+            per_run_usd: 0.05,
+            per_day_usd: 0.25,
+        };
+        let g = Budgeter::new(&b, 0.0);
+        assert!(g.cap_for(1_000).is_ok());
+        // 200,000 characters are about $0.34 of input: more than the whole run may spend
+        let why = g.cap_for(200_000).unwrap_err();
+        assert!(why.contains("estimated"), "{why}");
     }
 
     #[test]

@@ -170,7 +170,25 @@ fn load_manifest(p: &Path) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+/// Where the converted file of a source goes: worked out from the source path, never read back
+/// from the manifest (a manifest in the repository can be edited by anyone who can commit).
+fn conv_rel(d: &DocsSpec, rel: &str) -> String {
+    format!("{}/{rel}.md", d.output_dir.trim_end_matches('/'))
+}
+
 fn save_manifest(p: &Path, entries: &Map<String, Value>) -> Result<()> {
+    // a file of the user's with the same name is not ours to replace
+    if let Ok(t) = fs::read_to_string(p) {
+        let ours = serde_json::from_str::<Value>(&t)
+            .ok()
+            .is_some_and(|v| v["entries"].is_object() && v["version"] == 1);
+        if !ours {
+            return Err(KitError::User(format!(
+                "{} exists and is not the manifest of this kit: the job will not replace it. Choose another output_dir",
+                p.display()
+            )));
+        }
+    }
     if let Some(d) = p.parent() {
         fs::create_dir_all(d).map_err(|e| KitError::io(d, e))?;
     }
@@ -318,7 +336,7 @@ fn convert_one(
         json!({
             "path": rel, "status": "ok", "hash_algorithm": "sha256",
             "source_sha": src_sha, "tool_version": tool, "converted_sha": sha_bytes(&out_bytes),
-            "converted": format!("{}/{rel}.md", d.output_dir.trim_end_matches('/')),
+            "converted": conv_rel(d, rel),
             "converted_at": timeutil::iso(timeutil::now_secs()), "deleted": false,
         }),
     );
@@ -420,9 +438,7 @@ pub fn run_pass(
             'D' => {
                 if wanted(d, path) {
                     if let Some(old) = entries.get_mut(path) {
-                        if let Some(conv) = old["converted"].as_str() {
-                            let _ = fs::remove_file(repo.join(conv));
-                        }
+                        let _ = fs::remove_file(repo.join(conv_rel(d, path)));
                         old["deleted"] = json!(true);
                         old["status"] = json!("deleted");
                         old["deleted_at"] = json!(timeutil::iso(timeutil::now_secs()));
@@ -440,9 +456,7 @@ pub fn run_pass(
                 if !new_ok {
                     if old_ok {
                         if let Some(old) = entries.get_mut(old_path) {
-                            if let Some(conv) = old["converted"].as_str() {
-                                let _ = fs::remove_file(repo.join(conv));
-                            }
+                            let _ = fs::remove_file(repo.join(conv_rel(d, old_path)));
                             old["deleted"] = json!(true);
                             counts.deleted += 1;
                         }
@@ -456,8 +470,8 @@ pub fn run_pass(
                         .unwrap_or(false);
                 if moved {
                     let mut ent = entries.remove(old_path).expect("checked");
-                    let from = repo.join(ent["converted"].as_str().unwrap_or(""));
-                    let to_rel = format!("{}/{path}.md", d.output_dir.trim_end_matches('/'));
+                    let from = repo.join(conv_rel(d, old_path));
+                    let to_rel = conv_rel(d, path);
                     let to = repo.join(&to_rel);
                     if let Some(dir) = to.parent() {
                         let _ = fs::create_dir_all(dir);
@@ -472,9 +486,7 @@ pub fn run_pass(
                 }
                 if old_ok {
                     if let Some(old) = entries.get_mut(old_path) {
-                        if let Some(conv) = old["converted"].as_str() {
-                            let _ = fs::remove_file(repo.join(conv));
-                        }
+                        let _ = fs::remove_file(repo.join(conv_rel(d, old_path)));
                         old["deleted"] = json!(true);
                     }
                 }
@@ -519,6 +531,30 @@ pub fn run_pass(
     Ok(again && counts.failed == failed_before)
 }
 
+/// The output folder must stay inside the repository and hold nothing git tracks: the job
+/// writes and deletes files there.
+fn guard_output_dir(repo: &Path, d: &DocsSpec) -> Result<()> {
+    d.validate_paths("docs")?;
+    let out = repo.join(&d.output_dir);
+    if let (Ok(c), Ok(r)) = (out.canonicalize(), repo.canonicalize()) {
+        if !c.starts_with(&r) {
+            return Err(KitError::User(format!(
+                "{} leads outside the repository ({}): the job will not write there",
+                out.display(),
+                c.display()
+            )));
+        }
+    }
+    let tracked = gitx::git(repo, &["ls-files", "--", &d.output_dir]).unwrap_or_default();
+    if !tracked.trim().is_empty() {
+        return Err(KitError::User(format!(
+            "git tracks files under {}: the job would overwrite or delete them. Choose an output_dir that holds only converted files",
+            d.output_dir
+        )));
+    }
+    Ok(())
+}
+
 /// Run until nothing is left (a commit that came in during a pass is picked up too).
 pub fn run(
     env: &Env,
@@ -536,6 +572,12 @@ pub fn run(
             d.output_dir
         ));
     }
+    if since.is_some_and(|s| s.starts_with('-')) {
+        return Err(KitError::User(
+            "--since takes a commit, not an option".into(),
+        ));
+    }
+    guard_output_dir(&repo, d)?;
     let mut first = true;
     for _ in 0..5 {
         let _ = fs::remove_file(jobrun::pending_path(env, &job.id));

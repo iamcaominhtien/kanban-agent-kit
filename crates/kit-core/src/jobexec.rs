@@ -94,6 +94,20 @@ pub fn running(env: &Env, job: &str) -> Option<(u64, String)> {
     pid_alive(pid).then_some((pid, started))
 }
 
+/// Remember in the run's mark what it has spent so far: a run that is killed cannot write its
+/// own history line, the next run does it and uses this figure.
+pub(crate) fn note_spent(env: &Env, job: &str, spent: f64) {
+    let p = running_path(env, job);
+    let Ok(t) = std::fs::read_to_string(&p) else {
+        return;
+    };
+    let Ok(mut v) = serde_json::from_str::<Value>(&t) else {
+        return;
+    };
+    v["spent"] = json!(spent);
+    let _ = std::fs::write(&p, v.to_string());
+}
+
 /// The mark a run leaves while it works, whether or not its process is still there.
 fn running_mark(env: &Env, job: &str) -> Option<(u64, String)> {
     let t = std::fs::read_to_string(running_path(env, job)).ok()?;
@@ -131,7 +145,7 @@ fn state_readable(env: &Env, spec: &JobSpec) -> Result<()> {
         let today = crate::timeutil::day(crate::timeutil::now_secs());
         if let Some(why) = jobrun::history_trouble(env, &today) {
             return Err(KitError::User(format!(
-                "{} is damaged ({why}), so what was spent today cannot be counted and the budget would be blind. Fix or delete the bad lines (the file is not touched), then run again",
+                "{} is damaged ({why}), so what was spent today cannot be counted and the budget would be blind. Fix or delete the bad lines (they are left as they are; this failed run is added after them), then run again",
                 p.display()
             )));
         }
@@ -158,7 +172,7 @@ fn approved(env: &Env, spec: &JobSpec) -> std::result::Result<(), String> {
     let Work::Docs(d) = &spec.work else {
         return Ok(());
     };
-    let want = crate::install::sha_hex(&d.command);
+    let want = crate::install::sha_hex(&d.approval_text());
     let recs = crate::setup::read_records(env).unwrap_or_default();
     for r in recs {
         for a in r["artifacts"].as_array().cloned().unwrap_or_default() {
@@ -201,7 +215,12 @@ pub fn execute(env: &Env, id: &str, opts: &RunOpts) -> Result<Outcome> {
         }
         let _ = std::fs::write(&p, b"1");
         let mut rec = RunRecord::begin(id, &opts.trigger);
-        rec.finish("skipped", format!("locked: another run of this job is in progress{who}; this trigger is queued for it"));
+        let queued = matches!(spec_work_is_docs(env, id), Some(true));
+        rec.finish("skipped", if queued {
+            format!("locked: another run of this job is in progress{who}; this trigger is queued for it")
+        } else {
+            format!("locked: another run of this job is in progress{who}; this trigger is dropped (the next run reads what is new)")
+        });
         jobrun::append_run(env, &rec)?;
         return Ok(Outcome::Queued(Box::new(rec)));
     };
@@ -209,6 +228,14 @@ pub fn execute(env: &Env, id: &str, opts: &RunOpts) -> Result<Outcome> {
     if let Some((pid, started)) = running_mark(env, id) {
         let mut dead = RunRecord::begin(id, "unknown");
         dead.started = started.clone();
+        // what it had spent when it died (a call in flight is not counted: unknown)
+        let spent = std::fs::read_to_string(running_path(env, id))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v["spent"].as_f64())
+            .unwrap_or(0.0);
+        dead.cost_usd = spent;
+        dead.cost_estimated = true;
         dead.finish("interrupted", format!("the run of process {pid} that started {started} never finished (the process was killed or the machine stopped)"));
         let _ = jobrun::append_run(env, &dead);
         let _ = std::fs::remove_file(running_path(env, id));
@@ -330,4 +357,11 @@ pub fn with_budget(text: &str, per_run: Option<f64>, per_day: Option<f64>) -> Re
     }
     spec.validate()?;
     Ok(spec.to_json())
+}
+
+/// Is the job a documents job (its runs look again at the end when a trigger came in meanwhile)?
+fn spec_work_is_docs(env: &Env, id: &str) -> Option<bool> {
+    jobs::load(env, id)
+        .ok()
+        .map(|j| matches!(j.work, Work::Docs(_)))
 }

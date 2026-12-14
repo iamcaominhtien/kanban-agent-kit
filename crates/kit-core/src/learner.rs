@@ -414,7 +414,10 @@ pub struct Ctx {
     pub now: i64,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn call_model(
+    env: &Env,
+    job_id: &str,
     ctx: &Ctx,
     budget: &mut Budgeter,
     model: &str,
@@ -423,8 +426,9 @@ fn call_model(
     stdin: &str,
     rec: &mut RunRecord,
 ) -> std::result::Result<Value, String> {
-    let Some(cap) = budget.next_cap() else {
-        return Err(format!("stopped: {}", budget.stop_reason()));
+    let cap = match budget.cap_for(stdin.chars().count()) {
+        Ok(c) => c,
+        Err(why) => return Err(format!("stopped: {why}")),
     };
     let call = Call {
         binary: ctx.binary.clone(),
@@ -436,7 +440,10 @@ fn call_model(
         timeout_secs: 600,
     };
     rec.calls += 1;
-    match runner::call(&call) {
+    // what this run has spent so far is kept where a killed run's record can find it
+    let spent = |rec: &RunRecord| crate::jobexec::note_spent(env, job_id, rec.cost_usd);
+    let res = runner::call(&call);
+    let out = match res {
         Ok(reply) => {
             if reply.cost_usd.is_none() {
                 rec.cost_estimated = true;
@@ -454,16 +461,26 @@ fn call_model(
             Err("stopped: the model program's own budget cap ended the call".into())
         }
         Err(e) => {
-            // the program ran to the end and printed something unusable: it was billed, we
-            // just do not know how much
-            if matches!(e, CallError::Malformed(_)) {
-                rec.cost_estimated = true;
-                let c = budget.add(None, stdin.chars().count());
-                rec.cost_usd += c;
+            match &e {
+                // the program ran to the end and printed something unusable: it was billed,
+                // we just do not know how much
+                CallError::Malformed(_) => {
+                    rec.cost_estimated = true;
+                    let c = budget.add(None, stdin.chars().count());
+                    rec.cost_usd += c;
+                }
+                // it said what it cost even though it failed
+                CallError::Billed(_, cost) => {
+                    let c = budget.add(Some(*cost), stdin.chars().count());
+                    rec.cost_usd += c;
+                }
+                _ => {}
             }
             Err(e.to_string())
         }
-    }
+    };
+    spent(rec);
+    out
 }
 
 /// Run the learner once. The caller has the job's lock.
@@ -510,6 +527,8 @@ pub fn run(
         for part in d.parts(MAX_PART_CHARS) {
             parts_total += 1;
             match call_model(
+                env,
+                &job.id,
                 ctx,
                 &mut budget,
                 &l.stage1_model,
@@ -548,6 +567,10 @@ pub fn run(
         }
         processed.insert(s.session.clone(), s.mtime);
         sessions_done += 1;
+        // paid for: keep it even if the run is killed before the end
+        state["processed"] = json!(processed);
+        state["records"] = Value::Array(carried.iter().map(Verified::to_json).collect());
+        let _ = jobrun::save_state(env, &job.id, &state);
     }
 
     // merge
@@ -569,6 +592,8 @@ pub fn run(
             }
             let input = stage2_input(env, &carried, limit);
             match call_model(
+                env,
+                &job.id,
                 ctx,
                 &mut budget,
                 &l.stage2_model,

@@ -70,6 +70,54 @@ pub struct DocsSpec {
     pub output_dir: String,
 }
 
+impl DocsSpec {
+    /// Everything the user approves for a documents job: what runs, and where it reads and
+    /// writes. A change to any of it after the approval stops the job.
+    pub fn approval_text(&self) -> String {
+        format!(
+            "command: {}\noutput_dir: {}\nfolders: {:?}\nextensions: {:?}\nrepo: {}",
+            self.command,
+            self.output_dir,
+            self.folders,
+            self.extensions,
+            self.repo.display()
+        )
+    }
+
+    /// The folders must be plain relative paths, and the output folder must not be one of them,
+    /// inside one, or the repository itself: the job writes and deletes files there.
+    pub fn validate_paths(&self, id: &str) -> Result<()> {
+        use std::path::Component;
+        let plain = |what: &str, p: &str| -> Result<()> {
+            let path = Path::new(p);
+            let ok = !p.is_empty()
+                && !p.contains('\\')
+                && path.components().all(|c| matches!(c, Component::Normal(_)))
+                && path.components().next().map(|c| c.as_os_str()) != Some(".git".as_ref());
+            if ok {
+                Ok(())
+            } else {
+                Err(KitError::User(format!(
+                    "job {id}: {what} {p:?} must be a plain folder path inside the repository (relative, no '..', not '.', not .git)"
+                )))
+            }
+        };
+        plain("output_dir", &self.output_dir)?;
+        let out = Path::new(self.output_dir.trim_end_matches('/'));
+        for f in &self.folders {
+            plain("folder", f)?;
+            let fp = Path::new(f.trim_end_matches('/'));
+            if out.starts_with(fp) || fp.starts_with(out) {
+                return Err(KitError::User(format!(
+                    "job {id}: output_dir {:?} overlaps the folder {f:?} it reads from: the job would convert its own output or overwrite your files",
+                    self.output_dir
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The built-in model job.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LearnerSpec {
@@ -203,6 +251,7 @@ impl JobSpec {
                     self.id
                 )));
             }
+            d.validate_paths(&self.id)?;
         }
         let sane = self.budget.per_run_usd > 0.0
             && self.budget.per_run_usd.is_finite()

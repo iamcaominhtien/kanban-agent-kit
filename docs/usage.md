@@ -178,7 +178,7 @@ The setup file is JSON:
 | `setups update FILE` | Bundles tab, `U` on a setup row |
 | `setups remove ID` | Bundles tab, space on a setup row; the preview lists hook lines, schedule records and kept text |
 | `setups install FILE` | Bundles tab, `I` (type the path; an installed id is updated, a new one installed) |
-| `setups purge` | CLI only: it deletes the kit's own state (manifest, history, backups) for good, so it is left to a typed command |
+| `setups purge` | CLI only: it deletes the kit's own state (job files, checkpoints, journal, run history and inbox) for good; the manifest and the backups stay, so it is left to a typed command |
 | `inbox list`, `inbox show` | Inbox tab |
 | `inbox apply`, `reject`, `done`, `forget`, `edit` | Inbox tab: space or `a`, `x`, `D`, `f`, `e` |
 | `doctor` | CLI only: a read-only report you run and read (`--fix` only forgets records of project folders that are gone) |

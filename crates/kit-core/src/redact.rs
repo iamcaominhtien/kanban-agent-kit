@@ -23,6 +23,18 @@ fn secretish(tok: &str) -> bool {
     if lower("github_pat_") && n >= 30 {
         return true;
     }
+    for (p, min) in [
+        ("sk_live_", 20usize),
+        ("rk_live_", 20),
+        ("glpat-", 20),
+        ("npm_", 36),
+        ("hf_", 30),
+        ("ya29.", 30),
+    ] {
+        if lower(p) && n >= min {
+            return true;
+        }
+    }
     if t.starts_with("AKIA")
         && n == 20
         && t.chars()
@@ -44,6 +56,109 @@ fn secretish(tok: &str) -> bool {
         }
     }
     false
+}
+
+/// The name in front of `=` says what the value is: a value of 8 or more characters after one of
+/// these is masked even when the value itself has no known shape.
+fn secret_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "secret",
+        "token",
+        "password",
+        "passwd",
+        "api_key",
+        "apikey",
+        "api-key",
+        "private_key",
+        "access_key",
+        "auth_key",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+}
+
+/// One word, checked as a whole and piece by piece (`NAME=value`, `user:pass@host`,
+/// `scheme://user:password@host`). Returns the word with the secret parts masked.
+fn mask_word(word: &str, count: &mut usize) -> String {
+    if secretish(word) {
+        *count += 1;
+        return MASK.to_string();
+    }
+    // credentials in a URL: scheme://user:password@host
+    if let Some(i) = word.find("://") {
+        let rest = &word[i + 3..];
+        if let Some(at) = rest.find('@') {
+            let userinfo = &rest[..at];
+            if let Some(colon) = userinfo.find(':') {
+                if rest[..at].find('/').is_none() && userinfo.len() > colon + 1 {
+                    *count += 1;
+                    return format!(
+                        "{}://{}:{MASK}{}",
+                        &word[..i],
+                        &userinfo[..colon],
+                        &rest[at..]
+                    );
+                }
+            }
+        }
+    }
+    // NAME=value and similar: look at each piece
+    let seps = ['=', ':', '@'];
+    if word.contains(seps) {
+        let mut out = String::new();
+        let mut piece = String::new();
+        let mut name = String::new();
+        let mut changed = false;
+        for c in word.chars() {
+            if seps.contains(&c) {
+                if piece.is_empty() {
+                    out.push(c);
+                    continue;
+                }
+                out.push_str(&flush_piece(&mut piece, &mut changed, count, None));
+                out.push(c);
+                name = out
+                    .trim_end_matches(seps)
+                    .rsplit(|x| seps.contains(&x))
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+            } else {
+                piece.push(c);
+            }
+        }
+        let by_name = if name.is_empty() {
+            None
+        } else {
+            Some(name.as_str())
+        };
+        out.push_str(&flush_piece(&mut piece, &mut changed, count, by_name));
+        if changed {
+            return out;
+        }
+    }
+    word.to_string()
+}
+
+fn flush_piece(
+    piece: &mut String,
+    changed: &mut bool,
+    count: &mut usize,
+    name: Option<&str>,
+) -> String {
+    let p = std::mem::take(piece);
+    if p.is_empty() {
+        return p;
+    }
+    let by_name = name.is_some_and(|n| secret_name(n) && p.len() >= 8 && p.chars().all(is_tok));
+    if secretish(&p) || by_name {
+        *changed = true;
+        *count += 1;
+        MASK.to_string()
+    } else {
+        p
+    }
 }
 
 /// Replace secret-shaped text. Returns the new text and how many things were replaced.
@@ -83,11 +198,11 @@ pub fn redact(text: &str) -> (String, usize) {
             return;
         }
         let bearer_value = *prev_bearer && word.len() >= 16 && word.chars().all(is_tok);
-        if secretish(word) || bearer_value {
+        if bearer_value {
             res.push_str(MASK);
             *count += 1;
         } else {
-            res.push_str(word);
+            res.push_str(&mask_word(word, count));
         }
         *prev_bearer = word.eq_ignore_ascii_case("bearer");
         word.clear();
@@ -136,6 +251,51 @@ mod tests {
         );
         assert_eq!(n, 1);
         assert!(!t.contains("MIIB") && t.starts_with("x\n") && t.trim_end().ends_with('y'));
+    }
+
+    #[test]
+    fn secrets_after_a_name_or_inside_a_url_are_masked() {
+        for (text, secret) in [
+            (
+                "export OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz0123",
+                "sk-proj-abcdefghijklmnopqrstuvwxyz0123",
+            ),
+            (
+                "token=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+                "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            ),
+            (
+                "aws_access_key_id=AKIAABCDEFGHIJKLMNOP",
+                "AKIAABCDEFGHIJKLMNOP",
+            ),
+            (
+                "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            ),
+            (
+                "db: postgres://admin:hunter2hunter2@db.example.com:5432/app",
+                "hunter2hunter2",
+            ),
+            ("https://user:p4ssw0rd-long@example.com/x", "p4ssw0rd-long"),
+            ("glpat-abcdefghijklmnopqrst", "glpat-abcdefghijklmnopqrst"),
+        ] {
+            let (t, n) = redact(text);
+            assert!(n >= 1, "{text}");
+            assert!(!t.contains(secret), "{text} -> {t}");
+        }
+        // built here so that no key-shaped literal sits in the source
+        let stripe = format!("{}_{}_abcdefghijklmnopqrstuvwx", "sk", "live");
+        let (t, n) = redact(&format!("key {stripe} and more"));
+        assert!(n >= 1 && !t.contains(&stripe), "{t}");
+        // names and urls without a secret stay as they are
+        for ok in [
+            "see https://example.com/path:80 and user@example.com",
+            "ratio=0.5 and time 10:30",
+            "token_count=12",
+        ] {
+            let (t, n) = redact(ok);
+            assert_eq!((t.as_str(), n), (ok, 0), "{ok}");
+        }
     }
 
     #[test]
