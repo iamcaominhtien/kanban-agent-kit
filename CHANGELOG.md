@@ -11,6 +11,9 @@ pull requests (see CONTRIBUTING.md).
 - **kk-breakdown:** Ship each child of a story in its own session ([#17](https://github.com/iamcaominhtien/kanban-agent-kit/pull/17))
 
   - `kk-breakdown` (lean-agents 2.7.0) ships each child of a story in its own session, so the conversation that planned the story only coordinates and no longer fills up and compacts. In the desktop app each child gets a new session. In a terminal each child is a background `claude -p` run in its own worktree, in auto permission mode.
+- Add the usage data layer and the usage CLI ([#19](https://github.com/iamcaominhtien/kanban-agent-kit/pull/19))
+
+  New: `kanban-kit usage` shows the tokens and cost of your Claude Code sessions, per project, model, day and agent (`--json` for scripts), and which loaded items were never used. `kanban-kit app` and the `A` key in the TUI are a launcher: the monitor window arrives with the next change, until then they say it is not found.
 
 ## [0.10.0] - 2026-12-14
 
