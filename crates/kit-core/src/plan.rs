@@ -196,6 +196,14 @@ impl Engine {
                 Op::ForgetOrphans => {
                     install::forget_orphans(&mut docs, &mut notes)?;
                 }
+                Op::SetupInstall(i) => crate::setup::install(&mut docs, i, &mut notes, &mut kept)?,
+                Op::SetupRemove(r) => crate::setup::uninstall(&mut docs, r, &mut notes, &mut kept)?,
+                Op::SetupClean(id) => {
+                    let n = crate::setup::clean_unrecorded(&mut docs, id, &mut notes)?;
+                    notes.push(format!(
+                        "removed {n} marked region(s) of the interrupted setup {id}"
+                    ));
+                }
                 Op::ProjectLimits(l) => {
                     let path = crate::limits::project_limits_path(&docs.env.project_top);
                     let td = docs.text(&path)?;

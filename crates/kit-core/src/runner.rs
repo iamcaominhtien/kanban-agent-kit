@@ -1,0 +1,350 @@
+//! Calling a model without giving it anything to act with.
+//!
+//! One call is `claude -p` started with every customisation off: no tools, safe mode, no MCP
+//! servers, no saved session (so a learner never reads its own calls), one turn, a JSON schema
+//! for the answer, a budget cap, the data on stdin. The model can answer; it cannot read or
+//! write a file, run a command or reach the network. The kit does all input and output.
+//!
+//! When the call fails (billing, login, anything) the caller logs it and stops: this module
+//! does not retry and does not look for another way in.
+use crate::jobs::Budget;
+use serde_json::Value;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub struct Call<'a> {
+    pub binary: PathBuf,
+    pub model: &'a str,
+    /// What the model is asked to do. Fixed text of the kit, never user data.
+    pub instructions: &'a str,
+    pub schema: &'a Value,
+    /// The data: everything the model may read.
+    pub stdin: &'a str,
+    /// Highest cost this call may reach, in US dollars.
+    pub max_budget_usd: f64,
+    pub timeout_secs: u64,
+}
+
+#[derive(Debug)]
+pub struct Reply {
+    pub value: Value,
+    /// What the model program reported for this call, if it reported one.
+    pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug)]
+pub enum CallError {
+    /// The program failed to start, exited non-zero or timed out. Carries the first line of
+    /// its error text.
+    Failed(String),
+    /// The program ran but printed something that is not the answer we asked for.
+    Malformed(String),
+    /// The program's own budget cap stopped it; carries the cost it reported.
+    BudgetStop(Option<f64>),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CallError::Failed(s) => write!(f, "the model call failed: {s}"),
+            CallError::Malformed(s) => write!(f, "the model call returned something unusable: {s}"),
+            CallError::BudgetStop(c) => write!(
+                f,
+                "the model call hit its budget cap{}",
+                c.map(|c| format!(" (reported cost ${c:.5})"))
+                    .unwrap_or_default()
+            ),
+        }
+    }
+}
+
+/// The program to start: `KANBAN_KIT_CLAUDE` (tests) or `claude`.
+pub fn claude_binary() -> PathBuf {
+    std::env::var_os("KANBAN_KIT_CLAUDE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("claude"))
+}
+
+/// A folder outside every project for the child to start in.
+fn neutral_dir() -> PathBuf {
+    let d = std::env::temp_dir().join("kanban-kit-work");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// The exact argument list (also what tests and `jobs show` display).
+pub fn args(c: &Call) -> Vec<String> {
+    let mut v: Vec<String> = vec![
+        "-p".into(),
+        "--safe-mode".into(),
+        "--tools".into(),
+        String::new(),
+        "--strict-mcp-config".into(),
+        "--mcp-config".into(),
+        r#"{"mcpServers":{}}"#.into(),
+        "--no-session-persistence".into(),
+        "--model".into(),
+        c.model.into(),
+        "--output-format".into(),
+        "json".into(),
+        "--json-schema".into(),
+        c.schema.to_string(),
+        "--max-turns".into(),
+        "1".into(),
+        "--max-budget-usd".into(),
+        format!("{:.5}", c.max_budget_usd),
+        "--system-prompt".into(),
+        c.instructions.into(),
+    ];
+    // keep the order stable for readers
+    v.shrink_to_fit();
+    v
+}
+
+pub fn call(c: &Call) -> Result<Reply, CallError> {
+    let mut cmd = Command::new(&c.binary);
+    cmd.args(args(c))
+        .current_dir(neutral_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| CallError::Failed(format!("could not start {}: {e}", c.binary.display())))?;
+    // write the data on a thread so a child that does not read cannot block us
+    let mut stdin = child.stdin.take().expect("piped");
+    let data = c.stdin.as_bytes().to_vec();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&data);
+    });
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {}
+            Err(e) => return Err(CallError::Failed(e.to_string())),
+        }
+        if start.elapsed() > Duration::from_secs(c.timeout_secs) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CallError::Failed(format!(
+                "timed out after {} s",
+                c.timeout_secs
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    let _ = writer.join();
+    let out = child
+        .wait_with_output()
+        .map_err(|e| CallError::Failed(e.to_string()))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    if !status.success() {
+        let line = stderr
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .or_else(|| stdout.lines().find(|l| !l.trim().is_empty()))
+            .unwrap_or("no message");
+        return Err(CallError::Failed(format!(
+            "exit {}: {}",
+            status.code().unwrap_or(-1),
+            line.trim()
+        )));
+    }
+    parse_envelope(&stdout)
+}
+
+/// Read what `claude -p --output-format json` printed.
+pub fn parse_envelope(text: &str) -> Result<Reply, CallError> {
+    if text.trim().is_empty() {
+        return Err(CallError::Malformed("the program printed nothing".into()));
+    }
+    let v: Value = serde_json::from_str(text.trim())
+        .map_err(|e| CallError::Malformed(format!("not JSON ({e})")))?;
+    let cost = v.get("total_cost_usd").and_then(Value::as_f64);
+    let subtype = v.get("subtype").and_then(Value::as_str).unwrap_or("");
+    if subtype == "error_max_budget_usd" {
+        return Err(CallError::BudgetStop(cost));
+    }
+    if v.get("is_error").and_then(Value::as_bool).unwrap_or(false)
+        || (!subtype.is_empty() && subtype != "success")
+    {
+        let msg = v.get("result").and_then(Value::as_str).unwrap_or(subtype);
+        return Err(CallError::Failed(
+            msg.lines().next().unwrap_or("error").to_string(),
+        ));
+    }
+    let value = match v.get("structured_output") {
+        Some(s) if s.is_object() || s.is_array() => s.clone(),
+        _ => v
+            .get("result")
+            .and_then(Value::as_str)
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .ok_or_else(|| CallError::Malformed("no structured answer in the output".into()))?,
+    };
+    Ok(Reply {
+        value,
+        cost_usd: cost,
+    })
+}
+
+/// Keeps a run, and a day, inside their caps. The kit enforces this itself: the caps of the
+/// model program only stop a call after it has run (a test with a $0.0001 cap spent $0.00031).
+pub struct Budgeter {
+    per_run: f64,
+    per_day: f64,
+    spent_run: f64,
+    spent_day_before: f64,
+    pub unknown_costs: u32,
+}
+
+impl Budgeter {
+    pub fn new(b: &Budget, spent_today_before: f64) -> Budgeter {
+        Budgeter {
+            per_run: b.per_run_usd,
+            per_day: b.per_day_usd,
+            spent_run: 0.0,
+            spent_day_before: spent_today_before,
+            unknown_costs: 0,
+        }
+    }
+    /// Money left for the next call, or None when a cap is reached (do not call).
+    pub fn next_cap(&self) -> Option<f64> {
+        let left = (self.per_run - self.spent_run)
+            .min(self.per_day - self.spent_day_before - self.spent_run);
+        (left > 1e-9).then_some(left)
+    }
+    /// Which cap stops the run, for the message.
+    pub fn stop_reason(&self) -> &'static str {
+        if self.per_run - self.spent_run <= 1e-9 {
+            "per-run budget"
+        } else {
+            "per-day budget"
+        }
+    }
+    /// Add what a call cost. When the program did not say, use a cautious estimate from the
+    /// size of the input and count it as unknown.
+    pub fn add(&mut self, reported: Option<f64>, input_chars: usize) -> f64 {
+        let cost = match reported {
+            Some(c) => c,
+            None => {
+                self.unknown_costs += 1;
+                // about 3 characters a token, priced at $5 per million tokens in, plus a margin
+                (input_chars as f64 / 3.0) * 5e-6 + 0.001
+            }
+        };
+        self.spent_run += cost;
+        cost
+    }
+    pub fn spent_run(&self) -> f64 {
+        self.spent_run
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn envelope_with_structured_output() {
+        let r = parse_envelope(r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.0003,"structured_output":{"word":"apple"},"result":"{\"word\":\"apple\"}"}"#).unwrap();
+        assert_eq!(r.value, json!({"word":"apple"}));
+        assert_eq!(r.cost_usd, Some(0.0003));
+    }
+
+    #[test]
+    fn envelope_falls_back_to_the_result_text() {
+        let r = parse_envelope(r#"{"subtype":"success","is_error":false,"result":"{\"a\":1}"}"#)
+            .unwrap();
+        assert_eq!(r.value, json!({"a":1}));
+        assert_eq!(r.cost_usd, None);
+    }
+
+    #[test]
+    fn bad_envelopes_are_refused() {
+        assert!(matches!(parse_envelope(""), Err(CallError::Malformed(_))));
+        assert!(matches!(
+            parse_envelope(r#"{"result": {"#),
+            Err(CallError::Malformed(_))
+        ));
+        assert!(matches!(
+            parse_envelope(r#"{"subtype":"success","is_error":false,"result":"not json"}"#),
+            Err(CallError::Malformed(_))
+        ));
+        assert!(matches!(
+            parse_envelope(r#"{"subtype":"error_max_budget_usd","total_cost_usd":0.00031}"#),
+            Err(CallError::BudgetStop(Some(_)))
+        ));
+        assert!(matches!(
+            parse_envelope(
+                r#"{"subtype":"error_during_execution","is_error":true,"result":"credit balance too low"}"#
+            ),
+            Err(CallError::Failed(_))
+        ));
+    }
+
+    #[test]
+    fn arguments_disable_every_capability_and_keep_data_off_argv() {
+        let schema = json!({"type":"object"});
+        let c = Call {
+            binary: "claude".into(),
+            model: "haiku",
+            instructions: "Extract.",
+            schema: &schema,
+            stdin: "SECRET-DATA-IN-STDIN",
+            max_budget_usd: 0.02,
+            timeout_secs: 5,
+        };
+        let a = args(&c);
+        let has = |f: &str| a.iter().any(|x| x == f);
+        assert!(
+            has("-p")
+                && has("--safe-mode")
+                && has("--strict-mcp-config")
+                && has("--no-session-persistence")
+        );
+        let i = a.iter().position(|x| x == "--tools").unwrap();
+        assert_eq!(a[i + 1], "");
+        let i = a.iter().position(|x| x == "--max-turns").unwrap();
+        assert_eq!(a[i + 1], "1");
+        assert!(a.iter().any(|x| x == "--json-schema"));
+        assert!(a.iter().any(|x| x == "0.02000"));
+        assert!(!a.iter().any(|x| x.contains("SECRET-DATA")));
+        assert!(!a
+            .iter()
+            .any(|x| x == "--allowedTools" || x == "--dangerously-skip-permissions"));
+    }
+
+    #[test]
+    fn budgeter_stops_before_a_call_that_would_pass_a_cap() {
+        let b = Budget {
+            per_run_usd: 0.010,
+            per_day_usd: 0.012,
+        };
+        let mut g = Budgeter::new(&b, 0.0);
+        assert!((g.next_cap().unwrap() - 0.010).abs() < 1e-9);
+        g.add(Some(0.006), 100);
+        assert!((g.next_cap().unwrap() - 0.004).abs() < 1e-9);
+        g.add(Some(0.004), 100);
+        assert!(g.next_cap().is_none());
+        assert_eq!(g.stop_reason(), "per-run budget");
+        // the day's earlier spending counts
+        let g = Budgeter::new(&b, 0.012);
+        assert!(g.next_cap().is_none());
+        assert_eq!(g.stop_reason(), "per-day budget");
+    }
+
+    #[test]
+    fn unknown_cost_is_estimated_and_counted() {
+        let b = Budget::default();
+        let mut g = Budgeter::new(&b, 0.0);
+        let c = g.add(None, 30_000);
+        assert!(c > 0.0);
+        assert_eq!(g.unknown_costs, 1);
+    }
+}

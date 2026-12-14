@@ -294,6 +294,12 @@ pub enum Op {
     ProjectLimits(Option<crate::limits::Limits>),
     /// Forget the install records of projects whose folder is gone (`doctor --fix`).
     ForgetOrphans,
+    /// Install (or update) a setup: marked blocks, exclude lines, git hooks, jobs.
+    SetupInstall(crate::setup::SetupInstall),
+    /// Remove an installed setup.
+    SetupRemove(crate::setup::SetupRemove),
+    /// Remove the marked text of a setup whose install was interrupted (no record).
+    SetupClean(String),
 }
 
 // ---- helpers ---------------------------------------------------------------
