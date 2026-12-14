@@ -1252,3 +1252,27 @@ fn a_long_tool_id_is_closed_by_its_result() {
     let rows = report::sessions(&refreshed(d.path()), "2026-11-02T00:00:00Z", 120);
     assert_eq!(rows[0].ended_cleanly, Some(true));
 }
+
+/// Advisor round 5: the first skipped line keeps its number across a saved and reloaded index.
+#[test]
+fn the_first_skipped_line_number_survives_a_reload_and_an_append() {
+    let d = tempfile::tempdir().unwrap();
+    let m = "claude-sonnet-4-6";
+    let good = |i: u32| rec("s", &format!("m{i}"), "2026-11-01T10:00:00Z", m, 1, "/w/p");
+    write(d.path(), "-p/s.jsonl", &[good(1), good(2), good(3)]);
+    let idx_path = d.path().join("idx.json");
+    let mut idx = refreshed(d.path());
+    idx.save(&idx_path).unwrap();
+    let mut idx = Index::load(&idx_path);
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(d.path().join("-p/s.jsonl"))
+        .unwrap();
+    writeln!(f, "{}", good(4)).unwrap();
+    writeln!(f, "not json").unwrap();
+    drop(f);
+    idx.refresh(d.path()).unwrap();
+    let a = &idx.files.values().next().unwrap().agg;
+    assert_eq!((a.skipped_lines, a.first_skipped_line), (1, Some(5)));
+}
