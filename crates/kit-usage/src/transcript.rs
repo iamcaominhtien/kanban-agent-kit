@@ -169,6 +169,12 @@ pub struct SessionAgg {
     /// Lines of the file that were not readable records (not JSON, or nested too deep).
     #[serde(default)]
     pub skipped_lines: u64,
+    /// Complete lines read so far (blank ones included), to name the first skipped line.
+    #[serde(default)]
+    pub lines_read: u64,
+    /// The 1-based number of the first line that could not be read as a record.
+    #[serde(default)]
+    pub first_skipped_line: Option<u64>,
     /// The last record of this session's own is a cost-state: Claude Code writes one when a session
     /// ends, so a recent file that ends this way is not running (build decision 8, "end marker").
     #[serde(default)]
@@ -285,11 +291,15 @@ impl SessionAgg {
                 line = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line); // a byte order mark
             }
             used += nl + 1;
+            self.lines_read += 1;
             match serde_json::from_slice::<Value>(line) {
                 Ok(v) => self.record(&v),
                 // an unreadable line is skipped, never fatal, and counted
                 Err(_) if line.iter().all(|b| b.is_ascii_whitespace()) => {}
-                Err(_) => self.skipped_lines += 1,
+                Err(_) => {
+                    self.skipped_lines += 1;
+                    self.first_skipped_line.get_or_insert(self.lines_read);
+                }
             }
         }
         self.offset += used as u64;

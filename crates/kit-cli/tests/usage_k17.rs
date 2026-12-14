@@ -250,6 +250,14 @@ fn skipped_lines_are_reported() {
     assert_eq!(v["skipped_lines"], 2);
     assert_eq!(v["sessions"][0]["skipped_lines"], 2);
     assert!(se(&o).contains("2 line(s)"), "{}", se(&o));
+    // the original file has `n` lines; the first bad one is the next
+    let n = std::fs::read_to_string(&p).unwrap().lines().count() - 2;
+    assert_eq!(v["warnings"][0]["first_line"], n + 1);
+    assert!(
+        se(&o).contains(&format!("the first is line {}", n + 1)),
+        "{}",
+        se(&o)
+    );
 }
 
 /// TC-13: report groups carry the count of parts without a price.

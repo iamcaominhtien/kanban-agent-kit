@@ -210,14 +210,15 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         let q = shell_quote(p);
         eprintln!("warning: cannot read {p}: it is not counted. Give yourself read access (chmod u+rX {q}) to count it.");
     }
-    let skipped_files: Vec<(String, u64)> = idx
+    let skipped_files: Vec<(String, u64, Option<u64>)> = idx
         .files
         .iter()
         .filter(|(_, e)| e.agg.skipped_lines > 0 && !e.deleted)
-        .map(|(k, e)| (k.clone(), e.agg.skipped_lines))
+        .map(|(k, e)| (k.clone(), e.agg.skipped_lines, e.agg.first_skipped_line))
         .collect();
-    for (f, n) in skipped_files.iter().take(10) {
-        eprintln!("warning: {n} line(s) of {f} could not be read as records and were skipped");
+    for (f, n, first) in skipped_files.iter().take(10) {
+        let at = first.map_or(String::new(), |l| format!(" (the first is line {l})"));
+        eprintln!("warning: {n} line(s) of {f} could not be read as records and were skipped{at}");
     }
     if skipped_files.len() > 10 {
         eprintln!(
@@ -240,7 +241,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             }
 
             if json_out {
-                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "unreadable_paths": stats.unreadable_paths, "skipped_lines": rows_skipped, "warnings": skipped_files.iter().map(|(f, n)| json!({"file": f, "kind": "skipped_lines", "lines": n})).collect::<Vec<_>>(), "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
+                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "unreadable_paths": stats.unreadable_paths, "skipped_lines": rows_skipped, "warnings": skipped_files.iter().map(|(f, n, first)| json!({"file": f, "kind": "skipped_lines", "lines": n, "first_line": first})).collect::<Vec<_>>(), "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
             } else {
                 println!(

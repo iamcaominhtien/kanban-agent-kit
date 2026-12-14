@@ -335,6 +335,11 @@ fn skipped_lines_are_counted() {
     );
     a.feed(text.as_bytes());
     assert_eq!(a.skipped_lines, 3);
+    assert_eq!(
+        a.first_skipped_line,
+        Some(4),
+        "blank lines count in the line number"
+    );
     assert_eq!(a.models["claude-sonnet-4-6"].input, 1);
 }
 
