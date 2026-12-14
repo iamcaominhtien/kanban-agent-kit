@@ -14,8 +14,10 @@ pub struct Insights {
     pub hooks_clean_rate: Option<f64>,
     pub hooks_ok: u64,
     pub hooks_failed: u64,
-    /// Share of finished sessions whose last assistant turn was not followed by a tool error or an
-    /// interrupt (build decision 10). Running sessions and sessions with no assistant turn are left out.
+    /// Share of finished sessions that ended cleanly (build decision 10): the last assistant turn is not
+    /// an API error, no tool call is left without a result, and no tool error, interrupt or failed hook
+    /// came after it. Running sessions, cut-off files and sessions with no assistant turn are left out
+    /// (the same rule as `ended_cleanly` in `usage sessions`).
     pub ended_cleanly_rate: Option<f64>,
     pub ended_cleanly: usize,
     pub finished_sessions: usize,
@@ -37,9 +39,11 @@ pub fn compute_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i
     }) {
         let a = &e.agg;
         n += 1;
-        if a.had_assistant && !crate::report::is_running(e, now_iso, window_s) {
+        if let Some(c) =
+            crate::report::ended_cleanly(e, crate::report::is_running(e, now_iso, window_s))
+        {
             finished += 1;
-            clean_end += (!a.pending_issue) as usize;
+            clean_end += c as usize;
         }
         calls += a.tool_calls;
         turns += a.user_turns;

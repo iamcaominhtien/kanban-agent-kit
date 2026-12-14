@@ -25,10 +25,21 @@ pub struct Price {
 /// - Haiku 5.5 is tiered by prompt length: the table holds the rate for prompts up to 100,000 tokens;
 ///   a request above that pays 5x as much, which the per-model totals cannot show, so such a session
 ///   is estimated low (a session with a cost-state record is exact and does not use this table).
+/// - The `from` dates below are not valid-from dates read from the page (it shows none): they only order
+///   rows of one model, so do not read them as the day a price began.
 /// - `claude-opus-4-20250514` style names (Opus 4 and 4.1) cost $15 / $75.
 pub const PRICES: &[Price] = &[
     Price {
         prefix: "claude-opus-4-1",
+        from: "2024-01-01",
+        input: 15.0,
+        output: 75.0,
+        cache_read: 1.5,
+        cache_write_5m: 18.75,
+        cache_write_1h: 30.0,
+    },
+    Price {
+        prefix: "claude-opus-4-0",
         from: "2024-01-01",
         input: 15.0,
         output: 75.0,
@@ -288,12 +299,21 @@ fn estimate_files<'a>(files: impl Iterator<Item = &'a Entry>) -> Option<f64> {
     sum
 }
 
+/// Did the session end cleanly (build decision 10)? None while it runs, when its last line is cut
+/// off, or when it has no assistant turn. The one rule for `usage sessions` and `usage insights`.
+pub(crate) fn ended_cleanly(e: &Entry, running: bool) -> Option<bool> {
+    let a = &e.agg;
+    (!running && a.had_assistant && e.size <= a.offset)
+        .then_some(!a.pending_issue && a.open_tools.is_empty())
+}
+
 /// The session's start: `startTime` of its cost-state (epoch ms), else its first record.
 fn session_start(a: &crate::transcript::SessionAgg) -> Option<String> {
     a.cost
         .as_ref()
         .and_then(|c| c.start_time_ms)
-        .and_then(|ms| chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms as i64))
+        .and_then(|ms| i64::try_from(ms).ok())
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
         .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
         .or_else(|| a.first_ts.clone())
 }
@@ -372,8 +392,7 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             running,
             sandbox: is_sandbox(a.cwd.as_deref()),
             skipped_lines: a.skipped_lines,
-            ended_cleanly: (!running && a.had_assistant && e.size <= a.offset)
-                .then_some(!a.pending_issue && !a.tool_pending),
+            ended_cleanly: ended_cleanly(e, running),
             orphan: false,
             date_suspect: session_start(a)
                 .as_deref()
@@ -415,6 +434,9 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
         for f in files {
             tokens.add(&main_total(f));
         }
+        let orphan_running = files
+            .iter()
+            .any(|f| is_running(f, now_iso, window_s) && f.finished != Some(true));
         let first_ts = files.iter().filter_map(|f| f.agg.first_ts.clone()).min();
         let last_ts = files.iter().filter_map(|f| f.agg.last_ts.clone()).max();
         let mut models = std::collections::BTreeSet::new();
@@ -433,12 +455,22 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             tokens_main: ModelTotals::default(),
             tokens,
             start_tokens: None,
-            cost: Cost {
-                note: Some("the main transcript was deleted: its cost-state is gone"),
-                price_table: None,
-                price_table_date: None,
-                usd: None,
-                source: "unknown",
+            cost: if orphan_running {
+                Cost {
+                    note: Some("the session is still running: its cost is not final yet"),
+                    price_table: None,
+                    price_table_date: None,
+                    usd: None,
+                    source: "pending",
+                }
+            } else {
+                Cost {
+                    note: Some("the main transcript was deleted: its cost-state is gone"),
+                    price_table: None,
+                    price_table_date: None,
+                    usd: None,
+                    source: "unknown",
+                }
             },
             agents: files.len(),
             lines_added: None,
@@ -446,9 +478,7 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             compactions: 0,
             deleted: true,
             // a subagent still writing, and not marked finished, is running even without its main file
-            running: files
-                .iter()
-                .any(|f| is_running(f, now_iso, window_s) && f.finished != Some(true)),
+            running: orphan_running,
             sandbox: is_sandbox(first.agg.cwd.as_deref()),
             skipped_lines: 0,
             ended_cleanly: None,
@@ -558,15 +588,36 @@ fn running_ids<'a>(
     now_iso: &str,
     window_s: i64,
 ) -> std::collections::BTreeSet<&'a str> {
-    idx.files
+    let mains: std::collections::BTreeSet<&str> = idx
+        .files
+        .values()
+        .filter(|e| !e.agg.is_subagent && e.agg.offset > 0)
+        .map(|e| e.agg.session_id.as_str())
+        .collect();
+    let mut out: std::collections::BTreeSet<&str> = idx
+        .files
         .values()
         .filter(|e| {
             !e.agg.is_subagent
+                && e.agg.offset > 0
                 && (include_sandbox || !is_sandbox(e.agg.cwd.as_deref()))
                 && is_running(e, now_iso, window_s)
         })
         .map(|e| e.agg.session_id.as_str())
-        .collect()
+        .collect();
+    // a subagent still writing without its main file (and not marked finished) is a running orphan
+    for e in idx.files.values().filter(|e| e.agg.is_subagent) {
+        if let Some(p) = e.parent_session.as_deref() {
+            if !mains.contains(p)
+                && (include_sandbox || !is_sandbox(e.agg.cwd.as_deref()))
+                && is_running(e, now_iso, window_s)
+                && e.finished != Some(true)
+            {
+                out.insert(p);
+            }
+        }
+    }
+    out
 }
 
 /// How many running sessions a report leaves out (their usage is not final).
@@ -582,7 +633,7 @@ pub fn totals_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i6
     let mains: BTreeMap<&str, &Entry> = idx
         .files
         .values()
-        .filter(|e| !e.agg.is_subagent)
+        .filter(|e| !e.agg.is_subagent && e.agg.offset > 0)
         .map(|e| (e.agg.session_id.as_str(), e))
         .collect();
     let running = running_ids(idx, true, now_iso, window_s);
@@ -708,7 +759,10 @@ pub fn cost_totals(idx: &Index, now_iso: &str, window_s: i64, include_sandbox: b
     let mut agent: BTreeMap<String, Acc> = BTreeMap::new();
     for e in idx.files.values().filter(|e| !e.agg.is_subagent) {
         let a = &e.agg;
-        if a.session_id.is_empty() || (!include_sandbox && is_sandbox(a.cwd.as_deref())) {
+        if a.session_id.is_empty()
+            || a.offset == 0 // nothing read: no session (its subagents are orphans)
+            || (!include_sandbox && is_sandbox(a.cwd.as_deref()))
+        {
             continue;
         }
         if is_running(e, now_iso, window_s) {

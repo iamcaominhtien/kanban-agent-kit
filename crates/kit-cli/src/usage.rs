@@ -219,6 +219,12 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     for (f, n) in skipped_files.iter().take(10) {
         eprintln!("warning: {n} line(s) of {f} could not be read as records and were skipped");
     }
+    if skipped_files.len() > 10 {
+        eprintln!(
+            "warning: and {} more files with skipped lines",
+            skipped_files.len() - 10
+        );
+    }
     match &a.what {
         UsageCmd::Sessions => {
             let now = now_iso();

@@ -92,14 +92,25 @@ fn is_api_error(v: &Value) -> bool {
                 }))
 }
 
-fn has_tool_use(v: &Value) -> bool {
+/// The ids of the tool calls an assistant record makes (ids only, never the input).
+fn tool_use_ids(v: &Value) -> Vec<String> {
     v.get("message")
         .and_then(|m| m.get("content"))
         .and_then(Value::as_array)
-        .is_some_and(|c| {
+        .map(|c| {
             c.iter()
-                .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+                .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+                .map(|b| {
+                    b.get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("?")
+                        .chars()
+                        .take(80)
+                        .collect()
+                })
+                .collect()
         })
+        .unwrap_or_default()
 }
 
 /// One `cost-state` record. The values are cumulative for the session so far.
@@ -171,7 +182,7 @@ pub struct SessionAgg {
     pub pending_issue: bool,
     /// The last assistant turn called a tool whose result never came (the process was killed mid-tool).
     #[serde(default)]
-    pub tool_pending: bool,
+    pub open_tools: Vec<String>,
     /// Bytes of complete lines already read.
     pub offset: u64,
     /// Notable moments for the Session timeline: (ISO time, kind). Kinds: "hook", "hook_failed",
@@ -324,7 +335,16 @@ impl SessionAgg {
                 self.had_assistant = true;
                 // an API error is written as a synthetic assistant turn: the error itself
                 self.pending_issue = is_api_error(v);
-                self.tool_pending = has_tool_use(v);
+                let ids = tool_use_ids(v);
+                if ids.is_empty() {
+                    self.open_tools.clear(); // a later turn without a call: the earlier calls were answered
+                } else {
+                    for id in ids {
+                        if self.open_tools.len() < 64 && !self.open_tools.contains(&id) {
+                            self.open_tools.push(id);
+                        }
+                    }
+                }
                 self.assistant(v)
             }
             "user" => self.user(v),
@@ -492,8 +512,11 @@ impl SessionAgg {
             b.get("type").and_then(Value::as_str) == Some("text")
                 && b.get("text").and_then(Value::as_str).is_some_and(marker)
         });
-        if !results.is_empty() {
-            self.tool_pending = false;
+        for r in &results {
+            match r.get("tool_use_id").and_then(Value::as_str) {
+                Some(id) => self.open_tools.retain(|o| o != id),
+                None => self.open_tools.clear(),
+            }
         }
         if errs > 0 || interrupted {
             self.pending_issue = true;

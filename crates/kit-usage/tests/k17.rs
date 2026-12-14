@@ -1021,3 +1021,177 @@ fn a_cost_state_start_time_and_unknown_model_flag_reach_the_row() {
     assert!(b.date_suspect, "startTime 0 is 1970");
     assert!(!b.has_unknown_model_cost);
 }
+
+fn tool_use_line(sid: &str, id: &str, ts: &str, tool_id: &str) -> String {
+    raw_assistant(
+        sid,
+        id,
+        ts,
+        "",
+        "claude-sonnet-4-6",
+        &format!(r#"[{{"type":"tool_use","id":"{tool_id}","name":"Bash","input":{{}}}}]"#),
+    )
+}
+
+fn tool_result_line(sid: &str, ts: &str, tool_id: &str) -> String {
+    format!(
+        r#"{{"type":"user","sessionId":"{sid}","timestamp":"{ts}","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{tool_id}","content":"ok"}}]}}}}"#
+    )
+}
+
+/// Advisor round 3 (1 and 4): `sessions` and `insights` share one `ended_cleanly` rule, and every
+/// parallel tool call needs its own result.
+#[test]
+fn insights_and_sessions_agree_and_parallel_calls_each_need_a_result() {
+    let d = tempfile::tempdir().unwrap();
+    // dangling call
+    write(
+        d.path(),
+        "-p/dang.jsonl",
+        &[tool_use_line("dang", "m1", "2026-11-01T10:00:00Z", "t1")],
+    );
+    // two parallel calls, only A answered
+    write(
+        d.path(),
+        "-p/par.jsonl",
+        &[
+            tool_use_line("par", "m2", "2026-11-01T10:00:00Z", "ta"),
+            tool_use_line("par", "m3", "2026-11-01T10:00:01Z", "tb"),
+            tool_result_line("par", "2026-11-01T10:00:02Z", "ta"),
+        ],
+    );
+    // both answered
+    write(
+        d.path(),
+        "-p/ok.jsonl",
+        &[
+            tool_use_line("ok", "m4", "2026-11-01T10:00:00Z", "tc"),
+            tool_use_line("ok", "m5", "2026-11-01T10:00:01Z", "td"),
+            tool_result_line("ok", "2026-11-01T10:00:02Z", "tc"),
+            tool_result_line("ok", "2026-11-01T10:00:03Z", "td"),
+        ],
+    );
+    // cut-off last line
+    let p = d.path().join("-p/cut.jsonl");
+    std::fs::write(
+        &p,
+        format!(
+            "{}\n{{\"type\":\"assistant\",\"sess",
+            rec(
+                "cut",
+                "m6",
+                "2026-11-01T10:00:00Z",
+                "claude-sonnet-4-6",
+                1,
+                "/w/p"
+            )
+        ),
+    )
+    .unwrap();
+    let idx = refreshed(d.path());
+    let now = "2026-11-02T00:00:00Z";
+    let rows = report::sessions(&idx, now, 120);
+    let get = |s: &str| {
+        rows.iter()
+            .find(|r| r.session_id == s)
+            .unwrap()
+            .ended_cleanly
+    };
+    assert_eq!(get("dang"), Some(false));
+    assert_eq!(get("par"), Some(false), "B has no result");
+    assert_eq!(get("ok"), Some(true));
+    assert_eq!(get("cut"), None);
+    let ins = kit_usage::insights::compute_at(&idx, true, now, 120);
+    assert_eq!(
+        (ins.finished_sessions, ins.ended_cleanly),
+        (3, 1),
+        "dang, par and ok count; cut is left out"
+    );
+}
+
+/// Advisor round 3 (2): an empty main is "no main" for every report, so its subagents are one orphan
+/// group, never a priced one and an unpriced one at once.
+#[test]
+fn an_empty_main_is_no_main_in_every_report() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("-p")).unwrap();
+    std::fs::write(d.path().join("-p/s1.jsonl"), b"").unwrap();
+    write(
+        d.path(),
+        "-p/s1/subagents/agent-a1.jsonl",
+        &[rec(
+            "s1",
+            "m1",
+            "2026-11-01T10:00:00Z",
+            "claude-sonnet-4-6",
+            1_000_000,
+            "/w/q",
+        )],
+    );
+    write(
+        d.path(),
+        "-p/s1/subagents/agent-a1.meta.json",
+        &["{\"agentType\":\"Explore\"}".to_string()],
+    );
+    let idx = refreshed(d.path());
+    let c = report::cost_totals(&idx, "2027-01-01T00:00:00Z", 120, true);
+    assert_eq!(
+        c.by_project.keys().collect::<Vec<_>>(),
+        vec!["/w/q"],
+        "no phantom group"
+    );
+    assert!(c.by_project["/w/q"].cost_usd.is_none());
+    assert_eq!(c.by_agent["Explore"].unpriced, 1);
+    assert!(
+        c.by_agent["Explore"].cost_usd.is_none(),
+        "not priced and unpriced at once"
+    );
+    let t = report::totals(&idx, true);
+    assert_eq!(t.by_project.keys().collect::<Vec<_>>(), vec!["/w/q"]);
+}
+
+/// Advisor round 3 (3): an orphan subagent that is still writing is running: out of the totals, `pending`.
+#[test]
+fn a_running_orphan_subagent_is_left_out_and_pending() {
+    let d = tempfile::tempdir().unwrap();
+    write(
+        d.path(),
+        "-p/gone/subagents/agent-a1.jsonl",
+        &[rec(
+            "gone",
+            "m1",
+            "2026-11-01T10:00:00Z",
+            "claude-sonnet-4-6",
+            500,
+            "/w/q",
+        )],
+    );
+    let idx = refreshed(d.path());
+    let now = "2026-11-01T10:00:30Z";
+    assert_eq!(report::running_excluded(&idx, true, now, 120), 1);
+    assert!(report::totals_at(&idx, true, now, 120)
+        .by_project
+        .is_empty());
+    let rows = report::sessions(&idx, now, 120);
+    assert!(rows[0].running && rows[0].cost.source == "pending");
+    // once it is old, it is counted again
+    let later = "2026-11-01T11:00:00Z";
+    assert_eq!(report::running_excluded(&idx, true, later, 120), 0);
+    assert_eq!(
+        report::totals_at(&idx, true, later, 120).by_project["/w/q"].input,
+        500
+    );
+}
+
+/// Advisor round 3 (nits): `claude-opus-4-0` is Opus 4 ($15 in), a huge `startTime` is not a real date.
+#[test]
+fn opus_4_0_is_priced_as_opus_4() {
+    let t = ModelTotals {
+        input: 1_000_000,
+        ..Default::default()
+    };
+    assert_eq!(
+        report::estimate_usd("claude-opus-4-0", "2026-11-01", &t),
+        Some(15.0)
+    );
+}
