@@ -4,6 +4,15 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.6.0] - 2026-12-14
+
+### Added
+
+- Add finish-rule, ownership and end-check, three opt-in options that help agents finish their work ([#11](https://github.com/iamcaominhtien/kanban-agent-kit/pull/11))
+- **jobs:** Setups, jobs, an inbox and a learner with CLI and TUI ([#12](https://github.com/iamcaominhtien/kanban-agent-kit/pull/12))
+
+  New: `kanban-kit setups`, `jobs` and `inbox` commands and the Jobs and Inbox tabs of the TUI. Set up a job (convert changed documents on commit, or let the learner propose lessons from your Claude Code sessions), see what it costs, and approve what it writes one proposal at a time. Nothing is written before you see it, and everything the kit adds can be removed again. See `docs/usage.md`.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
