@@ -928,7 +928,25 @@ impl App {
             return Action::Interrupt; // never writes
         }
         match self.mode.clone() {
-            Mode::Message(_) | Mode::Help | Mode::JobHistory(_) => self.mode = Mode::List,
+            Mode::Message(_) | Mode::Help => self.mode = Mode::List,
+            Mode::JobHistory(_) => {
+                // a long history scrolls; Esc, q or Enter close it
+                match k.code {
+                    KeyCode::Down | KeyCode::Char('j') => self.auto.history_scroll += 1,
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        self.auto.history_scroll = self.auto.history_scroll.saturating_sub(1)
+                    }
+                    KeyCode::PageDown => self.auto.history_scroll += 10,
+                    KeyCode::PageUp => {
+                        self.auto.history_scroll = self.auto.history_scroll.saturating_sub(10)
+                    }
+                    KeyCode::Home => self.auto.history_scroll = 0,
+                    _ => {
+                        self.auto.history_scroll = 0;
+                        self.mode = Mode::List;
+                    }
+                }
+            }
             Mode::Preview(_) => match k.code {
                 KeyCode::Char('y') => self.confirm(),
                 KeyCode::Char('n') | KeyCode::Esc => self.mode = Mode::List,
@@ -1053,6 +1071,7 @@ impl App {
                     KeyCode::Char(' ') if tab != 6 => self.toggle(),
                     KeyCode::Char('K') => self.kanban_switch(),
                     KeyCode::Char('U') if tab == 7 => self.toggle_bundle(true),
+                    KeyCode::Char('I') if tab == 7 => self.mode = Mode::SetupFile(String::new()),
                     KeyCode::Char('m') if tab == 3 => self.cycle_agent_model(),
                     KeyCode::Char('d') if tab == 3 => {
                         if let Some(name) = self.current_agent() {
@@ -1193,9 +1212,9 @@ impl App {
                 popup(
                     f,
                     rows[2],
-                    "Update a setup",
+                    "Install or update a setup",
                     Color::Cyan,
-                    &format!("Path of the setup file (same id as the installed setup): {buf}_\nEnter stages the update, Esc cancels"),
+                    &format!("Path of the setup file (an installed id is updated, a new id is installed): {buf}_\nEnter stages it, Esc cancels"),
                 );
             }
             Mode::JobBudget(buf) => {
@@ -2195,7 +2214,7 @@ impl App {
         ];
         let per_tab = vec![
             Line::from("  Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade"),
-            Line::from("  Bundles, a setup row: space removes it, U updates it from a file"),
+            Line::from("  Bundles: I install a setup file; setup row: space removes, U updates"),
             Line::from("  Jobs: space on/off, r run now, b budget, Enter history"),
             Line::from("  Inbox: space approve, x reject, e edit, D done by hand, f forget"),
         ];
@@ -2264,7 +2283,7 @@ impl App {
                 vec![],
             ),
             Mode::Help => (vec![], vec![]),
-            Mode::JobHistory(_) => (vec![("any key", "close")], vec![]),
+            Mode::JobHistory(_) => (vec![("Up/Down", "scroll"), ("Esc", "close")], vec![]),
             Mode::SetupFile(_) | Mode::JobBudget(_) => {
                 (vec![("Enter", "stage"), ("Esc", "cancel")], vec![])
             }
@@ -2291,6 +2310,7 @@ impl App {
                     7 => vec![
                         ("space", "install / remove"),
                         ("U", "upgrade"),
+                        ("I", "setup file"),
                         ("w", "apply"),
                         ("u/p", "scope"),
                     ],

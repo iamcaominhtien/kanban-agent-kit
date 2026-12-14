@@ -41,10 +41,15 @@ pub struct AutoState {
     /// Staged budget changes: (per run, per day) in US dollars.
     job_budget: BTreeMap<String, (Option<f64>, Option<f64>)>,
     inbox_acts: BTreeMap<u64, InboxAct>,
+    /// When each approval was staged: the time its record gets, so the preview and the write
+    /// show the same text.
+    inbox_at: BTreeMap<u64, String>,
     setup_acts: BTreeMap<String, SetupAct>,
     /// Set by `e`: the proposal to edit in `$EDITOR`; the main loop takes it.
     pub editor: Option<(u64, String)>,
     pub spawn: Spawner,
+    /// How many lines the open history view is scrolled.
+    pub history_scroll: u16,
 }
 
 impl AutoState {
@@ -60,8 +65,10 @@ impl AutoState {
             job_run: BTreeSet::new(),
             job_budget: BTreeMap::new(),
             inbox_acts: BTreeMap::new(),
+            inbox_at: BTreeMap::new(),
             setup_acts: BTreeMap::new(),
             editor: None,
+            history_scroll: 0,
             spawn: Box::new(|args: &[String]| {
                 let a: Vec<&str> = args.iter().map(String::as_str).collect();
                 crate::auto::spawn_detached(&a);
@@ -151,6 +158,7 @@ impl AutoState {
         self.job_run.clear();
         self.job_budget.clear();
         self.inbox_acts.clear();
+        self.inbox_at.clear();
         self.setup_acts.clear();
         self.invalidate();
     }
@@ -179,6 +187,7 @@ impl AutoState {
             match a {
                 InboxAct::Apply => ops.push(Op::LessonApply(kit_core::lesson::LessonApply {
                     item: it.clone(),
+                    at: self.inbox_at.get(id).cloned(),
                 })),
                 InboxAct::Forget => ops.push(Op::LessonRemove(kit_core::lesson::LessonRemove {
                     item: *id,
@@ -328,6 +337,10 @@ impl AutoState {
             self.items.len(),
             self.items.iter().filter(|i| i.status == "pending").count(),
             self.jobs.iter().map(|j| j.enabled).collect::<Vec<_>>(),
+            self.jobs
+                .iter()
+                .map(|j| kit_core::jobexec::running(env, &j.id).is_some())
+                .collect::<Vec<_>>(),
         );
         self.reload(env);
         let after = (
@@ -338,6 +351,10 @@ impl AutoState {
             self.items.len(),
             self.items.iter().filter(|i| i.status == "pending").count(),
             self.jobs.iter().map(|j| j.enabled).collect::<Vec<_>>(),
+            self.jobs
+                .iter()
+                .map(|j| kit_core::jobexec::running(env, &j.id).is_some())
+                .collect::<Vec<_>>(),
         );
         before != after
     }
@@ -602,6 +619,10 @@ impl App {
             }
         }
         self.auto.inbox_acts.insert(it.id, act);
+        self.auto.inbox_at.insert(
+            it.id,
+            kit_core::timeutil::iso(kit_core::timeutil::now_secs()),
+        );
     }
 
     /// `U` on a setup row, or Enter in the setup-file prompt.
@@ -643,11 +664,19 @@ impl App {
             allow_tracked_hook: false,
             replace: true,
         });
+        let installed = self.auto.setups.iter().any(|r| r["id"] == id.as_str());
         self.auto.setup_acts.insert(
             id.clone(),
             SetupAct::Update(Box::new(op), path.display().to_string()),
         );
-        self.mode = Mode::List;
+        self.mode = if installed {
+            Mode::List
+        } else {
+            Mode::Message(format!(
+                "staged: install of setup {id} from {} (w shows what it writes, y writes it)",
+                path.display()
+            ))
+        };
     }
 
     /// Space on a setup row: stage (or unstage) its removal.
@@ -1245,10 +1274,19 @@ impl App {
             self.auto.runs.iter().filter(|r| r.job == id).collect();
         runs.reverse();
         let total: f64 = runs.iter().map(|r| r.cost_usd).sum();
+        let today = kit_core::timeutil::day(kit_core::timeutil::now_secs());
+        let today_total: f64 = runs
+            .iter()
+            .filter(|r| r.started.starts_with(&today))
+            .map(|r| r.cost_usd)
+            .sum();
         let title = Line::from(vec![
             Span::styled(format!(" History: {id} "), st_bold()),
             Span::styled(
-                format!(" {} run(s), ${total:.4} in all ", runs.len()),
+                format!(
+                    " {} run(s), ${total:.4} in all, today ${today_total:.4} ",
+                    runs.len()
+                ),
                 st_dim(),
             ),
         ]);
@@ -1256,7 +1294,7 @@ impl App {
         let mut lines: Vec<Line> = Vec::new();
         if runs.is_empty() {
             lines.push(Line::styled(
-                "No runs yet. In the Jobs tab, r stages one and w starts it.",
+                "no runs yet. In the Jobs tab, r stages one and w starts it.",
                 st_dim(),
             ));
         }
@@ -1302,6 +1340,7 @@ impl App {
         f.render_widget(
             Paragraph::new(lines)
                 .wrap(Wrap { trim: false })
+                .scroll((self.auto.history_scroll, 0))
                 .block(panel(title).padding(Padding::horizontal(1))),
             area,
         );

@@ -1105,7 +1105,10 @@ pub fn run_inbox(cli: &Cli, c: &InboxCmd) -> R {
         InboxCmd::Apply { id, yes } => {
             let eng = engine(cli)?;
             let it = inbox::get(&eng.env, *id)?;
-            let op = Op::LessonApply(kit_core::lesson::LessonApply { item: it.clone() });
+            let op = Op::LessonApply(kit_core::lesson::LessonApply {
+                item: it.clone(),
+                at: None,
+            });
             match confirm_and_run(cli, &eng, &[op], "inbox-apply", &id.to_string(), "", *yes) {
                 Ok(()) => {
                     if !cli.dry_run && it.status == "pending" {

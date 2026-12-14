@@ -24,6 +24,10 @@ pub fn block_id(item: u64) -> String {
 #[derive(Clone, Debug)]
 pub struct LessonApply {
     pub item: Item,
+    /// The time written into the record (ISO, UTC). A caller that shows a preview before it
+    /// writes fixes it when the proposal is approved, so the preview and the write are the same
+    /// text; `None` takes the time of the write.
+    pub at: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -124,6 +128,13 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
                 add_exclude(docs, OWNER, &ex, &line, notes, &mut art, false)?;
             }
             let bid = block_id(item.id);
+            if recs.iter().any(|r| r["block"] == bid.as_str()) {
+                return Err(KitError::User(format!(
+                    "proposal {} is already applied: its block {bid} is in {}",
+                    item.id,
+                    file.display()
+                )));
+            }
             let td = docs.text(&file)?;
             let cur = td.new.clone().unwrap_or_default();
             // a file an earlier lesson already wrote into keeps what that lesson recorded: a
@@ -151,7 +162,7 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
                 "sha": added.body_sha, "prefix": added.prefix, "file_existed": existed,
                 "category": item.category, "job": item.job,
                 "setup": crate::jobs::load(env, &item.job).ok().and_then(|j| j.setup),
-                "applied_at": timeutil::iso(timeutil::now_secs()),
+                "applied_at": a.at.clone().unwrap_or_else(|| timeutil::iso(timeutil::now_secs())),
                 "exclude": art,
             }));
             set_records(docs, recs)?;

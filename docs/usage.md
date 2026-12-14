@@ -160,7 +160,27 @@ The setup file is JSON:
   - Outside git the file goes in the project folder, with no exclude line.
 - Approving a proposal writes it once; applying it again says "already applied". `setups remove` keeps approved lessons because they are yours; `inbox forget ID` or `setups remove ID --lessons` takes them out.
 - TUI, Inbox tab: space or `a` approves (stages the write), `x` rejects, `e` edits in `$EDITOR`, `D` marks done, `f` forgets an applied lesson, `w` shows the diff, `y` writes. The detail shows the quote and turn, the destination and the text.
-- TUI, Bundles tab, a setup row: space stages its removal, `U` asks for a setup file and stages the update. The preview lists the hook lines, schedule records and every edited block that is kept.
+- TUI, Bundles tab: `I` asks for a setup file and stages its install (or its update when the id is installed); on a setup row, space stages its removal and `U` stages an update. The preview lists the hook lines, schedule records and every edited block that is kept.
+
+### Which CLI command has a TUI path
+
+| CLI | TUI |
+|---|---|
+| `jobs list`, `jobs show` | Jobs tab: table (starts, next run, last run, cost) and the detail under it |
+| `jobs run ID` | Jobs tab, `r` stages it, `w` shows what it reads and may cost, `y` starts it detached; a running job shows `running now` and a second start is refused in a popup |
+| `jobs enable`, `jobs disable` | Jobs tab, space |
+| `jobs budget` | Jobs tab, `b` (type the most per run and per day) |
+| `jobs history` | Jobs tab, Enter; Up, Down, PageUp, PageDown scroll, Esc closes |
+| `jobs rm ID` | Bundles tab: remove the setup row that holds the job (a job with no setup is removed by the CLI only) |
+| `jobs tick`, `jobs fire` | CLI only: a hook or a script calls them, nobody presses them |
+| `setups list`, `setups show` | Bundles tab: setup rows and their detail |
+| `setups update FILE` | Bundles tab, `U` on a setup row |
+| `setups remove ID` | Bundles tab, space on a setup row; the preview lists hook lines, schedule records and kept text |
+| `setups install FILE` | Bundles tab, `I` (type the path; an installed id is updated, a new one installed) |
+| `setups purge` | CLI only |
+| `inbox list`, `inbox show` | Inbox tab |
+| `inbox apply`, `reject`, `done`, `forget`, `edit` | Inbox tab: space or `a`, `x`, `D`, `f`, `e` |
+| `doctor` | CLI only |
 
 ### `doctor`
 

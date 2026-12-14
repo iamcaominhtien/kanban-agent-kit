@@ -467,7 +467,7 @@ fn every_new_screen_fits_80x24_and_110x30_and_the_help_lists_the_keys() {
     for k in [
         "Jobs: space on/off, r run now",
         "Inbox: space approve, x reject, e edit",
-        "setup row: space removes it",
+        "I install a setup file; setup row: space removes",
     ] {
         assert!(help.contains(k), "{k}\n{help}");
     }
@@ -606,4 +606,149 @@ fn a_setup_removal_preview_lists_what_is_kept_because_you_edited_it() {
             .contains("/CLAUDE.local.md"),
         "the file with your text stays hidden from git"
     );
+}
+
+#[test]
+fn y_after_a_slow_preview_still_writes_the_previewed_text() {
+    let t = t();
+    t.job_setup();
+    t.item("Never rename files.", "personal-project");
+    let mut app = t.app();
+    tab_to(&mut app, 9);
+    press(&mut app, " ");
+    press(&mut app, "w");
+    // a second later the clock has moved: the record's time must not make the text differ
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    press(&mut app, "y");
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        !s.contains("changed since the last preview"),
+        "the preview is the write: {s}"
+    );
+    assert!(fs::read_to_string(t.sb.proj().join("CLAUDE.local.md"))
+        .unwrap()
+        .contains("Never rename files."));
+}
+
+#[test]
+fn a_long_history_scrolls_and_escape_closes_it() {
+    let t = t();
+    t.job_setup();
+    for i in 0..40 {
+        let mut r = RunRecord::begin("daily-learn", "tick");
+        r.finish("ok", format!("run number {i}"));
+        jobrun::append_run(&t.env, &r).unwrap();
+    }
+    let mut app = t.app();
+    tab_to(&mut app, 8);
+    app.on_key(key(KeyCode::Enter));
+    let top = text(&render(&mut app, 80, 24));
+    assert!(
+        top.contains("run number 39") && !top.contains("run number 0\n"),
+        "{top}"
+    );
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::PageDown));
+    }
+    let down = text(&render(&mut app, 80, 24));
+    assert_ne!(top, down, "the view moved");
+    assert!(top.contains("today $"), "today's total in the title: {top}");
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::List));
+}
+
+#[test]
+fn i_installs_a_new_setup_from_a_file_after_the_preview_and_y() {
+    let t = t();
+    let file = t.sb.dir.path().join("note.json");
+    fs::write(
+        &file,
+        json!({"id":"note-setup","version":"1","description":"d","artifacts":[
+            {"kind":"file","path":".kk/hello.txt","text":"hello\n"}]})
+        .to_string(),
+    )
+    .unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 7);
+    press(&mut app, "I");
+    assert!(matches!(app.mode, Mode::SetupFile(_)));
+    press(&mut app, file.to_str().unwrap());
+    app.on_key(key(KeyCode::Enter));
+    let m = text(&render(&mut app, 110, 30));
+    assert!(m.contains("install of setup note-setup"), "{m}");
+    assert!(
+        !t.sb.proj().join(".kk/hello.txt").exists(),
+        "staging writes nothing"
+    );
+    app.on_key(key(KeyCode::Char('x')));
+    assert_eq!(app.pending_count(), 1);
+    press(&mut app, "w");
+    let pv = text(&render(&mut app, 110, 30));
+    assert!(pv.contains("hello.txt"), "{pv}");
+    assert!(!t.sb.proj().join(".kk/hello.txt").exists());
+    press(&mut app, "y");
+    assert!(t.sb.proj().join(".kk/hello.txt").exists());
+    assert_eq!(kit_core::setup::read_records(&t.env).unwrap().len(), 1);
+}
+
+#[test]
+fn forty_items_long_ids_and_tiny_terminals_do_not_overflow_or_panic() {
+    let t = t();
+    t.job_setup();
+    for i in 0..40 {
+        t.item(
+            &format!("Rule number {i} with Tiếng Việt có dấu 😀 日本語"),
+            "personal-project",
+        );
+    }
+    let mut app = t.app();
+    for tab in [8usize, 9, 7] {
+        while app.tab != tab {
+            app.on_key(key(KeyCode::Tab));
+        }
+        for (w, h) in [(80u16, 24u16), (110, 30), (20, 5), (1, 1)] {
+            for _ in 0..3 {
+                app.on_key(key(KeyCode::PageDown));
+            }
+            let b = render(&mut app, w, h);
+            let s = text(&b);
+            assert!(s.lines().count() <= h as usize, "{w}x{h}");
+            assert!(
+                s.lines().all(|l| l.chars().count() <= w as usize * 2),
+                "{w}x{h}"
+            );
+        }
+    }
+    // the cursor stays in view in the long inbox
+    while app.tab != 9 {
+        app.on_key(key(KeyCode::Tab));
+    }
+    for _ in 0..39 {
+        app.on_key(key(KeyCode::Down));
+    }
+    let s = text(&render(&mut app, 80, 24));
+    assert!(s.contains("Rule number") && s.contains("row 40/40"), "{s}");
+}
+
+#[test]
+fn a_proposal_the_cli_applied_meanwhile_is_not_written_a_second_time() {
+    let t = t();
+    t.job_setup();
+    let id = t.item("Never rename files.", "personal-project");
+    let mut app = t.app();
+    tab_to(&mut app, 9);
+    let _ = text(&render(&mut app, 110, 30)); // the TUI has read the item as pending
+                                              // the CLI applies it while the TUI shows it
+    let item = inbox::get(&t.env, id).unwrap();
+    Engine::new(t.env.clone())
+        .apply_ops(&[Op::LessonApply(kit_core::lesson::LessonApply {
+            item,
+            at: None,
+        })])
+        .unwrap();
+    press(&mut app, " ");
+    press(&mut app, "w");
+    press(&mut app, "y");
+    let body = fs::read_to_string(t.sb.proj().join("CLAUDE.local.md")).unwrap();
+    assert_eq!(body.matches("kanban-kit:begin").count(), 1, "{body}");
 }
