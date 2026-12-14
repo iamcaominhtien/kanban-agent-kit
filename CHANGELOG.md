@@ -36,6 +36,10 @@ pull requests (see CONTRIBUTING.md).
   - New skill `kk-breakdown` in `lean-agents` 2.4.0: breaks a ticket that is ready into a story with child tickets or one task with sub-tasks, asks in detail when the ticket is not clear enough to split, writes each piece so a newcomer can build it (with diagrams, screenshots and data where they help), has an adviser review the plan, and ships it with `kk-ship` if you agree.
   - `kk-ship` now skips its planning phase when you picked "Create and ship" in `kk-breakdown`: the questions and the approval happen once, in `kk-breakdown`, and `kk-ship` goes straight to building. The choice is written in the ticket's work log, so a later session finds it.
 
+- **kk-idea:** Agree a brief with the user first, then research against it and reply with the answer ([#15](https://github.com/iamcaominhtien/kanban-agent-kit/pull/15))
+
+  - `lean-agents` 2.5.0: `kk-idea` first agrees a short brief with you (what the result is for, your quality bar, what you already ruled out) and waits for your answer before any research. The research follows that brief and does not reopen your constraints. The report and the last reply open with the answer you asked for; the list of searches and sources moves to an appendix. Upgrade with `kanban-kit install lean-agents --scope user` (or the scope you installed it at). A scripted run (`claude -p`) should say in its prompt to go on without asking.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
