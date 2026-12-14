@@ -97,7 +97,7 @@ fn artifact_from(v: &Value) -> Result<Artifact> {
             note: v.get("note").and_then(Value::as_str).unwrap_or("").to_string(),
         }),
         other => Err(KitError::User(format!(
-            "invalid setup file: unknown artifact kind {other:?}: expected block, exclude, git-hook, job or schedule-record"
+            "invalid setup file: unknown artifact kind {other:?}: expected block, exclude, file, git-hook, job or schedule-record"
         ))),
     }
 }

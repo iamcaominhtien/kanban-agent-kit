@@ -36,6 +36,7 @@ kanban-kit doctor                                    # check the kit's own recor
 | `agent`, `subagent-model`, `limits` | Subagent models, deny lists and per-session caps (user or project) |
 | `kanban skill` / `kanban mcp`, `kb` | Work a Kanban board by skill + CLI or by MCP |
 | `memory`, `doctor` | Your CLAUDE.md files; the kit's records |
+| `setups`, `jobs`, `inbox` | Small reversible flows (a git hook, a job), jobs that run by themselves with a budget and a history, and an inbox of proposals the learner makes from your finished sessions, for you to approve one by one |
 
 `--scope user|project` (default project), `--shared`, `--dry-run`, `--json`. Every command, flag and the TUI keys: [docs/usage.md](docs/usage.md).
 
