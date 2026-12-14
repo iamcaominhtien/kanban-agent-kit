@@ -1363,7 +1363,7 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         assert!(t.contains(choice), "the question lacks {choice}");
     }
     for rule in [
-        "Do not create anything on the board before the user picks one of the first two",
+        "Do not create tickets, items or pages on the board before the user picks one of the first two",
         "A question that is not answered yet is not a yes",
         "This skill does not build anything itself",
         // what kk-ship needs approved is decided in this plan, so "Create and ship" is its go
@@ -1379,6 +1379,117 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
     ] {
         assert!(t.contains(rule), "the skill lacks: {rule}");
     }
+}
+
+#[test]
+fn kk_breakdown_writes_each_piece_so_a_newcomer_can_build_it() {
+    let t = breakdown_text(&sb());
+    let w = section(&t, "## 4. Write each piece so anyone can build it");
+    assert!(
+        w.contains("someone who has seen neither this conversation nor the code can build the piece from its ticket alone"),
+        "{w}"
+    );
+    for part in [
+        "**Why:**",
+        "**Where:**",
+        "**Steps:**",
+        "**Examples:**",
+        "**Edge cases:**",
+        "**Do not touch:**",
+        "**Criteria:**",
+        "**Links:**",
+    ] {
+        assert!(w.contains(part), "the ticket draft lacks {part}");
+    }
+    // pictures, files and pages where words are hard to follow
+    for kind in [
+        "**A diagram**",
+        "**A screenshot**",
+        "**A sample data file**",
+        "**A longer text**",
+    ] {
+        assert!(w.contains(kind), "no {kind}");
+    }
+    assert!(w.contains("diagram-guide.md"), "{w}");
+    assert!(w.contains("no \"it\", \"as discussed\""), "{w}");
+    assert!(
+        w.contains("Fix every place where they would have to ask"),
+        "{w}"
+    );
+    // the drafts become the tickets, with their pictures
+    let board = section(&t, "## 8. Put it on the board");
+    assert!(board.contains("its draft as the description"), "{board}");
+    assert!(board.contains("kb attach"), "{board}");
+    // one task keeps the user's own text: the draft never replaces it
+    assert!(board.contains("never put the draft in alone"), "{board}");
+    assert!(board.contains("\"Original request\""), "{board}");
+    // copied from the raw answer: the default view cuts the description at 300 characters
+    assert!(board.contains("`kb show KEY --full`"), "{board}");
+    assert!(!board.contains("from `kb show KEY --only desc`"), "{board}");
+    assert!(
+        board.contains("check the original is there unchanged"),
+        "{board}"
+    );
+    // the page has a section per piece for its pictures
+    assert!(t.contains("**One `##` section per piece,**"), "{t}");
+    // pictures go on the plan page (a ticket does not show a diagram), data files on the ticket
+    assert!(
+        w.contains("Pictures live on the plan's Docs page, in a section named after the piece"),
+        "{w}"
+    );
+    assert!(
+        board.contains("kb upload FILE --page PAGE --section S"),
+        "{board}"
+    );
+    // drafts live where a later session finds them
+    assert!(w.contains("`kb workspace KEY`"), "{w}");
+    assert!(
+        !t.contains("temp folder"),
+        "drafts must not live in a temp folder"
+    );
+    // the read-back shows the descriptions it compares with the drafts
+    assert!(board.contains("--only ac,tasks,links"), "{board}");
+    assert!(
+        board.contains("its whole description against the draft"),
+        "{board}"
+    );
+}
+
+#[test]
+fn kk_breakdown_has_an_advisor_review_the_plan_before_the_user_sees_it() {
+    let t = breakdown_text(&sb());
+    let r = section(&t, "## 6. Have it reviewed before the user sees it");
+    assert!(
+        r.contains("Start `kk-advisor` on it before you show it to the user"),
+        "{r}"
+    );
+    // a cold read: the drafts, not the conversation or the builder's opinion
+    assert!(
+        r.contains("not this conversation, and not your opinion of the plan"),
+        "{r}"
+    );
+    for check in [
+        "**Gaps:**",
+        "**Ambiguity:**",
+        "**Checks:**",
+        "**Coverage:**",
+        "**Order and overlap:**",
+        "**Pictures:**",
+    ] {
+        assert!(r.contains(check), "the review lacks {check}");
+    }
+    assert!(r.contains("Fix every finding"), "{r}");
+    assert!(
+        r.contains("send the changed parts back to the same advisor once"),
+        "{r}"
+    );
+    // the review comes before the question to the user, and the user sees what it found
+    assert!(t.find("## 6. Have it reviewed").unwrap() < t.find("## 7. Ask the user").unwrap());
+    let ask = section(&t, "## 7. Ask the user");
+    assert!(
+        ask.contains("what the review found and how each finding was fixed"),
+        "{ask}"
+    );
 }
 
 /// Every `kb` command the skill names is one the kanban-ticket skill documents, and each flag
@@ -1445,7 +1556,7 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "one place in kk-ship handles it"
     );
     let t = breakdown_text(&sb);
-    let plan = section(&t, "## 4. Write the plan");
+    let plan = section(&t, "## 5. Write the plan");
     for item in [
         "**Interface:**",
         "model and effort",
