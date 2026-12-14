@@ -740,3 +740,60 @@ fn an_unreadable_transcript_is_counted_and_reported() {
     let ok = usage_json(&sb, &[], &["sessions"]);
     assert_eq!(ok["unreadable_files"], 0);
 }
+
+/// KAK-17 TC-50, TC-52, TC-89: a corrupt index is kept as `.bad`, an index that cannot be saved is a
+/// warning and not a failure, and every `--json` answer of `usage` carries `schema`.
+#[cfg(unix)]
+#[test]
+fn a_corrupt_index_is_kept_a_read_only_index_folder_only_warns_and_all_json_has_a_schema() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sb::new();
+    let f = fixtures();
+    let idx = sb.dir.path().join("idx.json");
+    std::fs::write(&idx, "{ not json").unwrap();
+    let v = sb.json(&[
+        "usage",
+        "--projects",
+        f.to_str().unwrap(),
+        "--index",
+        idx.to_str().unwrap(),
+        "--json",
+        "sessions",
+    ]);
+    assert_eq!(v["schema"], 1);
+    assert_eq!(
+        std::fs::read(sb.dir.path().join("idx.json.bad")).unwrap(),
+        b"{ not json"
+    );
+    // an index in a folder that cannot be written
+    let ro = sb.dir.path().join("ro");
+    std::fs::create_dir_all(&ro).unwrap();
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let o = sb.run(&[
+        "usage",
+        "--projects",
+        f.to_str().unwrap(),
+        "--index",
+        ro.join("i.json").to_str().unwrap(),
+        "--json",
+        "sessions",
+    ]);
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(o.status.success(), "{}", se(&o));
+    assert!(se(&o).contains("could not save the index"), "{}", se(&o));
+    for cmd in [&["context"][..], &["ai", "quote"][..], &["loaded"][..]] {
+        let mut a = vec![
+            "usage",
+            "--projects",
+            f.to_str().unwrap(),
+            "--no-index",
+            "--json",
+        ];
+        a.extend_from_slice(cmd);
+        let o = sb.run(&a);
+        if o.status.success() {
+            let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+            assert_eq!(v["schema"], 1, "{cmd:?}");
+        }
+    }
+}

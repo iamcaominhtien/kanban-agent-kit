@@ -49,17 +49,27 @@ pub struct RefreshStats {
 
 impl Index {
     pub fn load(path: &Path) -> Index {
-        match std::fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Index>(&b).ok())
+        let bytes = std::fs::read(path).ok();
+        match bytes
+            .as_deref()
+            .and_then(|b| serde_json::from_slice::<Index>(b).ok())
         {
             Some(i) if i.version == INDEX_VERSION => i,
-            _ => Index {
-                version: INDEX_VERSION,
-                root: String::new(),
-                tz: String::new(),
-                files: BTreeMap::new(),
-            }, // missing or corrupt: rebuild
+            _ => {
+                // missing: start empty. Corrupt or from another version: keep the file as `.bad`
+                // (the next save replaces it), then rebuild.
+                if bytes.is_some() {
+                    let mut bad = path.as_os_str().to_owned();
+                    bad.push(".bad");
+                    let _ = std::fs::copy(path, bad);
+                }
+                Index {
+                    version: INDEX_VERSION,
+                    root: String::new(),
+                    tz: String::new(),
+                    files: BTreeMap::new(),
+                }
+            }
         }
     }
 

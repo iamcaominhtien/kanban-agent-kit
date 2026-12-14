@@ -18,12 +18,24 @@ pub struct Row {
     pub controllable: String,
 }
 
-/// How a tool name spells an MCP server: `mcp__<server>__<tool>`, non-alphanumerics become `_`.
+/// How a tool name spells an MCP server: `mcp__<server>__<tool>`. Claude Code keeps letters,
+/// digits, `_` and `-` (real calls read `mcp__computer-use__...`); anything else becomes `_`.
 fn mcp_key(server: &str) -> String {
     server
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
+}
+
+/// A plugin is listed as `name@marketplace`; its skills and tools are named after `name`.
+fn plugin_name(name: &str) -> &str {
+    name.split('@').next().unwrap_or(name)
 }
 
 /// Calls per tool name, skill name and agent type over every transcript in the index.
@@ -67,12 +79,13 @@ pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
                         .sum()
                 }
                 Kind::Plugin => {
+                    let pn = plugin_name(&i.name);
                     let sk: u64 = skills
                         .iter()
-                        .filter(|(k, _)| k.starts_with(&format!("{}:", i.name)))
+                        .filter(|(k, _)| k.starts_with(&format!("{pn}:")))
                         .map(|(_, v)| v)
                         .sum();
-                    let p = format!("mcp__plugin_{}_", mcp_key(&i.name));
+                    let p = format!("mcp__plugin_{}_", mcp_key(pn));
                     sk + tools
                         .iter()
                         .filter(|(k, _)| k.starts_with(&p))
@@ -157,12 +170,37 @@ mod tests {
         let r = loaded_vs_used(
             &[
                 item(Kind::Skill, "review"),
-                item(Kind::Mcp, "my-server"),
+                item(Kind::Mcp, "my server"),
                 item(Kind::Mcp, "my_server"),
             ],
             &i2,
         );
         assert_eq!(r[0].used, 1);
         assert!(r[1].ambiguous && r[2].ambiguous);
+    }
+
+    #[test]
+    fn hyphenated_servers_and_marketplace_plugins_are_credited() {
+        // real tool names keep the hyphen: mcp__computer-use__screenshot
+        let mut e = Entry::default();
+        e.agg
+            .tools
+            .insert("mcp__computer-use__screenshot".into(), 3);
+        e.agg
+            .tools
+            .insert("mcp__plugin_design_figma__get".into(), 2);
+        e.agg.skills_used.insert("design:critique".into(), 4);
+        let mut idx = Index::default();
+        idx.files.insert("p/c.jsonl".into(), e);
+        let r = loaded_vs_used(
+            &[
+                item(Kind::Mcp, "computer-use"),
+                item(Kind::Plugin, "design@claude-plugins"),
+            ],
+            &idx,
+        );
+        assert_eq!(r[0].used, 3);
+        assert_eq!(r[1].used, 6);
+        assert!(!r[0].ambiguous);
     }
 }

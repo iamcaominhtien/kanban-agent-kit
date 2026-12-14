@@ -142,7 +142,10 @@ impl SessionAgg {
     pub fn feed(&mut self, chunk: &[u8]) -> usize {
         let mut used = 0;
         while let Some(nl) = chunk[used..].iter().position(|b| *b == b'\n') {
-            let line = &chunk[used..used + nl];
+            let mut line = &chunk[used..used + nl];
+            if self.offset == 0 && used == 0 {
+                line = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line); // a byte order mark
+            }
             used += nl + 1;
             if let Ok(v) = serde_json::from_slice::<Value>(line) {
                 self.record(&v);
@@ -344,7 +347,7 @@ impl SessionAgg {
         let Some(total) = v.get("totalCostUSD").and_then(Value::as_f64) else {
             return; // no readable total: not a cost record
         };
-        if !total.is_finite() || total < 0.0 {
+        if !total.is_finite() || !(0.0..=1.0e9).contains(&total) {
             return; // a record that is not a cost: the session keeps its last good one
         }
         let mut c = CostState {
@@ -610,5 +613,18 @@ mod tests {
 "#,
         );
         assert!(a.cost.is_none(), "{:?}", a.cost);
+    }
+
+    #[test]
+    fn a_byte_order_mark_on_the_first_line_and_an_absurd_cost_do_not_lose_the_record() {
+        let mut a = SessionAgg::default();
+        let mut text = vec![0xEF, 0xBB, 0xBF];
+        text.extend_from_slice(asst("m1", 4).as_bytes());
+        text.push(b'\n');
+        text.extend_from_slice(br#"{"type":"cost-state","sessionId":"s1","totalCostUSD":1e308}"#);
+        text.push(b'\n');
+        a.feed(&text);
+        assert_eq!(a.models["claude-sonnet-5-5"].output, 4);
+        assert!(a.cost.is_none());
     }
 }

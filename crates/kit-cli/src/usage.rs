@@ -127,7 +127,13 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     };
     let stats = idx.refresh(&root).map_err(io)?;
     if !a.no_index {
-        idx.save(&idx_path).map_err(io)?;
+        if let Err(e) = idx.save(&idx_path) {
+            // the index is a cache: a folder that cannot be written is no reason to refuse the report
+            eprintln!(
+                "warning: could not save the index at {}: {e}",
+                idx_path.display()
+            );
+        }
     }
     match &a.what {
         UsageCmd::Sessions => {
@@ -245,7 +251,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                     json!({ "schema": 1, "limit": store.limit, "comparison": store.compare(ab[0], ab[1]).ok_or_else(|| KitError::User(format!("no run {} or {}: list them with `usage context`", ab[0], ab[1])))? })
                 }
                 None => {
-                    json!({ "limit": store.limit, "runs": store.runs.iter().map(|r| json!({"id": r.id, "at": r.at, "label": r.label, "tokens": r.tokens, "over_limit": store.limit_state(r.tokens).over})).collect::<Vec<_>>() })
+                    json!({ "schema": 1, "limit": store.limit, "runs": store.runs.iter().map(|r| json!({"id": r.id, "at": r.at, "label": r.label, "tokens": r.tokens, "over_limit": store.limit_state(r.tokens).over})).collect::<Vec<_>>() })
                 }
             };
             println!("{}", serde_json::to_string_pretty(&out).unwrap());
@@ -433,7 +439,7 @@ fn ai(
                 model.as_str()
             };
             let q = ai::quote(t.len(), ai::TOKENS_PER_SESSION, full, today);
-            println!("{}", serde_json::to_string_pretty(&json!({ "opt_in": ai_enabled(home), "model": full, "quote": q, "sends": ai::WHAT_IS_SENT, "note": "estimate; nothing was run" })).unwrap());
+            println!("{}", serde_json::to_string_pretty(&json!({ "schema": 1, "opt_in": ai_enabled(home), "model": full, "quote": q, "sends": ai::WHAT_IS_SENT, "note": "estimate; nothing was run" })).unwrap());
         }
         AiCmd::Run { n, model, yes } => {
             ai::require_opt_in(&ai::AiSettings {
