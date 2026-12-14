@@ -2237,8 +2237,7 @@ impl App {
         ];
         let changing = vec![
             k("space", "toggle the row (Bundles: install or remove)"),
-            k("K", "Kanban: both, skill only, MCP only"),
-            k("A", "Open the usage monitor window"),
+            k("K,  A", "Kanban: both, skill, MCP;  A: usage window"),
             k("u / p,  s", "user / project scope;  sort tokens / name"),
             k("/", "filter (Enter keep, Esc clear)"),
             k(
