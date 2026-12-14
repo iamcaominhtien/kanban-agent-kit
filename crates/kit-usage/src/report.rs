@@ -501,7 +501,7 @@ pub fn orphan_subagents(idx: &Index) -> usize {
     let mains: std::collections::BTreeSet<&str> = idx
         .files
         .values()
-        .filter(|e| !e.agg.is_subagent)
+        .filter(|e| !e.agg.is_subagent && e.agg.offset > 0)
         .map(|e| e.agg.session_id.as_str())
         .collect();
     idx.files

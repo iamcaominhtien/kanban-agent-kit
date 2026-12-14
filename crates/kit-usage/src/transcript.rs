@@ -180,9 +180,12 @@ pub struct SessionAgg {
     /// interrupt or a failed hook: the session did not end cleanly.
     #[serde(default)]
     pub pending_issue: bool,
-    /// The last assistant turn called a tool whose result never came (the process was killed mid-tool).
+    /// The ids of the tool calls that have no result yet (the process was killed mid-tool leaves some).
     #[serde(default)]
     pub open_tools: Vec<String>,
+    /// The id of the message that opened the calls: later blocks of the same message do not close them.
+    #[serde(default)]
+    pub open_msg: Option<String>,
     /// Bytes of complete lines already read.
     pub offset: u64,
     /// Notable moments for the Session timeline: (ISO time, kind). Kinds: "hook", "hook_failed",
@@ -336,9 +339,18 @@ impl SessionAgg {
                 // an API error is written as a synthetic assistant turn: the error itself
                 self.pending_issue = is_api_error(v);
                 let ids = tool_use_ids(v);
+                let msg_id = v
+                    .get("message")
+                    .and_then(|m| m.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 if ids.is_empty() {
-                    self.open_tools.clear(); // a later turn without a call: the earlier calls were answered
+                    // a later message without a call: the earlier calls were answered
+                    if msg_id.is_none() || msg_id != self.open_msg {
+                        self.open_tools.clear();
+                    }
                 } else {
+                    self.open_msg = msg_id;
                     for id in ids {
                         if self.open_tools.len() < 64 && !self.open_tools.contains(&id) {
                             self.open_tools.push(id);
@@ -514,7 +526,10 @@ impl SessionAgg {
         });
         for r in &results {
             match r.get("tool_use_id").and_then(Value::as_str) {
-                Some(id) => self.open_tools.retain(|o| o != id),
+                Some(id) => {
+                    let id: String = id.chars().take(80).collect();
+                    self.open_tools.retain(|o| *o != id)
+                }
                 None => self.open_tools.clear(),
             }
         }

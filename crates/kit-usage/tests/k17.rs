@@ -1148,6 +1148,11 @@ fn an_empty_main_is_no_main_in_every_report() {
     );
     let t = report::totals(&idx, true);
     assert_eq!(t.by_project.keys().collect::<Vec<_>>(), vec!["/w/q"]);
+    assert_eq!(
+        report::orphan_subagents(&idx),
+        1,
+        "the same count as the orphan row"
+    );
 }
 
 /// Advisor round 3 (3): an orphan subagent that is still writing is running: out of the totals, `pending`.
@@ -1194,4 +1199,25 @@ fn opus_4_0_is_priced_as_opus_4() {
         report::estimate_usd("claude-opus-4-0", "2026-11-01", &t),
         Some(15.0)
     );
+}
+
+/// Advisor round 4: a text block of the same message, written after its tool_use, does not close the call.
+#[test]
+fn a_later_block_of_the_same_message_does_not_close_a_call() {
+    let d = tempfile::tempdir().unwrap();
+    let text = raw_assistant(
+        "s",
+        "m1",
+        "2026-11-01T10:00:01Z",
+        "",
+        "claude-sonnet-4-6",
+        r#"[{"type":"text","text":"x"}]"#,
+    );
+    write(
+        d.path(),
+        "-p/s.jsonl",
+        &[tool_use_line("s", "m1", "2026-11-01T10:00:00Z", "t1"), text],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2026-11-02T00:00:00Z", 120);
+    assert_eq!(rows[0].ended_cleanly, Some(false));
 }
