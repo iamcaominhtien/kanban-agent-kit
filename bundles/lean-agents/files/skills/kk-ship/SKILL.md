@@ -37,6 +37,8 @@ Review it in place: use the harness's own plan feature (Claude Code's plan mode)
 
 Then submit it through the plan feature (if there is none, paste "Check these first" in chat) and wait for a clear go. A question not yet answered is not a go. The go approves the plan: criteria, Interface, budget, allowed actions and the open-findings rule. The user does not approve the case table. After the go, do not ask again about anything the plan covers; ask only about what it left out and is expensive or hard to undo.
 
+If the user picked "Create and ship" in `kk-breakdown` for this ticket, that is the go: write this ticket's plan from the breakdown, under its own heading on the breakdown's Docs page, and start Phase 2 without submitting it again.
+
 ## Phase 2: the goal
 
 Write it so the AI can follow it with no one to ask, and give it to the run (as the goal if the harness has one, otherwise as the prompt). It contains:
