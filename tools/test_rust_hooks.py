@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -97,7 +98,7 @@ class RustHooksTest(unittest.TestCase):
     def test_format_unparsable_file_unchanged_exit_0(self):
         self.lib.write_text("pub fn a( {\n")
         r = self.edit(self.lib)
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertEqual(self.lib.read_text(), "pub fn a( {\n")
 
     def test_format_path_with_spaces_and_symlinked_project(self):
@@ -108,9 +109,20 @@ class RustHooksTest(unittest.TestCase):
         link = self.dir / "link"
         link.symlink_to(self.project)
         self.lib.write_text(UNFORMATTED)
-        run_hook("rust_format.py", link, self.tmp,
+        run_hook("rust_format.py", link, self.tmp,  # project is the link, the file path is under the real dir
                  {"session_id": "s9", "tool_input": {"file_path": str(self.lib)}})
         self.assertEqual(self.lib.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
+        self.lib.write_text(UNFORMATTED)
+        run_hook("rust_format.py", self.project, self.tmp,  # project is the real dir, the path goes through the link
+                 {"session_id": "s9", "tool_input": {"file_path": str(link / "src" / "lib.rs")}})
+        self.assertEqual(self.lib.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
+
+    def test_format_changes_only_the_edited_file_not_its_modules(self):
+        (self.project / "src" / "m.rs").write_text(UNFORMATTED)
+        self.lib.write_text("mod m;\n" + UNFORMATTED)
+        self.edit(self.lib)
+        self.assertEqual(self.lib.read_text(), "mod m;\npub fn a() -> i32 {\n    1\n}\n")
+        self.assertEqual((self.project / "src" / "m.rs").read_text(), UNFORMATTED)
 
     def test_format_long_or_odd_session_ids_still_get_a_marker(self):
         self.lib.write_text(UNFORMATTED)
@@ -119,6 +131,14 @@ class RustHooksTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["proj", "tmp"])  # nothing outside tmp
         self.assertEqual(len(list(self.tmp.iterdir())), 5)
         self.assertTrue(self.marker("é").exists())  # readable ids are kept as they are
+
+    def test_format_leaves_a_read_only_file_alone(self):
+        self.lib.write_text(UNFORMATTED)
+        self.lib.chmod(0o444)
+        r = self.edit(self.lib)
+        self.lib.chmod(0o644)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.lib.read_text(), UNFORMATTED)
 
     def test_format_garbage_stdin_and_switch(self):
         for text in ["", "not json", "[1]", "{}"]:
@@ -184,15 +204,26 @@ class RustHooksTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertTrue(self.marker("s6").exists())
 
-    def test_lint_no_marker_or_switch_or_no_cargo_toml(self):
+    def fake_cargo(self):
+        """A cargo on PATH that only records that it ran; returns (env for the hook, the record file)."""
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        ran = self.dir / "cargo-ran"
+        (bin_dir / "cargo").write_text(f"#!/bin/sh\necho ran >> {ran}\nexit 0\n")
+        (bin_dir / "cargo").chmod(0o755)
+        return {"PATH": f"{bin_dir}:{os.environ['PATH']}"}, ran
+
+    def test_lint_no_marker_or_switch_or_no_cargo_toml_start_no_cargo(self):
+        env, ran = self.fake_cargo()
         self.lib.write_text(BOOL_LINT)
-        self.assertEqual(self.lint("none").returncode, 0)
+        self.assertEqual(self.lint("none", env=env).returncode, 0)  # no marker
         self.write_marker("s1", self.lib)
-        r = self.lint("s1", env={"KANBAN_KIT_RUST_HOOKS": "0"})
+        r = self.lint("s1", env={**env, "KANBAN_KIT_RUST_HOOKS": "0"})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertTrue(self.marker("s1").exists())
         (self.project / "Cargo.toml").rename(self.project / "Cargo.toml.off")
-        self.assertEqual(self.lint("s1").returncode, 0)
+        self.assertEqual(self.lint("s1", env=env).returncode, 0)
+        self.assertFalse(ran.exists(), "cargo must not start in any of these cases")
 
     def test_lint_stale_lock_exit_2_with_message(self):
         (self.project / "Cargo.lock").unlink()
@@ -209,6 +240,57 @@ class RustHooksTest(unittest.TestCase):
         r = self.lint("s8")
         self.assertEqual(r.returncode, 2)
         self.assertIn("Cargo.toml", r.stderr)
+
+    def test_lint_lock_words_in_an_unedited_file_are_not_a_lock_error(self):
+        (self.project / "src" / "other.rs").write_text(
+            'pub fn f(x: bool) { if x == true { let _ = "this cache needs to be updated"; } }\n')
+        self.lib.write_text("mod other;\n")
+        self.write_marker("s5", self.lib)
+        r = self.lint("s5")
+        self.assertEqual(r.returncode, 0)
+        self.assertNotIn("Cargo.lock", r.stderr)
+
+    def test_lint_stale_lock_after_adding_a_dependency(self):
+        dep = self.dir / "dep"
+        subprocess.run(["cargo", "init", "--lib", "--name", "dep", "--vcs", "none", "-q", str(dep)], check=True)
+        manifest = self.project / "Cargo.toml"
+        manifest.write_text(manifest.read_text().replace("[dependencies]\n", f'[dependencies]\ndep = {{ path = "{dep}" }}\n'))
+        self.write_marker("s7", self.lib)
+        r = self.lint("s7")
+        self.assertEqual(r.returncode, 2)
+        self.assertTrue(r.stderr.startswith("Cargo.lock is out of date"))
+        self.assertIn("cargo generate-lockfile", r.stderr)
+
+    def test_lint_checks_the_worktree_the_edited_file_is_in(self):
+        """CLAUDE_PROJECT_DIR stays at the main checkout when Claude enters a worktree mid-session."""
+        wt = self.project / ".claude" / "worktrees" / "wt"
+        subprocess.run(["cargo", "init", "--lib", "--name", "wt", "--vcs", "none", "-q", str(wt)], check=True)
+        subprocess.run(["cargo", "generate-lockfile", "-q"], cwd=wt, check=True)
+        (wt / "src" / "lib.rs").write_text(BOOL_LINT)
+        self.write_marker("s8", wt / "src" / "lib.rs")
+        r = self.lint("s8")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("bool_comparison", r.stderr)
+
+    def test_lint_an_edit_added_while_clippy_runs_stays_in_the_marker(self):
+        bin_dir = self.dir / "slowbin"
+        bin_dir.mkdir()
+        (bin_dir / "cargo").write_text("#!/bin/sh\nsleep 2\nexit 0\n")
+        (bin_dir / "cargo").chmod(0o755)
+        self.write_marker("s1", self.lib)
+        env = {**{k: v for k, v in os.environ.items() if k != "KANBAN_KIT_RUST_HOOKS"},
+               "CLAUDE_PROJECT_DIR": str(self.project), "TMPDIR": str(self.tmp),
+               "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        proc = subprocess.Popen([sys.executable, str(HOOKS / "rust_lint.py")], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.project, env=env)
+        proc.stdin.write(b'{"session_id":"s1"}')
+        proc.stdin.close()
+        proc.stdin = None  # so communicate() below does not flush a closed pipe
+        time.sleep(1)
+        with open(self.marker("s1"), "a") as f:  # a parallel agent's edit
+            f.write(str(self.project / "src" / "later.rs") + "\n")
+        proc.communicate()
+        self.assertEqual(self.marker("s1").read_text().split(), [str(self.project / "src" / "later.rs")])
 
     def test_lint_cargo_missing_keeps_marker(self):
         self.write_marker("s1", self.lib)

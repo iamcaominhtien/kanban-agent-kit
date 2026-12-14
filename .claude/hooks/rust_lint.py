@@ -2,38 +2,36 @@
 """Stop hook: when Claude finishes a reply that edited Rust, run one plain clippy check.
 
 Exit 2 (stderr goes back to Claude, which then fixes it; the messages about the edited files come
-first) only when clippy reports a problem in a file this session edited, in `Cargo.toml`, or when `Cargo.lock` is out of date. Everything else
-(lints in the user's other files, no cargo, a timeout) exits 0. `clippy --fix` is not used: it
-costs 15 to 60 s and could rewrite files behind Claude's back.
+first) only when clippy reports a problem in a file this session edited, in a `Cargo.toml`, or when
+`Cargo.lock` is out of date. Everything else (lints in the user's other files, no cargo, a
+timeout) exits 0. `clippy --fix` is not used: it costs 15 to 60 s and could rewrite files behind
+Claude's back. Clippy runs in the cargo workspace of the edited files, found from the files
+themselves, so a worktree Claude entered mid-session is checked, not the main checkout.
 """
 import os
 import re
 import subprocess
 import sys
+import time
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rust_hook_common as common  # noqa: E402
 
 CLIPPY = ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "-q", "--", "-D", "warnings"]
-CLIPPY_TIMEOUT = 45  # seconds; the Stop hook entry in .claude/settings.json allows 60
+CLIPPY_TIMEOUT = 45  # seconds in all; the Stop hook entry in .claude/settings.json allows 60
 MAX_LINES = 40  # lines of clippy output sent back to Claude
 LOCK_MESSAGE = (
-    "Cargo.lock is out of date: run cargo generate-lockfile (or cargo update -p <crate>), "
-    "then the check passes."
+    "Cargo.lock is out of date: run cargo check once without --locked to update it "
+    "(cargo generate-lockfile makes a new one and may upgrade every dependency)."
 )
-LOCK_MARKS = ("because --locked was passed", "needs to be updated")
+LOCK_ERROR = re.compile(r"^error: .*--locked was passed", re.M)  # cargo's own line, not a source snippet
 DIAGNOSTIC = re.compile(r"^\s*--> (.+?):\d+:\d+", re.M)
 
 
-def run_clippy(project):
-    """(exit code, output) of the check; raises subprocess.TimeoutExpired or OSError."""
-    env = {**os.environ, "CARGO_TERM_COLOR": "never"}  # colour codes would hide the ` --> ` lines
-    return common.run_group(CLIPPY, CLIPPY_TIMEOUT, cwd=project, env=env)
-
-
-def reported_paths(output, project):
-    """Real paths of the files clippy names in its ` --> path:line:col` lines."""
-    return {os.path.realpath(os.path.join(project, p)) for p in DIAGNOSTIC.findall(output)}
+def reported_paths(output, root):
+    """Real paths of the files clippy names in its ` --> path:line:col` lines (relative to `root`)."""
+    return {os.path.realpath(os.path.join(root, p)) for p in DIAGNOSTIC.findall(output)}
 
 
 def counts(path, edited):
@@ -41,10 +39,45 @@ def counts(path, edited):
     return path in edited or os.path.basename(path) == "Cargo.toml"
 
 
-def edited_blocks(output, project, edited):
+def edited_blocks(output, root, edited):
     """The clippy messages (blocks separated by a blank line) that name a file that `counts`."""
-    blocks = [b for b in output.split("\n\n") if any(counts(p, edited) for p in reported_paths(b, project))]
+    blocks = [b for b in output.split("\n\n") if any(counts(p, edited) for p in reported_paths(b, root))]
     return "\n\n".join(blocks)
+
+
+def check_root(root, edited, deadline):
+    """Run clippy in `root`; returns the text to send to Claude, or None when there is nothing to send.
+    Raises subprocess.TimeoutExpired or OSError when the check could not finish."""
+    env = {**os.environ, "CARGO_TERM_COLOR": "never"}  # colour codes would hide the ` --> ` lines
+    code, raw, _ = common.run_group(CLIPPY, max(1, deadline - time.monotonic()), cwd=root, env=env)
+    if code == 0:
+        return None
+    output = raw.decode("utf-8", "replace")
+    if LOCK_ERROR.search(output):
+        return LOCK_MESSAGE
+    reported = reported_paths(output, root)
+    if any(counts(p, edited) for p in reported):
+        # The messages about the edited files first, so 40 lines cannot be all other files' lints.
+        return edited_blocks(output, root, edited) or output
+    print("rust_lint: clippy reports problems only in files this session did not edit; not sent"
+          if reported else "rust_lint: clippy failed without naming a file; not sent", file=sys.stderr)
+    return None
+
+
+def consume_marker(marker, consumed):
+    """Remove the lines we checked from the marker; lines added meanwhile (a parallel agent's edit) stay."""
+    try:
+        with open(marker, encoding="utf-8") as f:
+            rest = [line for line in f.read().splitlines() if line.strip() and line.strip() not in consumed]
+        if rest:
+            tmp = f"{marker}.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("\n".join(rest) + "\n")
+            os.replace(tmp, marker)
+        else:
+            os.remove(marker)
+    except OSError:
+        pass  # cannot rewrite it (read-only tempdir): still report what clippy found
 
 
 def main():
@@ -56,38 +89,29 @@ def main():
         not common.enabled()
         or data.get("stop_hook_active") is True
         or not os.path.isfile(marker)
+        or os.path.islink(marker)
         or not os.path.isfile(os.path.join(project, "Cargo.toml"))
     ):
         return 0
     with open(marker, encoding="utf-8") as f:
         edited = {line.strip() for line in f if line.strip()}
+    roots = sorted({r for r in (common.cargo_root(p) for p in edited if os.path.exists(p)) if r}) or [project]
+    deadline = time.monotonic() + CLIPPY_TIMEOUT
+    messages = []
     try:
-        code, output = run_clippy(project)
+        for root in roots:
+            text = check_root(root, edited, deadline)
+            if text:
+                messages.append(text)
     except (subprocess.TimeoutExpired, OSError) as err:
         print(f"rust_lint: clippy did not finish ({type(err).__name__}); will try after the next reply",
               file=sys.stderr)
         return 0  # the marker stays
-    try:
-        os.remove(marker)
-    except OSError:
-        pass  # cannot delete it (read-only tempdir): still report what clippy found
-    if code == 0:
+    consume_marker(marker, edited)
+    if not messages:
         return 0
-    if any(mark in output for mark in LOCK_MARKS):
-        print(LOCK_MESSAGE, file=sys.stderr)
-        return 2
-    reported = reported_paths(output, project)
-    if any(counts(p, edited) for p in reported):
-        # Send the messages about the edited files first, so 40 lines cannot be all other files' lints.
-        text = edited_blocks(output, project, edited) or output
-        print("\n".join(text.splitlines()[:MAX_LINES]), file=sys.stderr)
-        return 2
-    if reported:
-        print("rust_lint: clippy reports problems only in files this session did not edit; not sent",
-              file=sys.stderr)
-    else:
-        print("rust_lint: clippy failed without naming a file; not sent", file=sys.stderr)
-    return 0
+    print("\n".join("\n\n".join(messages).splitlines()[:MAX_LINES]), file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

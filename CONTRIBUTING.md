@@ -13,11 +13,12 @@ CI (`.github/workflows/ci.yml`) runs the same on Linux, macOS and Windows for ev
 
 ## Claude Code hooks
 
-If you use Claude Code in this repository, `.claude/settings.json` adds two hooks for Rust: `rustfmt`
-on every edited `.rs` file, and one `cargo clippy` check when a reply that edited Rust ends, whose
-lints go back to Claude to fix. They need `python3`, `cargo` and `rustfmt` (the release tool needs `python3`
-already). Switch them off with `KANBAN_KIT_RUST_HOOKS=0`, exported before you start `claude`. They
-are a convenience: CI still runs the full checks above.
+If you use Claude Code in this repository, `.claude/settings.json` adds two hooks for Rust:
+`rustfmt` on every edited `.rs` file, and one `cargo clippy` check when a reply that edited Rust
+ends, whose lints go back to Claude to fix. They need `python3`, `cargo` and `rustfmt` (the release
+tool needs `python3` already). Switch them off with `KANBAN_KIT_RUST_HOOKS=0`, exported before you
+start `claude` or set under `"env"` in `.claude/settings.local.json`. They are a convenience: CI
+still runs the full checks above.
 
 ## Pull requests
 
