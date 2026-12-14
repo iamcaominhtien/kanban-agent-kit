@@ -826,3 +826,142 @@ fn an_unreadable_transcript_is_counted_and_reported() {
     let ok = usage_json(&sb, &[], &["sessions"]);
     assert_eq!(ok["unreadable_files"], 0);
 }
+
+/// `usage ai run` with a stub `claude` (no money): a transcript that cannot be read is skipped and
+/// counted, and the label already paid for is stored (advisor finding 4).
+#[cfg(unix)]
+#[test]
+fn ai_run_skips_an_unreadable_transcript_and_keeps_the_labels_already_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(home.join(".claude/kanban-kit")).unwrap();
+    std::fs::write(
+        home.join(".claude/kanban-kit/usage-settings.json"),
+        r#"{"ai_enabled":true}"#,
+    )
+    .unwrap();
+    let proj = d.path().join("projects/-p-ai");
+    std::fs::create_dir_all(&proj).unwrap();
+    let line = |sid: &str| {
+        format!(
+            r#"{{"type":"user","sessionId":"{sid}","cwd":"/work/p","timestamp":"2026-11-01T10:00:00Z","message":{{"role":"user","content":"hello"}}}}"#
+        )
+    };
+    std::fs::write(proj.join("a.jsonl"), format!("{}\n", line("a"))).unwrap();
+    std::fs::write(proj.join("b.jsonl"), format!("{}\n", line("b"))).unwrap();
+    let bin_dir = d.path().join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let stub = bin_dir.join("claude");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\necho '{\"satisfaction\":\"satisfied\",\"outcome\":\"completed\"}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // the scan sees b (its entry exists) but reading it fails
+    let unreadable = proj.join("b.jsonl");
+    // first scan while readable would index its content: make it unreadable only after an index exists
+    let idx = d.path().join("idx.json");
+    let scan = std::process::Command::new(bin())
+        .args([
+            "usage",
+            "--projects",
+            d.path().join("projects").to_str().unwrap(),
+            "--index",
+            idx.to_str().unwrap(),
+            "--json",
+            "sessions",
+        ])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert!(scan.status.success(), "{}", se(&scan));
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let o = output_retry(|| {
+        let mut c = std::process::Command::new(bin());
+        c.args([
+            "usage",
+            "--projects",
+            d.path().join("projects").to_str().unwrap(),
+            "--index",
+            idx.to_str().unwrap(),
+            "--json",
+            "ai",
+            "run",
+            "--yes",
+        ])
+        .env("HOME", &home)
+        .env("PATH", &bin_dir);
+        c
+    });
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(o.status.success(), "{} {}", so(&o), se(&o));
+    let out = so(&o);
+    assert!(
+        out.contains("\"labelled\":1") || out.contains("\"labelled\": 1"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\"unreadable_transcripts\":1")
+            || out.contains("\"unreadable_transcripts\": 1"),
+        "{out}"
+    );
+    let labels = std::fs::read_to_string(home.join(".claude/kanban-kit/ai-labels.json")).unwrap();
+    assert!(
+        labels.contains("\"a\"") && !labels.contains("\"b\""),
+        "{labels}"
+    );
+}
+
+/// The refusal message for an index made from another folder gives the command that gets it back (advisor finding B).
+#[cfg(unix)]
+#[test]
+fn the_message_for_a_moved_projects_folder_gives_the_command_that_reads_the_history() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let dot = home.join(".claude");
+    std::fs::create_dir_all(&dot).unwrap();
+    let (a, b) = (d.path().join("A"), d.path().join("B"));
+    for x in [&a, &b] {
+        std::fs::create_dir_all(x.join("-p")).unwrap();
+    }
+    let line = r#"{"type":"assistant","sessionId":"x","cwd":"/work/p","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#;
+    std::fs::write(a.join("-p/x.jsonl"), format!("{line}\n")).unwrap();
+    std::os::unix::fs::symlink(&a, dot.join("projects")).unwrap();
+    let run = |args: &[&str]| {
+        std::process::Command::new(bin())
+            .args(args)
+            .env("HOME", &home)
+            .output()
+            .unwrap()
+    };
+    let first = run(&["usage", "--json", "sessions"]);
+    assert!(first.status.success(), "{}", se(&first));
+    std::fs::remove_file(a.join("-p/x.jsonl")).unwrap();
+    std::fs::remove_file(dot.join("projects")).unwrap();
+    std::os::unix::fs::symlink(&b, dot.join("projects")).unwrap();
+    let refused = run(&["usage", "--json", "sessions"]);
+    assert_eq!(refused.status.code(), Some(2));
+    let msg = se(&refused);
+    let idx = home.join(".claude/kanban-kit/usage-index.json");
+    // follow the advice literally
+    let a_real = a.canonicalize().unwrap();
+    assert!(
+        msg.contains(&format!("--projects {}", a_real.display())),
+        "{msg}"
+    );
+    assert!(msg.contains(&format!("--index {}", idx.display())), "{msg}");
+    let back = run(&[
+        "usage",
+        "--projects",
+        a_real.to_str().unwrap(),
+        "--index",
+        idx.to_str().unwrap(),
+        "--json",
+        "sessions",
+    ]);
+    assert!(back.status.success(), "{}", se(&back));
+    let v: serde_json::Value = serde_json::from_slice(&back.stdout).unwrap();
+    assert_eq!(v["total"], 1);
+}

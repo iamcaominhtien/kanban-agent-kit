@@ -138,9 +138,11 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     let key = Index::root_key(&root);
     if !idx.files.is_empty() && !idx.root.is_empty() && idx.root != key {
         return Err(KitError::User(format!(
-            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: pass the folder it was made from, point --index at another file, use --no-index, or move the file away to start over (the history of transcripts Claude Code has deleted is only in that file).",
+            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: to read that history run again with `--projects {} --index {}`; or use --no-index, or point --index at another file; or move the index file away to start over (the history of transcripts Claude Code has deleted is only in that file).",
             idx_path.display(),
-            idx.root
+            idx.root,
+            idx.root,
+            idx_path.display()
         )));
     }
     let stats = idx.refresh(&root).map_err(io)?;
@@ -487,11 +489,11 @@ fn ai(
                     ))
                 }
             };
-            let (mut done, mut failed) = (0, 0);
+            let (mut done, mut failed, mut unreadable) = (0, 0, 0);
             for (sid, path) in todo(*n) {
                 // a transcript that cannot be read (or vanished since the scan) is skipped, never fatal
                 let Ok(bytes) = std::fs::read(&path) else {
-                    failed += 1;
+                    unreadable += 1;
                     continue;
                 };
                 match ai::label_one(&backend, &bytes, model, today) {
@@ -520,7 +522,7 @@ fn ai(
             .map_err(io)?;
             println!(
                 "{}",
-                json!({ "labelled": done, "unreadable_answers": failed })
+                json!({ "labelled": done, "unreadable_answers": failed, "unreadable_transcripts": unreadable })
             );
         }
         AiCmd::Agree { hand } => {

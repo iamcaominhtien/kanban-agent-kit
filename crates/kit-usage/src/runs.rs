@@ -261,6 +261,10 @@ mod tests {
         // loading it kept the unreadable bytes as .bad, and later saves never replace that copy
         let bad = f.with_extension("json.bad");
         assert_eq!(std::fs::read(&bad).unwrap(), b"{ not json");
+        // meeting the same unreadable file again keeps no second copy
+        RunStore::load(&f);
+        RunStore::load(&f);
+        assert!(!f.with_extension("json.bad1").exists());
         let mut s = RunStore::load(&f);
         s.add("t", "B", 6, "model", vec![]);
         s.save(&f).unwrap();

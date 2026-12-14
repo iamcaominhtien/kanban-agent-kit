@@ -41,7 +41,8 @@ pub fn keep_unreadable(path: &std::path::Path, is_readable: impl Fn(&[u8]) -> bo
     if is_readable(&bytes) {
         return;
     }
-    // the first unreadable copy is `.bad`; a later one gets the next number, so none is overwritten
+    // the first unreadable copy is `.bad`; a different one gets the next number; the same bytes
+    // are not kept twice (a read-only command may meet the same file on every run)
     for n in 0..100 {
         let mut name = path.as_os_str().to_owned();
         name.push(if n == 0 {
@@ -50,9 +51,13 @@ pub fn keep_unreadable(path: &std::path::Path, is_readable: impl Fn(&[u8]) -> bo
             format!(".bad{n}")
         });
         let bad = std::path::PathBuf::from(name);
-        if !bad.exists() {
-            let _ = std::fs::write(bad, bytes);
-            return;
+        match std::fs::read(&bad) {
+            Ok(old) if old == bytes => return,
+            Ok(_) => continue,
+            Err(_) => {
+                let _ = std::fs::write(bad, bytes);
+                return;
+            }
         }
     }
 }

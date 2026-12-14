@@ -78,12 +78,8 @@ impl Index {
             Some(i) if i.version == INDEX_VERSION => i,
             _ => {
                 // missing: start empty. Corrupt or from another version: keep the file as `.bad`
-                // (the next save replaces it), then rebuild.
-                if bytes.is_some() {
-                    let mut bad = path.as_os_str().to_owned();
-                    bad.push(".bad");
-                    let _ = std::fs::copy(path, bad);
-                }
+                // (every different version once), then rebuild.
+                crate::keep_unreadable(path, |_| false);
                 Index {
                     version: INDEX_VERSION,
                     root: String::new(),
