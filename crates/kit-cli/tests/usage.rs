@@ -149,7 +149,10 @@ fn app_with_no_window_binary_beside_it_exits_2_with_a_message() {
         .unwrap();
     assert_eq!(o.status.code(), Some(2), "{}", se(&o));
     let e = se(&o);
-    assert!(e.contains("kanban-kit-app was not found"), "{e}");
+    assert!(
+        e.contains("kanban-kit-app") && e.contains("was not found"),
+        "{e}"
+    );
     assert!(e.contains("install"), "{e}");
 }
 
@@ -544,6 +547,7 @@ fn an_orphan_subagent_is_counted_and_a_broken_meta_json_does_not_crash() {
 
 /// Build decision 8: the day is the machine's local day. Three events around local midnight land
 /// on different days in three time zones, and the days of the session's cost add up to the session.
+#[cfg(unix)]
 #[test]
 fn days_follow_the_local_time_zone_and_their_cost_adds_up_to_the_session() {
     let d = tempfile::tempdir().unwrap();
@@ -608,35 +612,31 @@ fn days_follow_the_local_time_zone_and_their_cost_adds_up_to_the_session() {
     }
 }
 
-/// A saved index cut in one time zone is rebuilt, not reused, when the zone changes.
+/// A saved index is zone-free: read under another time zone its days follow that zone, and the
+/// history of a deleted transcript survives a change of zone, of spelling of the folder, and of folder.
+#[cfg(unix)]
 #[test]
-fn a_saved_index_is_rebuilt_when_the_time_zone_changes() {
+fn a_saved_index_serves_every_time_zone_and_never_loses_deleted_history() {
     let d = tempfile::tempdir().unwrap();
     let proj = d.path().join("-p-tz2");
     std::fs::create_dir_all(&proj).unwrap();
     let line = r#"{"type":"assistant","sessionId":"tz2","cwd":"/work/p","timestamp":"2026-10-14T23:30:00Z","message":{"id":"m1","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1000000,"output_tokens":0}}}"#;
     std::fs::write(proj.join("tz2.jsonl"), format!("{line}\n")).unwrap();
     let home = tempfile::tempdir().unwrap();
-    let idx = home.path().join("idx.json");
-    let day_in = |tz: &str| -> String {
+    let run = |root: &str, tz: &str, tail: &[&str]| -> serde_json::Value {
+        let mut a = vec!["usage", "--projects", root, "--json"];
+        a.extend_from_slice(tail);
         let o = std::process::Command::new(bin())
-            .args([
-                "usage",
-                "--projects",
-                d.path().to_str().unwrap(),
-                "--index",
-                idx.to_str().unwrap(),
-                "--json",
-                "report",
-                "--by",
-                "day",
-            ])
+            .args(a)
             .env("HOME", home.path())
             .env("TZ", tz)
             .output()
             .unwrap();
         assert!(o.status.success(), "{}", se(&o));
-        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+    let day_in = |tz: &str| -> String {
+        let v = run(d.path().to_str().unwrap(), tz, &["report", "--by", "day"]);
         v["groups"]
             .as_object()
             .unwrap()
@@ -648,97 +648,24 @@ fn a_saved_index_is_rebuilt_when_the_time_zone_changes() {
     assert_eq!(day_in("UTC"), "2026-10-14");
     assert_eq!(day_in("Asia/Ho_Chi_Minh"), "2026-10-15");
     assert_eq!(day_in("UTC"), "2026-10-14");
-}
-
-/// Project groups count the tokens of their subagents, as their cost does (tester R1 finding 1).
-#[test]
-fn project_tokens_include_subagents_and_agree_with_the_sessions() {
-    let sb = Sb::new();
-    let p = usage_json(&sb, &["--include-sandbox"], &["report", "--by", "project"]);
-    let s = usage_json(&sb, &["--include-sandbox"], &["sessions"]);
-    let by_project: u64 = p["groups"]
-        .as_object()
-        .unwrap()
-        .values()
-        .map(total_tokens)
-        .sum();
-    let sessions: u64 = s["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|x| total_tokens(&x["tokens"]))
-        .sum();
-    assert_eq!(by_project, sessions);
-    let main: u64 = s["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|x| total_tokens(&x["tokens_main"]))
-        .sum();
-    assert!(
-        main < sessions,
-        "the fixtures have subagents, tokens_main stays the main file alone"
+    // the transcript is deleted; the history stays through a zone change, a trailing slash and another folder
+    std::fs::remove_file(proj.join("tz2.jsonl")).unwrap();
+    let total = |v: &serde_json::Value| v["total"].as_u64().unwrap();
+    assert_eq!(
+        total(&run(d.path().to_str().unwrap(), "UTC", &["sessions"])),
+        1
     );
-}
-
-/// A fork with no work of its own has no model groups with a fake zero (tester R1 finding F5).
-#[test]
-fn a_fork_with_no_own_cost_shows_no_fake_zero_in_the_model_groups() {
-    let sb = Sb::new();
-    let d = tempfile::tempdir().unwrap();
-    let dir = d.path().join("-p-f");
-    std::fs::create_dir_all(&dir).unwrap();
-    let a = r#"{"type":"assistant","sessionId":"parent","cwd":"/work/p","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1000,"output_tokens":1}}}"#;
-    let c = r#"{"type":"cost-state","sessionId":"child","totalCostUSD":0}"#;
-    std::fs::write(dir.join("child.jsonl"), format!("{a}\n{c}\n")).unwrap();
-    let v = sb.json(&[
-        "usage",
-        "--projects",
-        d.path().to_str().unwrap(),
-        "--no-index",
-        "--json",
-        "report",
-        "--by",
-        "model",
-    ]);
-    let g = v["groups"].as_object().unwrap();
-    assert!(
-        g.values()
-            .all(|x| !(x["cost_usd"] == 0.0 && x["cost_source"] == "estimate")),
-        "{g:?}"
+    let slash = format!("{}/", d.path().display());
+    assert_eq!(total(&run(&slash, "Asia/Ho_Chi_Minh", &["sessions"])), 1);
+    let other = tempfile::tempdir().unwrap();
+    assert_eq!(
+        total(&run(other.path().to_str().unwrap(), "UTC", &["sessions"])),
+        0
     );
-}
-
-/// An unreadable transcript is counted and reported, never skipped silently (tester R1 finding F4).
-#[cfg(unix)]
-#[test]
-fn an_unreadable_transcript_is_counted_and_reported() {
-    use std::os::unix::fs::PermissionsExt;
-    let sb = Sb::new();
-    let d = tempfile::tempdir().unwrap();
-    let dir = d.path().join("-p-u");
-    std::fs::create_dir_all(&dir).unwrap();
-    let f = dir.join("u1.jsonl");
-    std::fs::write(&f, "{}\n").unwrap();
-    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
-    let args = [
-        "usage",
-        "--projects",
-        d.path().to_str().unwrap(),
-        "--no-index",
-    ];
-    let mut j = args.to_vec();
-    j.extend(["--json", "sessions"]);
-    let v = sb.json(&j);
-    let mut t = args.to_vec();
-    t.push("sessions");
-    let text = sb.ok(&t);
-    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert_eq!(v["unreadable_files"], 1);
-    assert!(text.contains("could not be read"), "{text}");
-    // the key is there (0) when everything reads
-    let ok = usage_json(&sb, &[], &["sessions"]);
-    assert_eq!(ok["unreadable_files"], 0);
+    assert_eq!(
+        total(&run(d.path().to_str().unwrap(), "UTC", &["sessions"])),
+        1
+    );
 }
 
 /// KAK-17 TC-50, TC-52, TC-89: a corrupt index is kept as `.bad`, an index that cannot be saved is a

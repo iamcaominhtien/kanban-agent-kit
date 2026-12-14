@@ -2,8 +2,7 @@
 """Independent oracle for the usage data layer (KAK-17). Written without reading the Rust code.
 
 Usage: usage_oracle.py TRANSCRIPT.jsonl [...]      prints one JSON object per file
-Per file: tokens per model counted once per message id over the whole file (a set, not the
-"recent ids" window the Rust code keeps), compactions, cost (last cost-state of the file's own
+Per file: tokens per model counted once per message id over the whole file (a set), compactions, cost (last cost-state of the file's own
 session minus the last one of an inherited prefix), lines, session id. Reads only; prints no text.
 """
 import json
@@ -14,7 +13,8 @@ import sys
 def oracle(path):
     # A main transcript is named after its own session; a fork or resume starts with the parent's
     # records, so the first record's sessionId is not the file's own.
-    sid = os.path.splitext(os.path.basename(path))[0] if os.path.basename(os.path.dirname(path)) != "subagents" else None
+    is_main = os.path.basename(os.path.dirname(path)) != "subagents"
+    sid = os.path.splitext(os.path.basename(path))[0] if is_main else None
     seen = set()
     models = {}
     cost = inherited = None
@@ -28,6 +28,11 @@ def oracle(path):
         t = o.get("type")
         if sid is None and o.get("sessionId") and t != "cost-state":
             sid = o["sessionId"]
+        # records of another session at the top of a main transcript are the parent's history (a
+        # fork or resume copies it): not this session's tokens, tools or compactions; only its cost
+        # record is read, to be subtracted
+        if is_main and o.get("sessionId") and o["sessionId"] != sid and t != "cost-state":
+            continue
         if t == "assistant":
             m = o.get("message") or {}
             for b in m.get("content") or []:

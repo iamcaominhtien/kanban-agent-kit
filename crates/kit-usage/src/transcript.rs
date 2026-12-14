@@ -68,7 +68,7 @@ pub struct SessionAgg {
     pub is_subagent: bool,
     /// Tokens per model, counted once per message id.
     pub models: BTreeMap<String, ModelTotals>,
-    /// Tokens per UTC day (YYYY-MM-DD) and model.
+    /// Tokens per UTC quarter hour (`utc_bucket`) and model.
     pub days: BTreeMap<String, BTreeMap<String, ModelTotals>>,
     pub effort: BTreeMap<String, u64>,
     pub compactions: u64,
@@ -122,18 +122,35 @@ fn u(v: &Value, k: &str) -> Option<u64> {
     v.get(k).and_then(Value::as_u64)
 }
 
-/// The day of a timestamp in the machine's local time zone (build decision 8), `YYYY-MM-DD`.
-/// An unparseable timestamp falls back to its first ten characters.
-pub fn local_day(ts: &str) -> Option<String> {
-    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(ts) {
-        return Some(
-            t.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d")
-                .to_string(),
-        );
+/// The UTC quarter hour a timestamp falls in, `YYYY-MM-DDTHH:MM` (minute 00, 15, 30 or 45).
+/// The index stores usage by these buckets and cuts local days only when it reports, so a change
+/// of time zone (or of daylight saving) never needs a rebuild. None for an unreadable timestamp.
+pub fn utc_bucket(ts: &str) -> Option<String> {
+    use chrono::Timelike;
+    let t = chrono::DateTime::parse_from_rfc3339(ts)
+        .ok()?
+        .with_timezone(&chrono::Utc);
+    Some(format!(
+        "{}:{:02}",
+        t.format("%Y-%m-%dT%H"),
+        t.minute() / 15 * 15
+    ))
+}
+
+/// The machine's local day (build decision 8, `YYYY-MM-DD`) of a bucket made by `utc_bucket`.
+pub fn bucket_local_day(bucket: &str) -> String {
+    match chrono::DateTime::parse_from_rfc3339(&format!("{bucket}:00Z")) {
+        Ok(t) => t
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string(),
+        Err(_) => bucket.get(0..10).unwrap_or("unknown").to_string(),
     }
-    let d = ts.get(0..10)?;
-    (d.as_bytes().get(4) == Some(&b'-')).then(|| d.to_string())
+}
+
+/// The machine's local day of a timestamp, `YYYY-MM-DD`; None when it is not a valid timestamp.
+pub fn local_day(ts: &str) -> Option<String> {
+    utc_bucket(ts).map(|b| bucket_local_day(&b))
 }
 
 impl SessionAgg {
@@ -164,6 +181,15 @@ impl SessionAgg {
         let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or("");
         if !sid.is_empty() && self.session_id.is_empty() && ty != "cost-state" {
             self.session_id = sid.to_string();
+        }
+        // A fork or resume copies the parent's history first. A main transcript is its own session
+        // (named by its file); records of another session are inherited: they are not this
+        // session's tokens, days, tools or time. Only the parent's cost record is kept, to subtract it.
+        if !self.is_subagent && !sid.is_empty() && sid != self.session_id {
+            if ty == "cost-state" {
+                self.cost_state(v);
+            }
+            return;
         }
         if let Some(ts) = v.get("timestamp").and_then(Value::as_str) {
             if self.first_ts.is_none() {
@@ -214,7 +240,7 @@ impl SessionAgg {
         if think >= 1000 {
             self.event(v, "thinking");
         }
-        self.thinking_ms += think;
+        self.thinking_ms = self.thinking_ms.saturating_add(think);
         let Some(us) = msg.get("usage") else { return };
         let mut t = ModelTotals {
             messages: 1,
@@ -250,7 +276,7 @@ impl SessionAgg {
         if let Some(d) = v
             .get("timestamp")
             .and_then(Value::as_str)
-            .and_then(local_day)
+            .and_then(utc_bucket)
         {
             self.days
                 .entry(d)
@@ -386,8 +412,8 @@ impl SessionAgg {
                     .and_then(Value::as_array)
                     .map_or(0, |a| a.len() as u64);
                 self.event(v, if bad > 0 { "hook_failed" } else { "hook" });
-                self.hooks_failed += bad;
-                self.hooks_ok += n.saturating_sub(bad);
+                self.hooks_failed = self.hooks_failed.saturating_add(bad);
+                self.hooks_ok = self.hooks_ok.saturating_add(n.saturating_sub(bad));
             }
             _ => {}
         }
@@ -626,5 +652,24 @@ mod tests {
         a.feed(&text);
         assert_eq!(a.models["claude-sonnet-5-5"].output, 4);
         assert!(a.cost.is_none());
+    }
+
+    #[test]
+    fn usage_is_bucketed_by_utc_quarter_hour_and_an_invalid_date_has_no_bucket() {
+        assert_eq!(
+            utc_bucket("2026-10-14T23:44:59Z").unwrap(),
+            "2026-10-14T23:30"
+        );
+        assert_eq!(
+            utc_bucket("2026-10-15T00:15:00.123Z").unwrap(),
+            "2026-10-15T00:15"
+        );
+        // an offset is converted to UTC first
+        assert_eq!(
+            utc_bucket("2026-10-15T06:10:00+07:00").unwrap(),
+            "2026-10-14T23:00"
+        );
+        assert!(utc_bucket("2026-02-30T10:00:00Z").is_none());
+        assert!(utc_bucket("not a time").is_none());
     }
 }

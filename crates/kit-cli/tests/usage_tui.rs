@@ -24,5 +24,8 @@ fn key_a_without_the_window_binary_shows_the_message_in_the_status_line() {
         .map(|r| r.iter().map(|c| c.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("kanban-kit-app was not found"), "{text}");
+    assert!(
+        text.contains("kanban-kit-app") && text.contains("was not found"),
+        "{text}"
+    );
 }

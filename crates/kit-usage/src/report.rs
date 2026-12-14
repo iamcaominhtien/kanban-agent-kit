@@ -390,7 +390,8 @@ pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
                 .or_default()
                 .add(mt);
         }
-        for (d, ms) in &e.agg.days {
+        for (bucket, ms) in &e.agg.days {
+            let d = crate::transcript::bucket_local_day(bucket);
             for mt in ms.values() {
                 t.by_day.entry(d.clone()).or_default().add(mt);
             }
@@ -448,10 +449,11 @@ fn estimate_all<'a>(
     mut keep: impl FnMut(&str, &str, &ModelTotals),
 ) {
     for e in files {
-        for (d, ms) in &e.agg.days {
+        for (bucket, ms) in &e.agg.days {
+            let d = crate::transcript::bucket_local_day(bucket);
             for (m, t) in ms {
                 if !skip_unpriced(m, t) {
-                    keep(d, m, t);
+                    keep(&d, m, t);
                 }
             }
         }

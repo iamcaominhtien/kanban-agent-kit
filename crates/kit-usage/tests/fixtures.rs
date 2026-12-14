@@ -143,7 +143,8 @@ fn the_shapes_are_what_their_names_say() {
     assert!(by("compact").agg.compactions >= 1);
     // the real fork file starts with the parent's records but is named after, and priced as, its own session
     assert_eq!(by("fork").agg.own_cost_usd(), Some(0.0));
-    assert!(by("fork").agg.first_ts.is_some());
+    // all its records are the parent's history: none of it is this session's usage
+    assert!(by("fork").agg.models.is_empty() && by("fork").agg.first_ts.is_none());
     assert!(by("plain").agg.cost.is_some());
     // subagent files belong to the main session and carry their agent type, never the description
     let sub_sid = by("subagents").agg.session_id;
@@ -414,9 +415,9 @@ fn an_estimate_session_with_a_subagent_and_a_synthetic_message_is_priced_the_sam
     }
 }
 
-/// The index of one projects folder is not history of another.
+/// An index belongs to one projects folder; another folder is refused and nothing is cleared.
 #[test]
-fn an_index_does_not_carry_sessions_over_to_another_projects_folder() {
+fn an_index_refuses_another_projects_folder_and_keeps_its_deleted_history() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let line = r#"{"type":"assistant","sessionId":"x","cwd":"/work/p","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-5-5","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#;
@@ -424,7 +425,68 @@ fn an_index_does_not_carry_sessions_over_to_another_projects_folder() {
     std::fs::write(a.path().join("-p/x.jsonl"), format!("{line}\n")).unwrap();
     std::fs::create_dir_all(b.path().join("-q")).unwrap();
     let mut idx = refreshed(a.path());
-    assert_eq!(report::sessions(&idx, "2026-12-14T00:00:00Z", 120).len(), 1);
-    idx.refresh(b.path()).unwrap();
-    assert!(report::sessions(&idx, "2026-12-14T00:00:00Z", 120).is_empty());
+    // the transcript is deleted: the index still has its history
+    std::fs::remove_file(a.path().join("-p/x.jsonl")).unwrap();
+    idx.refresh(a.path()).unwrap();
+    assert!(idx.refresh(b.path()).is_err());
+    // the same folder spelled with a trailing slash is the same folder
+    let slash = std::path::PathBuf::from(format!("{}/", a.path().display()));
+    idx.refresh(&slash).unwrap();
+    let rows = report::sessions(&idx, "2026-12-14T00:00:00Z", 120);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].deleted);
+}
+
+/// A fork copies the parent's history: those records are not the fork's tokens, days or cost.
+#[test]
+fn a_fork_counts_only_what_it_did_itself_in_tokens_and_on_its_own_days() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("-p-fork2");
+    std::fs::create_dir_all(&dir).unwrap();
+    let rec = |sid: &str, id: &str, ts: &str, input: u64| {
+        format!(
+            r#"{{"type":"assistant","sessionId":"{sid}","cwd":"/work/p","timestamp":"{ts}","message":{{"id":"{id}","model":"claude-sonnet-4-6","content":[],"usage":{{"input_tokens":{input},"output_tokens":0}}}}}}"#
+        )
+    };
+    let cs = |sid: &str, usd: f64| {
+        format!(r#"{{"type":"cost-state","sessionId":"{sid}","totalCostUSD":{usd}}}"#)
+    };
+    let parent = [
+        rec("parent", "m1", "2026-12-01T10:00:00Z", 1_000_000),
+        cs("parent", 3.0),
+    ]
+    .join("\n");
+    std::fs::write(dir.join("parent.jsonl"), format!("{parent}\n")).unwrap();
+    let child = [
+        rec("parent", "m1", "2026-12-01T10:00:00Z", 1_000_000),
+        cs("parent", 3.0),
+        rec("child", "m2", "2026-12-10T10:00:00Z", 100_000),
+        cs("child", 3.3),
+    ]
+    .join("\n");
+    std::fs::write(dir.join("child.jsonl"), format!("{child}\n")).unwrap();
+    let idx = refreshed(d.path());
+    let rows = report::sessions(&idx, "2027-01-01T00:00:00Z", 120);
+    let c = rows.iter().find(|r| r.session_id == "child").unwrap();
+    assert_eq!(c.tokens.input, 100_000);
+    assert!((c.cost.usd.unwrap() - 0.3).abs() < 1e-9);
+    let t = report::totals(&idx, true);
+    assert_eq!(t.by_model["claude-sonnet-4-6"].input, 1_100_000);
+    let cost = report::cost_totals(&idx, "2027-01-01T00:00:00Z", 120, true);
+    let day = |k: &str| {
+        cost.by_day
+            .iter()
+            .find(|(d, _)| d.ends_with(k))
+            .map(|(_, g)| g.cost_usd.unwrap())
+    };
+    assert!(
+        (day("-01").unwrap() - 3.0).abs() < 1e-9,
+        "{:?}",
+        cost.by_day
+    );
+    assert!(
+        (day("-10").unwrap() - 0.3).abs() < 1e-9,
+        "{:?}",
+        cost.by_day
+    );
 }

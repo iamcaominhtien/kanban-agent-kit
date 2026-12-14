@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-pub const INDEX_VERSION: u32 = 5;
+pub const INDEX_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Entry {
@@ -29,9 +29,6 @@ pub struct Index {
     /// The projects folder this index was read from; another folder starts a new index.
     #[serde(default)]
     pub root: String,
-    /// The time zone the day buckets were cut in (`TZ` and the UTC offset): another one rebuilds.
-    #[serde(default)]
-    pub tz: String,
     /// Key: path relative to the projects folder.
     pub files: BTreeMap<String, Entry>,
 }
@@ -48,6 +45,15 @@ pub struct RefreshStats {
 }
 
 impl Index {
+    /// How an index names its projects folder: the real path, so `dir` and `dir/` are the same.
+    pub fn root_key(projects_root: &Path) -> String {
+        projects_root
+            .canonicalize()
+            .unwrap_or_else(|_| projects_root.to_path_buf())
+            .display()
+            .to_string()
+    }
+
     pub fn load(path: &Path) -> Index {
         let bytes = std::fs::read(path).ok();
         match bytes
@@ -66,7 +72,6 @@ impl Index {
                 Index {
                     version: INDEX_VERSION,
                     root: String::new(),
-                    tz: String::new(),
                     files: BTreeMap::new(),
                 }
             }
@@ -89,17 +94,16 @@ impl Index {
     /// Read what is new under `projects_root`. Never writes into it.
     pub fn refresh(&mut self, projects_root: &Path) -> std::io::Result<RefreshStats> {
         let mut st = RefreshStats::default();
-        // An index belongs to one projects folder: files of another one are not history of this one.
-        let root_key = projects_root.display().to_string();
-        let tz_key = format!(
-            "{}|{}",
-            std::env::var("TZ").unwrap_or_default(),
-            chrono::Local::now().offset().local_minus_utc()
-        );
-        if self.root != root_key || self.tz != tz_key {
-            self.files.clear();
+        // An index belongs to one projects folder: its history of deleted transcripts is not
+        // history of another one, and it is never cleared to make room.
+        let root_key = Index::root_key(projects_root);
+        if self.root.is_empty() {
             self.root = root_key;
-            self.tz = tz_key;
+        } else if self.root != root_key {
+            return Err(std::io::Error::other(format!(
+                "this index was made from {}, not {root_key}",
+                self.root
+            )));
         }
         let mut present = std::collections::BTreeSet::new();
         let mut files = Vec::new();

@@ -70,6 +70,7 @@ pub struct LimitState {
 
 impl RunStore {
     pub fn load(p: &Path) -> RunStore {
+        crate::keep_unreadable(p, |b| serde_json::from_slice::<RunStore>(b).is_ok());
         std::fs::read(p)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -257,5 +258,13 @@ mod tests {
         );
         std::fs::write(&f, b"{ not json").unwrap();
         assert_eq!(RunStore::load(&f).runs.len(), 0);
+        // loading it kept the unreadable bytes as .bad, and later saves never replace that copy
+        let bad = f.with_extension("json.bad");
+        assert_eq!(std::fs::read(&bad).unwrap(), b"{ not json");
+        let mut s = RunStore::load(&f);
+        s.add("t", "B", 6, "model", vec![]);
+        s.save(&f).unwrap();
+        s.save(&f).unwrap();
+        assert_eq!(std::fs::read(&bad).unwrap(), b"{ not json");
     }
 }

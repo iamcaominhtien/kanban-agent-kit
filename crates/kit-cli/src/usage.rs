@@ -97,10 +97,20 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         .projects
         .clone()
         .unwrap_or_else(|| home.join(".claude/projects"));
-    let idx_path = a
-        .index
-        .clone()
-        .unwrap_or_else(|| home.join(".claude/kanban-kit/usage-index.json"));
+    // One index per projects folder: the default folder keeps the well-known name, any other folder
+    // gets its own file, so reading one never touches the history kept for another.
+    let idx_path = a.index.clone().unwrap_or_else(|| {
+        let default_root = home.join(".claude/projects");
+        let key = Index::root_key(&root);
+        if key == Index::root_key(&default_root) {
+            home.join(".claude/kanban-kit/usage-index.json")
+        } else {
+            let h = key.bytes().fold(0xcbf29ce484222325u64, |h, b| {
+                (h ^ b as u64).wrapping_mul(0x100000001b3)
+            });
+            home.join(format!(".claude/kanban-kit/usage-index-{h:016x}.json"))
+        }
+    });
     if root.is_file() {
         return Err(KitError::User(format!(
             "{} is a file, not a folder of transcripts. Pass the folder with --projects.",
@@ -125,6 +135,14 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     } else {
         Index::load(&idx_path)
     };
+    if !idx.root.is_empty() && idx.root != Index::root_key(&root) {
+        return Err(KitError::User(format!(
+            "the index {} was made from {}, not from {}. Leave out --index (each projects folder gets its own index) or pass --no-index.",
+            idx_path.display(),
+            idx.root,
+            root.display()
+        )));
+    }
     let stats = idx.refresh(&root).map_err(io)?;
     if !a.no_index {
         if let Err(e) = idx.save(&idx_path) {
@@ -411,6 +429,9 @@ fn ai(
 ) -> Result<(), KitError> {
     use kit_usage::ai::{self, Labels};
     let labels_path = home.join(".claude/kanban-kit/ai-labels.json");
+    kit_usage::keep_unreadable(&labels_path, |b| {
+        serde_json::from_slice::<Labels>(b).is_ok()
+    });
     let mut labels: Labels = std::fs::read(&labels_path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -475,7 +496,15 @@ fn ai(
                         done += 1;
                     }
                     Err(e) if e.contains("failed (billing or login") => {
-                        return Err(KitError::Io(e))
+                        // labels already paid for in this run are saved before the run stops
+                        if done > 0 {
+                            kit_usage::write_keeping_backup(
+                                &labels_path,
+                                &serde_json::to_vec_pretty(&labels).unwrap(),
+                            )
+                            .map_err(io)?;
+                        }
+                        return Err(KitError::Io(e));
                     }
                     Err(_) => failed += 1,
                 }
