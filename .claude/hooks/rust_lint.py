@@ -64,15 +64,17 @@ def check_root(root, edited, deadline):
     return None
 
 
-def consume_marker(marker, consumed):
-    """Remove the lines we checked from the marker; lines added meanwhile (a parallel agent's edit) stay."""
+def consume_marker(marker, size):
+    """Remove what the hook read (the first `size` bytes) from the marker; paths added after that point
+    (a parallel agent's edit, or a second edit of a file already listed) stay for the next check."""
     try:
-        with open(marker, encoding="utf-8") as f:
-            rest = [line for line in f.read().splitlines() if line.strip() and line.strip() not in consumed]
-        if rest:
+        with open(marker, "rb") as f:
+            rest = f.read()[size:]
+        if rest.strip():
             tmp = f"{marker}.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write("\n".join(rest) + "\n")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(rest)
             os.replace(tmp, marker)
         else:
             os.remove(marker)
@@ -93,8 +95,9 @@ def main():
         or not os.path.isfile(os.path.join(project, "Cargo.toml"))
     ):
         return 0
-    with open(marker, encoding="utf-8") as f:
-        edited = {line.strip() for line in f if line.strip()}
+    with open(marker, "rb") as f:
+        marker_bytes = f.read()
+    edited = {line.strip() for line in marker_bytes.decode("utf-8", "replace").splitlines() if line.strip()}
     roots = sorted({r for r in (common.cargo_root(p) for p in edited if os.path.exists(p)) if r}) or [project]
     deadline = time.monotonic() + CLIPPY_TIMEOUT
     messages = []
@@ -107,7 +110,7 @@ def main():
         print(f"rust_lint: clippy did not finish ({type(err).__name__}); will try after the next reply",
               file=sys.stderr)
         return 0  # the marker stays
-    consume_marker(marker, edited)
+    consume_marker(marker, len(marker_bytes))
     if not messages:
         return 0
     print("\n".join("\n\n".join(messages).splitlines()[:MAX_LINES]), file=sys.stderr)

@@ -49,6 +49,7 @@ need `python3`, `cargo` and `rustfmt`):
   - Lints in the files Claude edited, in a `Cargo.toml`, or an out-of-date `Cargo.lock` go back to
     Claude through exit code 2 and stderr, to fix. Lints elsewhere are not sent.
   - It runs only that command: CI's other steps (the format check and the tests) are not run by it.
+  - It needs a `Cargo.toml` in the project's root directory; Rust in a subfolder only gets the format hook.
 - Switch both off with `KANBAN_KIT_RUST_HOOKS=0`: export it before starting `claude`, or put it under
   `"env"` in `.claude/settings.local.json`. CI still runs every check in Commands.
 

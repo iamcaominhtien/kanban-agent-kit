@@ -135,6 +135,15 @@ class RustHooksTest(unittest.TestCase):
         self.assertEqual(len(list(self.tmp.iterdir())), 5)
         self.assertTrue(self.marker("é").exists())  # readable ids are kept as they are
 
+    def test_format_keeps_crlf_line_endings(self):
+        formatted = b"pub fn a() -> i32 {\r\n    1\r\n}\r\n"
+        self.lib.write_bytes(formatted)
+        self.edit(self.lib)
+        self.assertEqual(self.lib.read_bytes(), formatted)  # already formatted: not one byte changes
+        self.lib.write_bytes(b"pub fn a( )->i32{ 1 }\r\n")
+        self.edit(self.lib)
+        self.assertEqual(self.lib.read_bytes(), formatted)  # formatted, still CRLF
+
     def test_format_leaves_a_read_only_file_alone(self):
         self.lib.write_text(UNFORMATTED)
         self.lib.chmod(0o444)
@@ -290,10 +299,11 @@ class RustHooksTest(unittest.TestCase):
         proc.stdin.close()
         proc.stdin = None  # so communicate() below does not flush a closed pipe
         time.sleep(1)
-        with open(self.marker("s1"), "a") as f:  # a parallel agent's edit
-            f.write(str(self.project / "src" / "later.rs") + "\n")
+        with open(self.marker("s1"), "a") as f:  # a parallel agent's edit, and a second edit of a listed file
+            f.write(str(self.project / "src" / "later.rs") + "\n" + os.path.realpath(self.lib) + "\n")
         proc.communicate()
-        self.assertEqual(self.marker("s1").read_text().split(), [str(self.project / "src" / "later.rs")])
+        self.assertEqual(self.marker("s1").read_text().split(),
+                         [str(self.project / "src" / "later.rs"), os.path.realpath(self.lib)])
 
     def test_lint_leaves_other_sessions_markers_alone(self):
         self.lib.write_text(BOOL_LINT)

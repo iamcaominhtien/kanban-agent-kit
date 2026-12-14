@@ -37,10 +37,11 @@ def format_file(real):
     before = os.stat(real)
     with open(real, "rb") as f:
         source = f.read()
-    code, out, _ = common.run_group(
-        ["rustfmt", "--edition", common.edition_for(real)],
-        RUSTFMT_TIMEOUT, cwd=os.path.dirname(real), stdin_bytes=source, merge=False,
-    )
+    cmd = ["rustfmt", "--edition", common.edition_for(real)]
+    first_newline = source.find(b"\n")
+    if first_newline > 0 and source[first_newline - 1:first_newline] == b"\r":
+        cmd += ["--config", "newline_style=Windows"]  # on stdin rustfmt would turn CRLF into LF
+    code, out, _ = common.run_group(cmd, RUSTFMT_TIMEOUT, cwd=os.path.dirname(real), stdin_bytes=source, merge=False)
     if code != 0 or not out or out == source:
         return
     now = os.stat(real)
