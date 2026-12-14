@@ -119,6 +119,25 @@ fn one_line(s: &str, max: usize) -> String {
         .to_string()
 }
 
+/// Does `rel` exist under `root` with exactly this spelling? (`exists()` says yes for
+/// `Guide.md` when `guide.md` is there on a disk that ignores case.)
+fn exists_exact(root: &Path, rel: &str) -> bool {
+    let mut cur = root.to_path_buf();
+    for part in Path::new(rel).components() {
+        let want = part.as_os_str();
+        let found = std::fs::read_dir(&cur)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.file_name() == want);
+        if !found {
+            return false;
+        }
+        cur.push(want);
+    }
+    true
+}
+
 /// A page path from the index is used only if it is `pages/<slug>.md`.
 fn valid_page(v: &Value) -> Option<&str> {
     let p = v["page"].as_str()?;
@@ -185,8 +204,12 @@ pub fn scan(env: &Env, root: &Path) -> Result<Catalog> {
     let mut files = Vec::new();
     walk(root, &mut files, &wiki_dir(env));
     let mut entries = Vec::new();
-    for (i, p) in files.iter().enumerate() {
-        let bytes = std::fs::read(p).map_err(|e| KitError::io(p, e))?;
+    for p in &files {
+        // a file that cannot be read is left out of the catalog (its page, if any, is kept)
+        let Ok(bytes) = std::fs::read(p) else {
+            continue;
+        };
+        let i = entries.len();
         let text = String::from_utf8_lossy(&bytes);
         let headings: Vec<String> = text
             .lines()
@@ -319,6 +342,14 @@ pub fn page_files(env: &Env) -> Vec<String> {
     v
 }
 
+/// (source, page) of every document that has a valid page, for display.
+pub fn page_map(env: &Env) -> Vec<(String, String)> {
+    load_index(env)
+        .into_iter()
+        .filter_map(|(src, v)| valid_page(&v).map(|p| (src, p.to_string())))
+        .collect()
+}
+
 /// The source -> page index: the exact answer to "which page came from this document?".
 pub fn load_index(env: &Env) -> BTreeMap<String, Value> {
     std::fs::read_to_string(wiki_dir(env).join("index.json"))
@@ -401,6 +432,11 @@ const PAGE: &str = "Write at most 12 short factual sentences that summarise the 
 /// apply to the kit's repository, so they are switched off for every call.
 fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
     let o = Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .args([
             "-c",
             "commit.gpgsign=false",
@@ -478,21 +514,26 @@ pub fn undo(env: &Env) -> Result<String> {
         };
         for l in body.lines() {
             if let Some(r) = l.trim().strip_prefix("This reverts commit ") {
-                reverted.push(r.trim_end_matches('.').to_string());
+                // the full or an abbreviated id, with or without text after it
+                let h: String = r.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+                if h.len() >= 7 {
+                    reverted.push(h);
+                }
             }
         }
         runs.push((sha.to_string(), subject.to_string()));
     }
-    let Some((sha, subject)) = runs
-        .iter()
-        .find(|(sha, subj)| subj.starts_with("distill:") && !reverted.contains(sha))
-    else {
+    let Some((sha, subject)) = runs.iter().find(|(sha, subj)| {
+        subj.starts_with("distill:") && !reverted.iter().any(|r| sha.starts_with(r.as_str()))
+    }) else {
         return Err(KitError::User("no distill run is left to undo".into()));
     };
     if let Err(e) = git(&dir, &["revert", "--no-edit", sha]) {
         let _ = git(&dir, &["revert", "--abort"]);
-        return Err(KitError::User(format!(
-            "could not take back `{subject}`: {e}"
+        let why = e.lines().next().unwrap_or("").to_string();
+        return Err(KitError::Conflict(format!(
+            "could not take back `{subject}`: a later run changed the same files ({why}). Nothing was changed; take back the later run first, or look at `git -C {} log`",
+            dir.display()
         )));
     }
     Ok(format!(
@@ -548,7 +589,7 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
     }
     // what an unfinished earlier run left is kept as a commit of its own
     if git(&wdir, &["status", "--porcelain"]).is_ok_and(|s| !s.is_empty()) {
-        let _ = commit(&wdir, "wiki: leftover of an unfinished run");
+        let _ = commit(&wdir, "distill: leftover of an unfinished run");
     }
     let present: std::collections::BTreeSet<&str> =
         cat.entries.iter().map(|e| e.path.as_str()).collect();
@@ -568,20 +609,29 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
             // the same content under a new path: the page follows, no call
             let f = fresh.remove(i);
             let v = idx.remove(&from).expect("listed above");
-            if let Some(page) = valid_page(&v) {
-                let pp = wdir.join(page);
+            let mut v = v;
+            if let Some(page) = valid_page(&v).map(String::from) {
+                // the page file is named after the path: it moves with the document, so a new
+                // document at the old path can never take it over
+                let new_page = format!("pages/{}.md", slug(&f.path));
+                let (pp, np) = (wdir.join(&page), wdir.join(&new_page));
                 if let Ok(t) = std::fs::read_to_string(&pp) {
                     let t = t.replacen(
                         &format!("source: {}\n", one_line(&from, 300)),
                         &format!("source: {}\n", one_line(&f.path, 300)),
                         1,
                     );
-                    let _ = std::fs::write(&pp, t);
+                    if std::fs::write(&np, t).is_ok() {
+                        if np != pp {
+                            let _ = std::fs::remove_file(&pp);
+                        }
+                        v["page"] = json!(new_page);
+                    }
                 }
             }
             idx.insert(f.path.clone(), v);
             rep.renamed += 1;
-        } else if root.join(&from).exists() {
+        } else if exists_exact(root, &from) {
             rep.notes.push(format!(
                 "{from}: still there but not in the catalog (too big, unreadable or past the file limit): its page is kept"
             ));
@@ -736,12 +786,17 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                     } else {
                         find_span(&folded, &map, &full, quote)
                     };
-                    match span {
+                    // the passage is printed as the document has it, not as the model wrote it;
+                    // the length rule holds for what is printed
+                    let shown_p = span.map(|p| one_line(p, 400)).filter(|p| {
+                        p.chars().count() >= MIN_QUOTE_CHARS
+                            && p.split_whitespace().count() >= MIN_QUOTE_WORDS
+                    });
+                    match shown_p {
                         Some(p) => {
-                            // the passage is printed as the document has it, not as the model wrote it
                             lines.push(format!(
-                                "- {text}  [source passage: {:?}]",
-                                one_line(p, 400)
+                                "- {text}  [source passage: \"{}\"]",
+                                p.replace('"', "'")
                             ));
                             rep.kept += 1;
                         }
@@ -867,6 +922,17 @@ mod tests {
             Some("Đường dẫn")
         );
         assert_eq!(find_span(&folded, &map, full, "not there"), None);
+    }
+
+    #[test]
+    fn a_name_is_matched_with_its_exact_spelling() {
+        let (d, _env) = env();
+        let root = d.path().join("proj");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/Guide.md"), "x").unwrap();
+        assert!(exists_exact(&root, "docs/Guide.md"));
+        assert!(!exists_exact(&root, "docs/guide.md"));
+        assert!(!exists_exact(&root, "docs/other.md"));
     }
 
     #[test]

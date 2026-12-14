@@ -55,15 +55,22 @@ pub enum WikiCmd {
     Undo,
 }
 
-fn root_of(env: &Env, dir: &Option<PathBuf>) -> PathBuf {
-    dir.clone().unwrap_or_else(|| env.project_main.clone())
+fn root_of(env: &Env, dir: &Option<PathBuf>) -> Result<PathBuf, KitError> {
+    let root = dir.clone().unwrap_or_else(|| env.project_main.clone());
+    if !root.is_dir() {
+        return Err(KitError::User(format!(
+            "{} is not a folder: nothing was changed",
+            root.display()
+        )));
+    }
+    Ok(root)
 }
 
 pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
     let env = Env::detect()?;
     match c {
         WikiCmd::Catalog { dir } => {
-            let cat = wiki::scan(&env, &root_of(&env, dir))?;
+            let cat = wiki::scan(&env, &root_of(&env, dir)?)?;
             wiki::save_catalog(&env, &cat)?;
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&cat).expect("json"));
@@ -83,7 +90,7 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
             let old = wiki::load_catalog(&env).ok_or_else(|| {
                 KitError::User("no catalog yet: run `kanban-kit wiki catalog` first".into())
             })?;
-            let new = wiki::scan(&env, &root_of(&env, dir))?;
+            let new = wiki::scan(&env, &root_of(&env, dir)?)?;
             let ch = wiki::changes(&old, &new);
             if cli.json {
                 println!(
@@ -111,14 +118,16 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
             Ok(())
         }
         WikiCmd::Search { words, pages, dir } => {
-            let hits = if *pages {
-                wiki::search(&wiki::wiki_dir(&env), &wiki::page_files(&env), words, 200)
+            let mut hits = if *pages {
+                wiki::search(&wiki::wiki_dir(&env), &wiki::page_files(&env), words, 201)
             } else {
-                let root = root_of(&env, dir);
+                let root = root_of(&env, dir)?;
                 let cat = wiki::scan(&env, &root)?;
                 let files: Vec<String> = cat.entries.iter().map(|e| e.path.clone()).collect();
-                wiki::search(&root, &files, words, 200)
+                wiki::search(&root, &files, words, 201)
             };
+            let more = hits.len() > 200;
+            hits.truncate(200);
             if cli.json {
                 println!(
                     "{}",
@@ -137,7 +146,7 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
                 if hits.is_empty() {
                     eprintln!("no line holds all of: {}", words.join(" "));
                 }
-                if hits.len() >= 200 {
+                if more {
                     eprintln!("only the first 200 lines are shown: use more words");
                 }
             }
@@ -149,15 +158,9 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
             per_run,
             dir,
         } => {
-            let root = root_of(&env, dir);
+            let root = root_of(&env, dir)?;
             if *max_pages == 0 {
                 return Err(KitError::User("--max-pages must be at least 1".into()));
-            }
-            if !root.is_dir() {
-                return Err(KitError::User(format!(
-                    "{} is not a folder: nothing was changed",
-                    root.display()
-                )));
             }
             let cat = wiki::scan(&env, &root)?;
             let idx = wiki::load_index(&env);
@@ -168,6 +171,18 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
                     idx.get(&e.path).and_then(|v| v["sha"].as_str()) != Some(e.sha.as_str())
                 })
                 .count();
+            if cli.json && (!*yes || cli.dry_run) {
+                println!(
+                    "{}",
+                    json!({"documents": cat.entries.len(), "to_distill": todo, "max_pages": max_pages,
+                    "per_run_usd": per_run, "started": false})
+                );
+                return if *yes || cli.dry_run {
+                    Ok(())
+                } else {
+                    Err(KitError::User("not started: add --yes".into()))
+                };
+            }
             if !*yes || cli.dry_run {
                 println!(
                     "{todo} new or changed document(s) of {}; at most {max_pages} become pages, one model call each (plus one call to choose when there are more than {max_pages}); the run stops at ${per_run:.2}. The document text goes to the model (secret-shaped strings are masked first). `--yes` goes ahead.",
@@ -196,7 +211,7 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
                 );
             } else {
                 println!(
-                    "{} page(s) written, {} sentence(s) kept, {} dropped (their passage is not in the document); {} id(s) refused; {} call(s), ${:.4}{}",
+                    "{} page(s) written, {} sentence(s) kept, {} dropped (no passage, too short, or not in the document); {} id(s) refused; {} call(s), ${:.4}{}",
                     r.pages_written.len(), r.kept, r.dropped, r.rejected_ids, r.calls, r.cost,
                     if r.estimated { " (estimate: the model program gave no cost)" } else { "" }
                 );
@@ -222,11 +237,7 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
             Ok(())
         }
         WikiCmd::Pages => {
-            let idx = wiki::load_index(&env);
-            let pages: Vec<(&String, &str)> = idx
-                .iter()
-                .filter_map(|(src, v)| v["page"].as_str().map(|p| (src, p)))
-                .collect();
+            let pages = wiki::page_map(&env);
             if cli.json {
                 println!(
                     "{}",
@@ -249,9 +260,10 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
             Ok(())
         }
         WikiCmd::UsedBy { source } => {
-            match wiki::load_index(&env)
-                .get(source.as_str())
-                .and_then(|v| v["page"].as_str().map(String::from))
+            match wiki::page_map(&env)
+                .into_iter()
+                .find(|(s, _)| s == source)
+                .map(|(_, p)| p)
             {
                 Some(page) => {
                     if cli.json {

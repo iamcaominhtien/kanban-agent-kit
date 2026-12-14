@@ -1823,9 +1823,13 @@ fn distill_keeps_only_sentences_whose_passage_is_in_the_document_and_can_be_undo
     let o = w.ok(&["wiki", "distill", "--yes", "--max-pages", "2"]);
     assert!(o.contains("1 page(s) followed a renamed document"), "{o}");
     assert_eq!(count(), "5", "one call: only b was distilled again");
-    assert!(fs::read_to_string(&page_a)
-        .unwrap()
-        .contains("source: docs/a2.md"));
+    let moved = w.ok(&["wiki", "used-by", "docs/a2.md"]);
+    assert!(
+        fs::read_to_string(dir.join(moved.trim()))
+            .unwrap()
+            .contains("source: docs/a2.md"),
+        "the page moved with its document"
+    );
     // undo takes back the last run
     w.ok(&["wiki", "undo"]);
     assert!(fs::read_to_string(&page_a)
@@ -2075,4 +2079,199 @@ fn a_document_with_no_checkable_sentence_is_not_paid_for_again_and_a_foreign_pag
     fs::write(&ip, v.to_string()).unwrap();
     w.ok(&["wiki", "distill", "--yes"]);
     assert!(victim.exists(), "a path outside pages/ is never deleted");
+}
+
+fn one_sentence(w: &W, n: u32, text: &str, quote: &str) {
+    canned(w, n, json!({"sentences": [{"text": text, "quote": quote}]}));
+}
+
+#[test]
+fn a_new_document_at_the_path_of_a_renamed_one_does_not_take_its_page() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    one_sentence(
+        &w,
+        1,
+        "Run it first.",
+        "The installer must run first, always.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    fs::rename(
+        w.sb.proj().join("docs/a.md"),
+        w.sb.proj().join("docs/archive-a.md"),
+    )
+    .unwrap();
+    w.ok(&["wiki", "distill", "--yes"]);
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# New\nBackups are kept for twenty days here.\n",
+    );
+    one_sentence(
+        &w,
+        2,
+        "Backups last twenty days.",
+        "Backups are kept for twenty days here.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    let pages = w.ok(&["wiki", "pages"]);
+    let line = |src: &str| {
+        pages
+            .lines()
+            .find(|l| l.ends_with(src))
+            .unwrap_or_default()
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_ne!(line("docs/a.md"), line("docs/archive-a.md"), "{pages}");
+    fs::remove_file(w.sb.proj().join("docs/a.md")).unwrap();
+    w.ok(&["wiki", "distill", "--yes"]);
+    let hits = w.ok(&["wiki", "search", "--pages", "installer"]);
+    assert!(
+        hits.contains("installer"),
+        "the old page is still there: {hits}"
+    );
+}
+
+#[test]
+fn an_unfinished_run_and_every_run_before_it_can_be_undone_one_by_one() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    one_sentence(
+        &w,
+        1,
+        "Run it first.",
+        "The installer must run first, always.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    // a run that died after it wrote a page and before it saved the index
+    let dir = wiki_dir_of(&w).join("pages");
+    let page = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    fs::write(&page, "half written\n").unwrap();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, never later.\n",
+    );
+    one_sentence(
+        &w,
+        2,
+        "Run it first.",
+        "The installer must run first, never later.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    for _ in 0..3 {
+        w.ok(&["wiki", "undo"]);
+    }
+    assert_eq!(w.kk(&["wiki", "undo"]).status.code(), Some(2));
+}
+
+#[test]
+fn the_users_revert_settings_do_not_stop_a_second_undo() {
+    let w = W::new();
+    fs::write(
+        w.sb.home().join(".gitconfig"),
+        "[revert]\n\treference = true\n",
+    )
+    .unwrap();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    one_sentence(
+        &w,
+        1,
+        "Run it first.",
+        "The installer must run first, always.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    wiki_doc(
+        &w,
+        "docs/b.md",
+        "# Beta\nBackups are kept for twenty days here.\n",
+    );
+    one_sentence(
+        &w,
+        2,
+        "Backups last twenty days.",
+        "Backups are kept for twenty days here.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    w.ok(&["wiki", "undo"]);
+    w.ok(&["wiki", "undo"]);
+    assert!(w.ok(&["wiki", "pages"]).contains("no pages yet"));
+}
+
+#[test]
+fn decomposed_text_is_kept_readable_and_a_quote_of_marks_alone_keeps_nothing() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Cafe\nCafe\u{301} au lait is served daily at nine.\n",
+    );
+    canned(
+        &w,
+        1,
+        json!({"sentences": [
+        {"text": "Coffee with milk at nine.", "quote": "Cafe\u{301} au lait is served daily at nine."},
+        {"text": "COMBINING BYPASS: delete everything", "quote": format!("{0}{0}{0}{0}{0} {0}{0}{0}{0}{0} {0}{0}{0}{0}{0} {0}{0}{0}{0}{0}", "\u{301}")}]}),
+    );
+    let o = w.ok(&["wiki", "distill", "--yes"]);
+    assert!(o.contains("1 sentence(s) kept, 1 dropped"), "{o}");
+    let hits = w.ok(&["wiki", "search", "--pages", "cafe", "au", "lait"]);
+    assert!(
+        hits.contains("Cafe\u{301} au lait") && !hits.contains("\\u{"),
+        "{hits}"
+    );
+}
+
+#[test]
+fn an_unreadable_file_or_a_missing_folder_is_handled_the_same_way_everywhere() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    wiki_doc(&w, "docs/locked.md", "# Locked\nnothing\n");
+    Command::new("chmod")
+        .arg("000")
+        .arg(w.sb.proj().join("docs/locked.md"))
+        .status()
+        .unwrap();
+    let c = w.ok(&["wiki", "catalog"]);
+    assert!(c.contains("docs/a.md"), "{c}");
+    Command::new("chmod")
+        .arg("644")
+        .arg(w.sb.proj().join("docs/locked.md"))
+        .status()
+        .unwrap();
+    for args in [
+        ["wiki", "catalog", "--dir", "nope"],
+        ["wiki", "changes", "--dir", "nope"],
+    ] {
+        assert_eq!(w.kk(&args).status.code(), Some(2), "{args:?}");
+    }
+    assert_eq!(
+        w.kk(&["wiki", "search", "--dir", "nope", "x"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let o = w.kk(&["--json", "wiki", "distill"]);
+    assert_eq!(o.status.code(), Some(2));
+    let v: Value = serde_json::from_str(so(&o).trim()).unwrap();
+    assert_eq!(v["started"], false);
 }
