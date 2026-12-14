@@ -4,6 +4,15 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- Add the kk-breakdown skill to break a ready ticket into a story or sub-tasks and ship it ([#14](https://github.com/iamcaominhtien/kanban-agent-kit/pull/14))
+
+  - New skill `kk-breakdown` in `lean-agents` 2.4.0: breaks a ticket that is ready into a story with child tickets or one task with sub-tasks, plans the pieces, asks in detail when the ticket is not clear enough to split, and ships them with `kk-ship` if you agree.
+  - `kk-ship` now takes `kk-breakdown`'s "Create and ship" choice as the go for its plan, instead of asking for it again.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
