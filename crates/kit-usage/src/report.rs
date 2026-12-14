@@ -147,6 +147,9 @@ pub const NOT_PRICED: &str = "not priced";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Cost {
+    /// Why the number needs a word, when it does (a cost-state that went down).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
     pub usd: Option<f64>,
     /// "cost-state", "estimate" (price table) or "pending" (a running session) or "unknown".
     pub source: &'static str,
@@ -169,7 +172,14 @@ pub struct SessionRow {
     /// Tokens of the first request: the start context, measured. None when not recorded.
     pub start_tokens: Option<u64>,
     pub cost: Cost,
+    /// The main agent plus its subagent files.
     pub agents: usize,
+    /// Lines of the main transcript that were not readable records.
+    pub skipped_lines: u64,
+    /// The session dates from a clock that was wrong (before 2000 or after tomorrow).
+    pub date_suspect: bool,
+    /// Models with real usage that the price table does not know: the cost leaves them out.
+    pub unpriced_models: usize,
     /// None when the version did not record them (never shown as 0).
     pub lines_added: Option<u64>,
     pub lines_removed: Option<u64>,
@@ -193,18 +203,32 @@ fn session_cost(main: &Entry, subs: &[&Entry], running: bool) -> Cost {
     let a = &main.agg;
     if running {
         return Cost {
+            note: None,
             usd: None,
             source: "pending",
         };
     }
     if a.cost.is_some() {
         return Cost {
+            note: a
+                .cost_decreased
+                .then_some("the cost-state went down; the last record is used"),
             usd: a.own_cost_usd(),
             source: "cost-state",
         };
     }
-    let est = estimate_files(std::iter::once(main).chain(subs.iter().copied()));
+    let files = || std::iter::once(main).chain(subs.iter().copied());
+    // no cost-state and nothing written: there is nothing to price (never a bare $0)
+    if files().all(|e| e.agg.models.values().all(|t| t.total() == 0)) {
+        return Cost {
+            note: None,
+            usd: None,
+            source: "no-usage",
+        };
+    }
+    let est = estimate_files(files());
     Cost {
+        note: None,
         usd: est,
         source: if est.is_some() { "estimate" } else { "unknown" },
     }
@@ -289,13 +313,35 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             tokens_main,
             start_tokens: a.start_tokens,
             cost,
-            agents: agents.get(a.session_id.as_str()).copied().unwrap_or(0),
+            agents: 1 + agents.get(a.session_id.as_str()).copied().unwrap_or(0),
             lines_added: lines.and_then(|c| c.lines_added),
             lines_removed: lines.and_then(|c| c.lines_removed),
             compactions: a.compactions,
             deleted: e.deleted,
             running,
             sandbox: is_sandbox(a.cwd.as_deref()),
+            skipped_lines: a.skipped_lines,
+            date_suspect: a
+                .first_ts
+                .as_deref()
+                .is_some_and(crate::transcript::date_is_suspect),
+            unpriced_models: {
+                let mut set = std::collections::BTreeSet::new();
+                for f in std::iter::once(e).chain(
+                    sub_files
+                        .get(a.session_id.as_str())
+                        .into_iter()
+                        .flatten()
+                        .copied(),
+                ) {
+                    for (m, t) in &f.agg.models {
+                        if !skip_unpriced(m, t) && price_for(m, "9999-12-31").is_none() {
+                            set.insert(m.clone());
+                        }
+                    }
+                }
+                set.len()
+            },
         });
     }
     rows.sort_by(|x, y| y.last_ts.cmp(&x.last_ts));
@@ -360,6 +406,19 @@ fn epoch(s: &str) -> Option<i64> {
     Some((era * 146097 + doe - 719468) * 86400 + h * 3600 + mi * 60 + se)
 }
 
+/// The project a transcript belongs to: the repository folder it ran in (the recorded `cwd`, with a
+/// Claude worktree `<repo>/.claude/worktrees/<name>` counted as its repository), else the
+/// transcript's folder name. Two repositories whose encoded folder names collide stay apart.
+pub fn project_key(e: &Entry) -> String {
+    match e.agg.cwd.as_deref() {
+        Some(c) if !c.is_empty() => match c.find("/.claude/worktrees/") {
+            Some(i) if i > 0 => c[..i].to_string(),
+            _ => c.to_string(),
+        },
+        _ => e.project_dir.clone(),
+    }
+}
+
 /// Group tokens (main sessions and their subagents) by project / model / day, and by agent type.
 #[derive(Debug, Default, Serialize)]
 pub struct Totals {
@@ -385,13 +444,10 @@ pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
             t.by_model.entry(m.clone()).or_default().add(mt);
             t.by_agent.entry(key.clone()).or_default().add(mt);
             // the project's tokens include its subagents, as its cost does
-            t.by_project
-                .entry(e.project_dir.clone())
-                .or_default()
-                .add(mt);
+            t.by_project.entry(project_key(e)).or_default().add(mt);
         }
         for (bucket, ms) in &e.agg.days {
-            let d = crate::transcript::bucket_local_day(bucket);
+            let d = crate::transcript::bucket_day_label(bucket);
             for mt in ms.values() {
                 t.by_day.entry(d.clone()).or_default().add(mt);
             }
@@ -406,12 +462,15 @@ pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
 pub struct GroupCost {
     pub cost_usd: Option<f64>,
     pub cost_source: String,
+    /// How many parts of the group have no price (an unknown model): `cost_usd` leaves them out.
+    pub unpriced: usize,
 }
 
 #[derive(Debug, Default)]
 struct Acc {
     usd: f64,
     priced: bool,
+    unpriced: usize,
     sources: std::collections::BTreeSet<&'static str>,
 }
 
@@ -420,6 +479,9 @@ impl Acc {
         if let Some(u) = usd {
             self.usd += u;
             self.priced = true;
+        }
+        if source == "unknown" {
+            self.unpriced += 1;
         }
         self.sources.insert(source);
     }
@@ -432,6 +494,7 @@ impl Acc {
         GroupCost {
             cost_usd: self.priced.then_some(self.usd),
             cost_source,
+            unpriced: self.unpriced,
         }
     }
 }
@@ -450,7 +513,7 @@ fn estimate_all<'a>(
 ) {
     for e in files {
         for (bucket, ms) in &e.agg.days {
-            let d = crate::transcript::bucket_local_day(bucket);
+            let d = crate::transcript::bucket_day_label(bucket);
             for (m, t) in ms {
                 if !skip_unpriced(m, t) {
                     keep(&d, m, t);
@@ -487,7 +550,7 @@ pub fn cost_totals(idx: &Index, now_iso: &str, window_s: i64, include_sandbox: b
         let pending = cost.source == "pending"; // a running session has no cost anywhere, not even by model
         let own: Vec<&Entry> = std::iter::once(e).chain(sub_list.iter().copied()).collect();
         project
-            .entry(e.project_dir.clone())
+            .entry(project_key(e))
             .or_default()
             .add(cost.usd, cost.source);
 

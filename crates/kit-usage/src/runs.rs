@@ -55,7 +55,8 @@ pub struct Comparison {
     /// Difference of the stored totals (the measured or modelled start context of each run).
     pub delta: i64,
     /// Sum of the per-item differences: what the changed items explain.
-    pub pieces_delta: i64,
+    /// None ("not recorded") when either run has no per-source breakdown.
+    pub pieces_delta: Option<i64>,
     /// The piece whose size changed most, None when nothing changed.
     pub biggest: Option<Change>,
     pub changes: Vec<Change>,
@@ -152,7 +153,8 @@ impl RunStore {
             name: c.name.clone(),
             delta: c.delta,
         });
-        let pieces_delta = changes.iter().map(|c| c.delta).sum();
+        let pieces_delta = (!ra.pieces.is_empty() && !rb.pieces.is_empty())
+            .then(|| changes.iter().map(|c| c.delta).sum());
         Some(Comparison {
             a,
             b,
@@ -199,7 +201,7 @@ mod tests {
         );
         let c = s.compare(a, b).unwrap();
         assert_eq!(c.delta, 6_500);
-        assert_eq!(c.pieces_delta, 3_400 + 3_100);
+        assert_eq!(c.pieces_delta, Some(3_400 + 3_100));
         let big = c.biggest.unwrap();
         assert_eq!((big.name.as_str(), big.delta), ("computer-use", 3_400));
         assert_eq!(c.changes.len(), 2);

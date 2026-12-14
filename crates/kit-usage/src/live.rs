@@ -1,6 +1,6 @@
 //! Follow one running transcript by byte offset: each poll reads only what was appended.
 
-use crate::index::read_new;
+use crate::index::{head_hash, read_new};
 use crate::transcript::SessionAgg;
 use std::path::PathBuf;
 
@@ -26,6 +26,8 @@ pub enum PollError {
 pub struct Follower {
     pub path: PathBuf,
     pub agg: SessionAgg,
+    /// (hash, bytes) of the start of the file as read: another file of the same size has another start.
+    head: (u64, u64),
 }
 
 impl Follower {
@@ -33,6 +35,7 @@ impl Follower {
         Follower {
             path,
             agg: SessionAgg::default(),
+            head: (0, 0),
         }
     }
 
@@ -45,8 +48,11 @@ impl Follower {
             Err(e) => return Err(PollError::Io(e.to_string())),
         };
         let mut restarted = false;
-        if size < self.agg.offset {
+        let replaced =
+            self.head.1 > 0 && head_hash(&self.path, self.head.1).is_some_and(|h| h != self.head.0);
+        if size < self.agg.offset || replaced {
             self.agg = SessionAgg::default();
+            self.head = (0, 0);
             restarted = true;
         }
         let before = (
@@ -58,6 +64,10 @@ impl Follower {
             self.agg.hooks_failed,
         );
         read_new(&self.path, &mut self.agg).map_err(|e| PollError::Io(e.to_string()))?;
+        let n = self.agg.offset.min(4096);
+        if let Some(h) = head_hash(&self.path, n) {
+            self.head = (h, n);
+        }
         let after_msgs = self.agg.models.values().map(|m| m.messages).sum::<u64>();
         Ok(Delta {
             bytes: self.agg.offset - before.0,

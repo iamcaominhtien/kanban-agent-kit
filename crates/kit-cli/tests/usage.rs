@@ -79,7 +79,7 @@ fn usage_report_by_model_matches_the_sum_of_the_sessions() {
                 "cache_write_unsplit",
             ]
             .iter()
-            .map(|k| m[k].as_u64().unwrap())
+            .map(|k| m[k].as_u64().unwrap_or(0))
             .sum::<u64>()
         })
         .sum();
@@ -106,7 +106,7 @@ fn usage_report_by_model_matches_the_sum_of_the_sessions() {
                 "cache_write_unsplit",
             ]
             .iter()
-            .map(|k| r["tokens_main"][k].as_u64().unwrap())
+            .map(|k| r["tokens_main"][k].as_u64().unwrap_or(0))
             .sum::<u64>()
         })
         .sum();
@@ -238,12 +238,23 @@ fn report_cost_of_every_grouping_adds_up_to_the_cost_of_the_sessions() {
             assert!(g.get("input").is_some(), "{by} {k}: token fields stay");
             let src = g["cost_source"].as_str().unwrap();
             assert!(
-                ["cost-state", "estimate", "mixed", "pending", "unknown"].contains(&src),
+                [
+                    "cost-state",
+                    "estimate",
+                    "mixed",
+                    "pending",
+                    "unknown",
+                    "no-usage"
+                ]
+                .contains(&src),
                 "{by} {k}: {src}"
             );
             // null cost means nothing in the group could be priced
             if g["cost_usd"].is_null() {
-                assert!(src == "unknown" || src == "pending", "{by} {k}: {src}");
+                assert!(
+                    ["unknown", "pending", "no-usage"].contains(&src),
+                    "{by} {k}: {src}"
+                );
             }
             got += g["cost_usd"].as_f64().unwrap_or(0.0);
         }
@@ -261,8 +272,8 @@ fn report_cost_source_is_mixed_when_the_parts_differ() {
     let m = usage_json(&sb, &[], &["report", "--by", "model"]);
     assert_eq!(m["groups"]["claude-sonnet-5-5"]["cost_source"], "mixed");
     let p = usage_json(&sb, &[], &["report", "--by", "project"]);
-    assert_eq!(p["groups"]["-fixture-plain"]["cost_source"], "cost-state");
-    assert_eq!(p["groups"]["-fixture-nocost"]["cost_source"], "estimate");
+    assert_eq!(p["groups"]["/fixture/plain"]["cost_source"], "cost-state");
+    assert_eq!(p["groups"]["/fixture/nocost"]["cost_source"], "estimate");
 }
 
 /// Criterion 5: a model that is not in the price table is "not priced", never 0.
@@ -296,8 +307,8 @@ fn a_model_not_in_the_price_table_has_no_cost_and_is_not_priced() {
         "--by",
         "project",
     ]);
-    assert!(r["groups"]["-p-unpriced"]["cost_usd"].is_null());
-    assert_eq!(r["groups"]["-p-unpriced"]["cost_source"], "unknown");
+    assert!(r["groups"]["/work/p"]["cost_usd"].is_null());
+    assert_eq!(r["groups"]["/work/p"]["cost_source"], "unknown");
 }
 
 /// Criterion 6: the sessions array has as many rows as the non-sandbox sessions of expected.json.
@@ -418,7 +429,7 @@ fn total_tokens(g: &serde_json::Value) -> u64 {
         "cache_write_unsplit",
     ]
     .iter()
-    .map(|k| g[k].as_u64().unwrap())
+    .map(|k| g[k].as_u64().unwrap_or(0))
     .sum()
 }
 

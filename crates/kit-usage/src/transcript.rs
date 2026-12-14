@@ -4,18 +4,50 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// Token counts of one model. `None` means the transcript did not record the field.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+fn u64_or_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    Ok(Option::<u64>::deserialize(d)?.unwrap_or(0))
+}
+
+/// Token counts of one model. In JSON, `cache_write_5m` and `cache_write_1h` are `null` ("not
+/// recorded") when the transcript's version did not split cache writes: the whole amount is then in
+/// `cache_write_unsplit`, never shown as a zero split.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct ModelTotals {
     pub input: u64,
     pub output: u64,
     pub thinking: u64,
     pub cache_read: u64,
+    #[serde(default, deserialize_with = "u64_or_null")]
     pub cache_write_5m: u64,
+    #[serde(default, deserialize_with = "u64_or_null")]
     pub cache_write_1h: u64,
     /// Cache writes of a version that did not split them by lifetime.
     pub cache_write_unsplit: u64,
     pub messages: u64,
+}
+
+impl Serialize for ModelTotals {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let no_split =
+            self.cache_write_unsplit > 0 && self.cache_write_5m == 0 && self.cache_write_1h == 0;
+        let mut st = s.serialize_struct("ModelTotals", 8)?;
+        st.serialize_field("input", &self.input)?;
+        st.serialize_field("output", &self.output)?;
+        st.serialize_field("thinking", &self.thinking)?;
+        st.serialize_field("cache_read", &self.cache_read)?;
+        st.serialize_field(
+            "cache_write_5m",
+            &(!no_split).then_some(self.cache_write_5m),
+        )?;
+        st.serialize_field(
+            "cache_write_1h",
+            &(!no_split).then_some(self.cache_write_1h),
+        )?;
+        st.serialize_field("cache_write_unsplit", &self.cache_write_unsplit)?;
+        st.serialize_field("messages", &self.messages)?;
+        st.end()
+    }
 }
 
 impl ModelTotals {
@@ -89,6 +121,12 @@ pub struct SessionAgg {
     /// The last cost-state of this file's own session, and the last one of an inherited prefix.
     pub cost: Option<CostState>,
     pub inherited_cost: Option<CostState>,
+    /// The cost-state of this session once went down (records are cumulative; the last one is kept).
+    #[serde(default)]
+    pub cost_decreased: bool,
+    /// Lines of the file that were not readable records (not JSON, or nested too deep).
+    #[serde(default)]
+    pub skipped_lines: u64,
     /// Bytes of complete lines already read.
     pub offset: u64,
     /// Notable moments for the Session timeline: (ISO time, kind). Kinds: "hook", "hook_failed",
@@ -148,6 +186,25 @@ pub fn bucket_local_day(bucket: &str) -> String {
     }
 }
 
+/// The label of the day of a bucket for reports: the local day, or `check date` when it is before
+/// 2000 or later than tomorrow (a clock that was wrong; such usage is not put on a real day).
+pub fn bucket_day_label(bucket: &str) -> String {
+    let d = bucket_local_day(bucket);
+    let tomorrow = (chrono::Utc::now() + chrono::Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    if d.as_str() < "2000-01-01" || d > tomorrow {
+        "check date".to_string()
+    } else {
+        d
+    }
+}
+
+/// True when a timestamp is before 2000 or later than tomorrow.
+pub fn date_is_suspect(ts: &str) -> bool {
+    local_day(ts).is_some_and(|d| bucket_day_label(&format!("{d}T00:00")) == "check date")
+}
+
 /// The machine's local day of a timestamp, `YYYY-MM-DD`; None when it is not a valid timestamp.
 pub fn local_day(ts: &str) -> Option<String> {
     utc_bucket(ts).map(|b| bucket_local_day(&b))
@@ -164,9 +221,12 @@ impl SessionAgg {
                 line = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line); // a byte order mark
             }
             used += nl + 1;
-            if let Ok(v) = serde_json::from_slice::<Value>(line) {
-                self.record(&v);
-            } // an unreadable line is skipped, never fatal
+            match serde_json::from_slice::<Value>(line) {
+                Ok(v) => self.record(&v),
+                // an unreadable line is skipped, never fatal, and counted
+                Err(_) if line.iter().all(|b| b.is_ascii_whitespace()) => {}
+                Err(_) => self.skipped_lines += 1,
+            }
         }
         self.offset += used as u64;
         used
@@ -393,6 +453,13 @@ impl SessionAgg {
         }
         // Records of the same session replace each other: they are cumulative, never summed.
         if self.own_session(&sid) {
+            if self
+                .cost
+                .as_ref()
+                .is_some_and(|p| c.total_cost_usd < p.total_cost_usd)
+            {
+                self.cost_decreased = true;
+            }
             self.cost = Some(c);
         } else {
             self.inherited_cost = Some(c);

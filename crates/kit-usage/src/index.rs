@@ -21,6 +21,52 @@ pub struct Entry {
     pub parent_session: Option<String>,
     /// Folder under `projects/` (an encoded path).
     pub project_dir: String,
+    /// Fingerprint of the start of the file as read: (hash, bytes hashed). A file replaced by
+    /// another of the same size or larger has a different start and is read again from 0.
+    #[serde(default)]
+    pub head: (u64, u64),
+}
+
+fn fnv_bytes(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf29ce484222325u64, |h, x| {
+        (h ^ *x as u64).wrapping_mul(0x100000001b3)
+    })
+}
+
+/// Hash of the first `len` bytes of a file (None when it cannot be read that far).
+pub(crate) fn head_hash(path: &Path, len: u64) -> Option<u64> {
+    let mut f = File::open(path).ok()?;
+    let mut buf = vec![0u8; len as usize];
+    f.read_exact(&mut buf).ok()?;
+    Some(fnv_bytes(&buf))
+}
+
+/// What a saved index file is, without keeping or changing it.
+#[derive(Debug, PartialEq)]
+pub enum IndexFile {
+    Missing,
+    Ok,
+    /// Made by a newer kanban-kit (its format version is given).
+    Newer(u32),
+    Unreadable,
+}
+
+pub fn inspect(path: &Path) -> IndexFile {
+    let Ok(bytes) = std::fs::read(path) else {
+        return IndexFile::Missing;
+    };
+    match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(v) => match v.get("version").and_then(|x| x.as_u64()) {
+            Some(n) if n as u32 > INDEX_VERSION => IndexFile::Newer(n as u32),
+            Some(n)
+                if n as u32 == INDEX_VERSION && serde_json::from_slice::<Index>(&bytes).is_ok() =>
+            {
+                IndexFile::Ok
+            }
+            _ => IndexFile::Unreadable,
+        },
+        Err(_) => IndexFile::Unreadable,
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -42,6 +88,8 @@ pub struct RefreshStats {
     pub files_deleted: usize,
     /// Transcripts that exist but could not be read this time (permissions, a vanished file).
     pub files_unreadable: usize,
+    /// Their paths (at most 20), and folders that could not be listed.
+    pub unreadable_paths: Vec<String>,
 }
 
 impl Index {
@@ -94,6 +142,23 @@ impl Index {
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
         }
+        // temp files a killed run left behind (older than a minute, so a running one is spared)
+        if let (Some(d), Some(name)) = (path.parent(), path.file_stem().and_then(|n| n.to_str())) {
+            if let Ok(rd) = std::fs::read_dir(d) {
+                for ent in rd.flatten() {
+                    let n = ent.file_name().to_string_lossy().to_string();
+                    let stale = ent
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age.as_secs() > 60);
+                    if n.starts_with(&format!("{name}.tmp")) && stale {
+                        let _ = std::fs::remove_file(ent.path());
+                    }
+                }
+            }
+        }
         let tmp = path.with_extension(format!("tmp{}", std::process::id()));
         std::fs::write(
             &tmp,
@@ -119,7 +184,14 @@ impl Index {
         }
         let mut present = std::collections::BTreeSet::new();
         let mut files = Vec::new();
-        collect(projects_root, projects_root, 0, &mut files);
+        let mut bad_dirs = Vec::new();
+        collect(projects_root, projects_root, 0, &mut files, &mut bad_dirs);
+        for d in bad_dirs {
+            st.files_unreadable += 1;
+            if st.unreadable_paths.len() < 20 {
+                st.unreadable_paths.push(d);
+            }
+        }
         for (rel, abs) in files {
             st.files_seen += 1;
             present.insert(rel.clone());
@@ -127,6 +199,9 @@ impl Index {
                 Ok(m) => m.len(),
                 Err(_) => {
                     st.files_unreadable += 1;
+                    if st.unreadable_paths.len() < 20 {
+                        st.unreadable_paths.push(abs.display().to_string());
+                    }
                     continue;
                 }
             };
@@ -137,14 +212,23 @@ impl Index {
             e.deleted = false;
             if size < e.agg.offset {
                 *e = new_entry(&rel, &abs); // the file shrank or was replaced: read it again
+            } else if e.head.1 > 0 && head_hash(&abs, e.head.1).is_some_and(|h| h != e.head.0) {
+                *e = new_entry(&rel, &abs); // another file of the same size or larger: read it again
             }
             if size > e.agg.offset {
                 let before = e.agg.offset;
                 if read_new(&abs, &mut e.agg).is_ok() {
                     st.bytes_read += e.agg.offset - before;
                     st.files_changed += 1;
+                    let n = e.agg.offset.min(4096);
+                    if let Some(h) = head_hash(&abs, n) {
+                        e.head = (h, n);
+                    }
                 } else {
                     st.files_unreadable += 1;
+                    if st.unreadable_paths.len() < 20 {
+                        st.unreadable_paths.push(abs.display().to_string());
+                    }
                 }
             }
             e.size = size;
@@ -209,12 +293,25 @@ pub(crate) fn read_new(abs: &Path, agg: &mut SessionAgg) -> std::io::Result<()> 
 }
 
 /// Transcripts: `<dir>/<id>.jsonl` and `<dir>/<id>/subagents/agent-*.jsonl`. Symlinks are not followed.
-fn collect(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+fn collect(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<(String, PathBuf)>,
+    bad: &mut Vec<String>,
+) {
     if depth > 4 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) => {
+            // the root itself missing is not an error here (callers say so); a folder we cannot list is
+            if e.kind() != std::io::ErrorKind::NotFound {
+                bad.push(dir.display().to_string());
+            }
+            return;
+        }
     };
     for ent in rd.flatten() {
         let Ok(ft) = ent.file_type() else { continue };
@@ -223,7 +320,7 @@ fn collect(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf
             continue;
         }
         if ft.is_dir() {
-            collect(root, &p, depth + 1, out);
+            collect(root, &p, depth + 1, out, bad);
         } else if p.extension().is_some_and(|e| e == "jsonl") {
             if let Ok(rel) = p.strip_prefix(root) {
                 out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));

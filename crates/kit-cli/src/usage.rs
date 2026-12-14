@@ -129,6 +129,21 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             root.display()
         )));
     }
+    if std::fs::symlink_metadata(&root).is_ok_and(|m| m.file_type().is_symlink()) && !root.exists()
+    {
+        return Err(KitError::User(format!(
+            "{} is a link to a folder that does not exist. Fix the link, or pass the folder that holds the transcripts with --projects.",
+            root.display()
+        )));
+    }
+    if let Err(e) = std::fs::read_dir(&root) {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            return Err(KitError::Io(format!(
+                "cannot read {}: {e}. Give yourself read access to it (chmod u+rx), or pass another folder with --projects.",
+                root.display()
+            )));
+        }
+    }
     // how many project folders there are; 0 for a missing default folder or an empty one
     let projects_found = std::fs::read_dir(&root)
         .map(|d| d.flatten().filter(|e| e.path().is_dir()).count())
@@ -139,6 +154,20 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             ..Default::default()
         }
     } else {
+        match kit_usage::index::inspect(&idx_path) {
+            kit_usage::index::IndexFile::Newer(v) => {
+                return Err(KitError::User(format!(
+                    "the index {} was made by a newer kanban-kit (index format {v}, this one reads {}). Update kanban-kit, or use --no-index or another --index file; the file is left as it is.",
+                    idx_path.display(),
+                    kit_usage::index::INDEX_VERSION
+                )));
+            }
+            kit_usage::index::IndexFile::Unreadable => eprintln!(
+                "warning: the index {0} could not be read. It was kept as {0}.bad and is rebuilt from the transcripts; what it knew of transcripts Claude Code has since deleted cannot be rebuilt.",
+                idx_path.display()
+            ),
+            _ => {}
+        }
         Index::load(&idx_path)
     };
     let key = Index::root_key(&root);
@@ -164,10 +193,13 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         if let Err(e) = idx.save(&idx_path) {
             // the index is a cache: a folder that cannot be written is no reason to refuse the report
             eprintln!(
-                "warning: could not save the index at {}: {e}",
+                "warning: could not save the index at {}: {e}. The report is complete but the next run starts again from the transcripts. Make the folder writable, or pass --index FILE for a writable place, or --no-index to stop saving.",
                 idx_path.display()
             );
         }
+    }
+    for p in &stats.unreadable_paths {
+        eprintln!("warning: cannot read {p}: it is not counted. Give yourself read access (chmod u+r '{p}') to count it.");
     }
     match &a.what {
         UsageCmd::Sessions => {
@@ -178,8 +210,15 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                 .into_iter()
                 .filter(|r| a.include_sandbox || !r.sandbox)
                 .collect();
+            let rows_skipped: u64 = rows.iter().map(|r| r.skipped_lines).sum();
+            if total == 0 && projects_found == 0 {
+                eprintln!("no transcripts found at {}", root.display());
+            }
+            if rows_skipped > 0 {
+                eprintln!("{rows_skipped} line(s) of the transcripts could not be read as records and were skipped");
+            }
             if json_out {
-                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
+                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "unreadable_paths": stats.unreadable_paths, "skipped_lines": rows_skipped, "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
             } else {
                 println!(
@@ -282,7 +321,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             }
             let out = match compare {
                 Some(ab) => {
-                    json!({ "schema": 1, "limit": store.limit, "comparison": store.compare(ab[0], ab[1]).ok_or_else(|| KitError::User(format!("no run {} or {}: list them with `usage context`", ab[0], ab[1])))? })
+                    json!({ "schema": 1, "limit": store.limit, "comparison": store.compare(ab[0], ab[1]).ok_or_else(|| KitError::User(format!("no run {} or {}: list the saved runs with `usage context` (comparing needs two saved runs; save one with `usage context --save LABEL`)", ab[0], ab[1])))? })
                 }
                 None => {
                     json!({ "schema": 1, "limit": store.limit, "runs": store.runs.iter().map(|r| json!({"id": r.id, "at": r.at, "label": r.label, "tokens": r.tokens, "over_limit": store.limit_state(r.tokens).over})).collect::<Vec<_>>() })
@@ -308,6 +347,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                     if let Some(cost) = cm.get(k) {
                         g["cost_usd"] = json!(cost.cost_usd);
                         g["cost_source"] = json!(cost.cost_source);
+                        g["unpriced"] = json!(cost.unpriced);
                     } else {
                         g["cost_usd"] = json!(null);
                         g["cost_source"] = json!("unknown");
@@ -318,12 +358,13 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                     let mut g = serde_json::to_value(kit_usage::ModelTotals::default()).unwrap();
                     g["cost_usd"] = json!(cost.cost_usd);
                     g["cost_source"] = json!(cost.cost_source);
+                    g["unpriced"] = json!(cost.unpriced);
                     groups.insert(k.clone(), g);
                 }
                 println!(
                     "{}",
                     serde_json::to_string_pretty(
-                        &json!({ "schema": 1, "by": name, "groups": groups })
+                        &json!({ "schema": 1, "by": name, "timezone": timezone_info(), "groups": groups })
                     )
                     .unwrap()
                 );
@@ -346,6 +387,15 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
         }
     }
     Ok(())
+}
+
+/// The time zone the days of a report are cut in: its name (`TZ`, when set) and its UTC offset now.
+fn timezone_info() -> serde_json::Value {
+    let offset = chrono::Local::now().offset().local_minus_utc() / 60;
+    json!({
+        "name": std::env::var("TZ").ok().filter(|z| !z.is_empty()).unwrap_or_else(|| "local".into()),
+        "utc_offset_minutes": offset,
+    })
 }
 
 fn now_iso() -> String {
