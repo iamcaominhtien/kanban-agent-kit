@@ -1527,10 +1527,10 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         "A change to a piece's criteria still stops it",
         // a stopped batch is resumed, not run again
         "never run the whole batch again",
-        // a story's children ship one at a time; the user merges, so the run stops and asks
+        // a child waits for its blockers to merge; the user merges, so the run waits and asks
         "A child starts only when every ticket it waits for is merged",
         "The user merges and closes tickets, not you",
-        "tell the user which pull request to merge",
+        "tell the user which pull requests to merge",
     ] {
         assert!(t.contains(rule), "the skill lacks: {rule}");
     }
@@ -1743,7 +1743,7 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     // the user may take the defaults while the ticket is checked; a child in progress continues
     assert!(t.contains("If the user tells you to take your defaults, take them and list each one as an assumption"), "{t}");
     assert!(
-        t.contains("continue that run; do not write a new plan for it"),
+        t.contains("continues that run; do not write a new plan for it"),
         "{t}"
     );
 }
@@ -1792,4 +1792,80 @@ fn a_write_that_is_denied_exits_1_and_says_what_to_do_and_a_retry_completes() {
     // after making the folder writable the same command completes
     sb.ok(&["install", "lean-agents", "--scope", "user"]);
     assert!(skill_file(&sb, "kk-ship").is_file());
+}
+
+#[test]
+fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
+    let t = breakdown_text(&sb());
+    let ship = section(&t, "## 9. Ship, if the user chose it");
+    for rule in [
+        // one task is built here; a story only coordinates, so the context does not grow
+        "**One task:** run `kk-ship` on that ticket, in this conversation.",
+        "this conversation only coordinates; it does not build the children",
+        "until it is compacted",
+        // ready means not started; in-progress children are continued, not restarted
+        "children not started yet (not in progress, not in review) whose blockers are all merged",
+        "A child in progress is not ready",
+        "Start every ready child. When none is ready",
+        // a child starts from an up-to-date base that holds its blockers
+        "run `git fetch origin` and start it from the up-to-date main branch",
+        // parallel only when nothing is shared, release files and PTY cases included
+        "children may run at the same time only when they change none of the same files",
+        "the files the project's release or version step writes",
+        "children that share any of these run one after another",
+        // the brief keeps merges with the user and logs the pull request
+        "Do not merge, close tickets, force-push or push to the main branch: those are the user's.",
+        "`kb log CHILD add 'PR: URL'`",
+        "Report back: the pull request, its CI state, each criterion with pass or fail, and any finding left open.",
+        // the desktop app: a real session, not a subagent
+        "`start_session`",
+        "with a fresh context (not a copy of this conversation)",
+        "Not a subagent: `kk-ship` starts its own subagents",
+        "if this session is not in auto mode, tell the user",
+        // a terminal: a headless run in the background, files in the story's folder
+        "each ready child is a headless run in the background (`run_in_background`). Do not build the child here.",
+        "WS below is the `path` that `kb workspace STORY` prints",
+        "BASH_DEFAULT_TIMEOUT_MS=1800000 BASH_MAX_TIMEOUT_MS=7200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=7200000",
+        "claude -p --worktree CHILD --permission-mode auto --permission-prompts none",
+        "--output-format json < \"WS/CHILD-brief.md\" > \"WS/CHILD-run.json\"",
+        "Where `kk-ship` would stop and ask the user, stop there and put the question in your report.",
+        "Use `bypassPermissions` only when the user asked for it.",
+        "If the command failed or the file has no `result`",
+        "do not work around it",
+        "`kb log CHILD add \"headless run: session SESSION_ID, worktree PATH\"`",
+        "claude -p --resume SESSION_ID --permission-mode auto --permission-prompts none",
+        "> \"WS/CHILD-run-2.json\"",
+        "Send their answer back in the background (`run_in_background`), like the first run",
+        "`kb log CHILD add \"headless run started, worktree .claude/worktrees/CHILD\"`",
+        "Do not switch or pull a checkout that has changes",
+        // with no claude command either, the user gets the line to paste
+        "the line to paste into a new session",
+        // a report is checked with short reads only
+        "its report is not proof",
+        "`kb show CHILD --only ac,log`",
+        "Do not read its diff or its logs in this conversation",
+        // an in-progress child keeps its worktree and its plan
+        "start a new session in the child's existing worktree, not a new one",
+        "continues that run; do not write a new plan for it",
+        "Move the story to review when its last child is in review.",
+    ] {
+        assert!(ship.contains(rule), "step 9 lacks: {rule}\n{ship}");
+    }
+    // the run must not wait forever, and a resume must not cut a second worktree
+    assert!(!ship.contains("CEILING_MS=0"), "{ship}");
+    // `kb workspace` prints a JSON line and shell variables do not last between commands
+    assert!(!ship.contains("$W"), "{ship}");
+    let resume = ship
+        .lines()
+        .find(|l| l.contains("--resume SESSION_ID"))
+        .unwrap();
+    assert!(!resume.contains("--worktree"), "{resume}");
+    // the old rule that built every child in this conversation is gone, and so is the
+    // pull-request check that `--only links` cannot answer
+    assert!(
+        !ship
+            .contains("run `kk-ship` on each child ticket in the order of the plan, one at a time"),
+        "{ship}"
+    );
+    assert!(!ship.contains("--only ac,links"), "{ship}");
 }
