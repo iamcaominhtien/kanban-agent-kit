@@ -135,12 +135,12 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     } else {
         Index::load(&idx_path)
     };
-    if !idx.root.is_empty() && idx.root != Index::root_key(&root) {
+    let key = Index::root_key(&root);
+    if !idx.files.is_empty() && !idx.root.is_empty() && idx.root != key {
         return Err(KitError::User(format!(
-            "the index {} was made from {}, not from {}. Leave out --index (each projects folder gets its own index) or pass --no-index.",
+            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: pass the folder it was made from, point --index at another file, use --no-index, or move the file away to start over (the history of transcripts Claude Code has deleted is only in that file).",
             idx_path.display(),
-            idx.root,
-            root.display()
+            idx.root
         )));
     }
     let stats = idx.refresh(&root).map_err(io)?;
@@ -489,7 +489,11 @@ fn ai(
             };
             let (mut done, mut failed) = (0, 0);
             for (sid, path) in todo(*n) {
-                let bytes = std::fs::read(&path).map_err(io)?;
+                // a transcript that cannot be read (or vanished since the scan) is skipped, never fatal
+                let Ok(bytes) = std::fs::read(&path) else {
+                    failed += 1;
+                    continue;
+                };
                 match ai::label_one(&backend, &bytes, model, today) {
                     Ok(l) => {
                         labels.by_session.insert(sid, l);

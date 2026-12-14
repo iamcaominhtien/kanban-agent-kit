@@ -548,13 +548,8 @@ pub fn cost_totals(idx: &Index, now_iso: &str, window_s: i64, include_sandbox: b
 
         // day
         let mut weights: BTreeMap<String, f64> = BTreeMap::new();
-        let mut priced_all = true;
         estimate_all(own.iter().copied(), |d, m, t| {
-            *weights.entry(d.to_string()).or_default() +=
-                estimate_usd(m, d, t).unwrap_or_else(|| {
-                    priced_all = false;
-                    0.0
-                });
+            *weights.entry(d.to_string()).or_default() += estimate_usd(m, d, t).unwrap_or(0.0);
         });
         let wsum: f64 = weights.values().sum();
         match (cost.usd, wsum > 0.0) {

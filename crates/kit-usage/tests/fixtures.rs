@@ -490,3 +490,27 @@ fn a_fork_counts_only_what_it_did_itself_in_tokens_and_on_its_own_days() {
         cost.by_day
     );
 }
+
+/// The name of a projects folder does not change when it appears, or when it is spelled through a symlink.
+#[cfg(unix)]
+#[test]
+fn the_index_names_a_folder_the_same_before_and_after_it_exists() {
+    let d = tempfile::tempdir().unwrap();
+    let real = d.path().join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    let link = d.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let missing = link.join(".claude/projects");
+    let before = Index::root_key(&missing);
+    std::fs::create_dir_all(&missing).unwrap();
+    assert_eq!(Index::root_key(&missing), before);
+    assert_eq!(Index::root_key(&real.join(".claude/projects")), before);
+    // an index with no history takes any folder; one with history refuses
+    let mut idx = Index {
+        version: INDEX_VERSION,
+        ..Default::default()
+    };
+    idx.refresh(&missing).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    idx.refresh(other.path()).unwrap();
+}

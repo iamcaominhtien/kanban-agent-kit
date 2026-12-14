@@ -45,13 +45,28 @@ pub struct RefreshStats {
 }
 
 impl Index {
-    /// How an index names its projects folder: the real path, so `dir` and `dir/` are the same.
+    /// How an index names its projects folder: the real path, so `dir` and `dir/` are the same, and
+    /// a folder that does not exist yet is named by its nearest existing parent (real path) plus the
+    /// rest, so its name does not change once the folder appears.
     pub fn root_key(projects_root: &Path) -> String {
-        projects_root
-            .canonicalize()
-            .unwrap_or_else(|_| projects_root.to_path_buf())
-            .display()
-            .to_string()
+        let mut rest = Vec::new();
+        let mut cur = projects_root.to_path_buf();
+        loop {
+            if let Ok(real) = cur.canonicalize() {
+                let mut p = real;
+                for part in rest.iter().rev() {
+                    p.push(part);
+                }
+                return p.display().to_string();
+            }
+            match (cur.file_name().map(|n| n.to_owned()), cur.parent()) {
+                (Some(name), Some(parent)) => {
+                    rest.push(name);
+                    cur = parent.to_path_buf();
+                }
+                _ => return projects_root.display().to_string(),
+            }
+        }
     }
 
     pub fn load(path: &Path) -> Index {
@@ -97,7 +112,8 @@ impl Index {
         // An index belongs to one projects folder: its history of deleted transcripts is not
         // history of another one, and it is never cleared to make room.
         let root_key = Index::root_key(projects_root);
-        if self.root.is_empty() {
+        if self.root.is_empty() || self.files.is_empty() {
+            // an index with no history yet can take any folder
             self.root = root_key;
         } else if self.root != root_key {
             return Err(std::io::Error::other(format!(

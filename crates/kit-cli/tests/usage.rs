@@ -135,18 +135,33 @@ fn the_index_is_written_only_when_asked_and_a_second_run_reads_nothing_new() {
     assert_eq!(second["refresh"]["bytes_read"], 0);
 }
 
+/// Run a command that may hit "Text file busy" (ETXTBSY) on Linux: a file this test has just written
+/// can still be open in a child another test thread forked. Try again a few times.
+fn output_retry(make: impl Fn() -> std::process::Command) -> std::process::Output {
+    let mut last = None;
+    for _ in 0..40 {
+        match make().output() {
+            Ok(o) if !String::from_utf8_lossy(&o.stderr).contains("Text file busy") => return o,
+            Ok(o) => last = Some(o),
+            Err(e) if e.raw_os_error() == Some(26) => {}
+            Err(e) => panic!("{e}"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    last.expect("the command could not be started")
+}
+
 /// Criterion 7: a copy of kanban-kit alone in a folder, nothing on PATH.
 #[test]
 fn app_with_no_window_binary_beside_it_exits_2_with_a_message() {
     let d = tempfile::tempdir().unwrap();
     let kit = d.path().join("kanban-kit");
     std::fs::copy(bin(), &kit).unwrap();
-    let o = std::process::Command::new(&kit)
-        .arg("app")
-        .env("HOME", d.path())
-        .env("PATH", "")
-        .output()
-        .unwrap();
+    let o = output_retry(|| {
+        let mut c = std::process::Command::new(&kit);
+        c.arg("app").env("HOME", d.path()).env("PATH", "");
+        c
+    });
     assert_eq!(o.status.code(), Some(2), "{}", se(&o));
     let e = se(&o);
     assert!(
@@ -176,12 +191,11 @@ fn a_symlinked_kanban_kit_finds_the_app_beside_the_real_file() {
     .unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink(real.join("kanban-kit"), links.join("kanban-kit")).unwrap();
-    let o = std::process::Command::new(links.join("kanban-kit"))
-        .arg("app")
-        .env("HOME", d.path())
-        .env("PATH", "")
-        .output()
-        .unwrap();
+    let o = output_retry(|| {
+        let mut c = std::process::Command::new(links.join("kanban-kit"));
+        c.arg("app").env("HOME", d.path()).env("PATH", "");
+        c
+    });
     assert!(o.status.success(), "{}", se(&o));
     for _ in 0..50 {
         if marker.exists() {
@@ -318,11 +332,11 @@ fn app_starts_the_window_binary_that_sits_beside_it() {
     )
     .unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let o = std::process::Command::new(&kit)
-        .args(["--json", "app", "--sample"])
-        .env("HOME", d.path())
-        .output()
-        .unwrap();
+    let o = output_retry(|| {
+        let mut c = std::process::Command::new(&kit);
+        c.args(["--json", "app", "--sample"]).env("HOME", d.path());
+        c
+    });
     assert!(o.status.success(), "{}", se(&o));
     for _ in 0..50 {
         if marker.exists() {
@@ -782,6 +796,7 @@ fn a_fork_with_no_own_cost_shows_no_fake_zero_in_the_model_groups() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn an_unreadable_transcript_is_counted_and_reported() {
     use std::os::unix::fs::PermissionsExt;

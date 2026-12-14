@@ -33,7 +33,7 @@ pub fn write_keeping_backup(path: &std::path::Path, bytes: &[u8]) -> std::io::Re
 
 /// A saved file that exists but cannot be read is kept once as `<name>.bad` before the next save
 /// replaces it (`write_keeping_backup` keeps only the last good copy as `.bak`). An existing
-/// `.bad` is never overwritten: it holds the first unreadable version.
+/// `.bad` is never overwritten: the next copy is `.bad1`, `.bad2`, ...
 pub fn keep_unreadable(path: &std::path::Path, is_readable: impl Fn(&[u8]) -> bool) {
     let Ok(bytes) = std::fs::read(path) else {
         return;
@@ -41,10 +41,18 @@ pub fn keep_unreadable(path: &std::path::Path, is_readable: impl Fn(&[u8]) -> bo
     if is_readable(&bytes) {
         return;
     }
-    let mut bad = path.as_os_str().to_owned();
-    bad.push(".bad");
-    let bad = std::path::PathBuf::from(bad);
-    if !bad.exists() {
-        let _ = std::fs::write(bad, bytes);
+    // the first unreadable copy is `.bad`; a later one gets the next number, so none is overwritten
+    for n in 0..100 {
+        let mut name = path.as_os_str().to_owned();
+        name.push(if n == 0 {
+            ".bad".to_string()
+        } else {
+            format!(".bad{n}")
+        });
+        let bad = std::path::PathBuf::from(name);
+        if !bad.exists() {
+            let _ = std::fs::write(bad, bytes);
+            return;
+        }
     }
 }
