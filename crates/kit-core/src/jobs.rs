@@ -165,6 +165,9 @@ pub struct JobSpec {
     pub setup: Option<String>,
     #[serde(default)]
     pub budget: Budget,
+    /// Documents jobs: run even though the repository has a git remote (the user said so).
+    #[serde(default)]
+    pub allow_remote: bool,
 }
 
 impl JobSpec {
@@ -335,6 +338,7 @@ mod tests {
             }),
             setup: None,
             budget: Budget::default(),
+            allow_remote: false,
         }
     }
 

@@ -21,6 +21,9 @@ pub struct TextDoc {
     pub mode: Option<u32>,
     /// Remove empty parent folders up to (not including) this one after a removal.
     pub prune_to: Option<PathBuf>,
+    /// A journal: written first, deleted when the whole commit succeeded, never shown. It is
+    /// how an install that was killed half-way is recognised afterwards.
+    pub ephemeral: bool,
 }
 
 /// What is on disk at a path that is meant to hold a plain text file.
@@ -84,6 +87,7 @@ impl<'a> Docs<'a> {
                     orig,
                     mode: None,
                     prune_to: None,
+                    ephemeral: false,
                 },
             );
         }
@@ -111,6 +115,8 @@ pub struct FilePlan {
     pub remove: bool,
     pub mode: Option<u32>,
     pub prune_to: Option<PathBuf>,
+    /// See `TextDoc::ephemeral`: not part of what the user sees or approves.
+    pub ephemeral: bool,
 }
 
 /// Something an uninstall left on purpose, and why.
@@ -209,6 +215,17 @@ impl Engine {
                     })?;
                     td.new = Some(crate::jobexec::with_enabled(&cur, *on)?);
                 }
+                Op::JobBudget(id, per_run, per_day) => {
+                    crate::jobs::valid_id("job id", id)?;
+                    let path = crate::jobs::job_path(docs.env, id);
+                    let td = docs.text(&path)?;
+                    let cur = td.new.clone().ok_or_else(|| {
+                        KitError::User(format!(
+                            "no job named {id:?}: `kanban-kit jobs list` shows the installed ones"
+                        ))
+                    })?;
+                    td.new = Some(crate::jobexec::with_budget(&cur, *per_run, *per_day)?);
+                }
                 Op::JobRemove(id) => {
                     crate::jobs::valid_id("job id", id)?;
                     let path = crate::jobs::job_path(docs.env, id);
@@ -225,12 +242,6 @@ impl Engine {
                     crate::lesson::apply(&mut docs, a, &mut notes)?;
                 }
                 Op::LessonRemove(r) => crate::lesson::remove(&mut docs, r, &mut notes, &mut kept)?,
-                Op::SetupClean(id) => {
-                    let n = crate::setup::clean_unrecorded(&mut docs, id, &mut notes)?;
-                    notes.push(format!(
-                        "removed {n} marked region(s) of the interrupted setup {id}"
-                    ));
-                }
                 Op::ProjectLimits(l) => {
                     let path = crate::limits::project_limits_path(&docs.env.project_top);
                     let td = docs.text(&path)?;
@@ -264,6 +275,7 @@ impl Engine {
                 remove: d.new.is_none(),
                 mode: d.mode,
                 prune_to: d.prune_to.clone(),
+                ephemeral: d.ephemeral,
             });
         }
         for d in docs.map.values() {
@@ -285,6 +297,7 @@ impl Engine {
                     remove: true,
                     mode: None,
                     prune_to: None,
+                    ephemeral: false,
                 });
                 continue;
             }
@@ -301,6 +314,7 @@ impl Engine {
                     remove: false,
                     mode: None,
                     prune_to: None,
+                    ephemeral: false,
                 });
             }
         }
@@ -372,7 +386,9 @@ impl Engine {
         let manifest = self.env.manifest();
         let mut order: Vec<&FilePlan> = plan.files.iter().collect();
         order.sort_by_key(|f| {
-            if f.path == manifest {
+            if f.ephemeral {
+                -1
+            } else if f.path == manifest {
                 2
             } else if f.text {
                 0
@@ -390,7 +406,9 @@ impl Engine {
             };
             match res {
                 Ok(w) => {
-                    out.push(w);
+                    if !f.ephemeral {
+                        out.push(w);
+                    }
                     done.push(f);
                 }
                 Err(e) => {
@@ -414,6 +432,19 @@ impl Engine {
                         },
                         true,
                     ));
+                }
+            }
+        }
+        // the journal has done its job: the manifest names the install now
+        for f in plan.files.iter().filter(|f| f.ephemeral) {
+            let _ = fs::remove_file(&f.write_path);
+            if let Some(stop) = &f.prune_to {
+                let mut d = f.write_path.parent().map(Path::to_path_buf);
+                while let Some(cur) = d {
+                    if cur == *stop || !cur.starts_with(stop) || fs::remove_dir(&cur).is_err() {
+                        break;
+                    }
+                    d = cur.parent().map(Path::to_path_buf);
                 }
             }
         }

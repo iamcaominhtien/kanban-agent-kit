@@ -114,6 +114,7 @@ impl T {
                 text: text.into(),
                 why: "told twice".into(),
                 block: None,
+                area: None,
                 evidence: vec![Evidence {
                     session: "abc-1".into(),
                     turn: 4,
@@ -339,6 +340,7 @@ fn an_outdated_proposal_is_marked_and_the_error_is_shown_in_the_popup() {
             text: "Be very brief.".into(),
             why: "".into(),
             block: Some("item-99".into()),
+            area: None,
             evidence: vec![Evidence {
                 session: "s".into(),
                 turn: 1,

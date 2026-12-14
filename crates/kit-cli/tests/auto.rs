@@ -138,6 +138,7 @@ printf '# converted %s\n' "$last2" > "$last1"
             "setups",
             "install",
             file.to_str().unwrap(),
+            "--yes",
             "--hook-command",
             self.bin.to_str().unwrap(),
         ])
@@ -300,7 +301,7 @@ fn setup_install_and_remove_leave_the_project_as_it_was() {
     assert_eq!(list.matches("docs-sync").count(), 1, "{list}");
     let jobs = w.ok(&["jobs", "list"]);
     assert!(jobs.contains("docs-sync") && jobs.contains("on"), "{jobs}");
-    w.ok(&["setups", "remove", "docs-sync"]);
+    w.ok(&["setups", "remove", "docs-sync", "--yes"]);
     assert_eq!(
         fs::read_to_string(hooks.join("post-commit")).unwrap(),
         "#!/bin/sh\necho mine\n"
@@ -442,7 +443,7 @@ fn learner_reads_sessions_verifies_quotes_and_fills_the_inbox() {
     let d = w.ok(&["inbox", "apply", "1", "--dry-run"]);
     assert!(d.contains("Never rename files"), "{d}");
     assert!(!w.sb.proj().join("CLAUDE.local.md").exists());
-    w.ok(&["inbox", "apply", "1"]);
+    w.ok(&["inbox", "apply", "1", "--yes"]);
     let local = fs::read_to_string(w.sb.proj().join("CLAUDE.local.md")).unwrap();
     assert!(
         local.contains("Never rename files; change only their content."),
@@ -454,11 +455,11 @@ fn learner_reads_sessions_verifies_quotes_and_fills_the_inbox() {
     assert!(w.ok(&["inbox", "list", "--all"]).contains("applied"));
     w.ok(&["inbox", "reject", "2", "--reason", "too vague"]);
     // removing the setup keeps the approved lesson
-    w.ok(&["setups", "remove", "daily-learn"]);
+    w.ok(&["setups", "remove", "daily-learn", "--yes"]);
     assert!(fs::read_to_string(w.sb.proj().join("CLAUDE.local.md"))
         .unwrap()
         .contains("Never rename files"));
-    w.ok(&["inbox", "forget", "1"]);
+    w.ok(&["inbox", "forget", "1", "--yes"]);
     assert!(
         !w.sb.proj().join("CLAUDE.local.md").exists(),
         "the file the kit made goes with its last lesson"
@@ -551,7 +552,7 @@ fn the_first_scheduled_run_waits_for_a_manual_one_and_an_off_job_does_nothing() 
     let o = w.ok(&["jobs", "run", "daily-learn", "--trigger", "tick", "--yes"]);
     assert!(o.contains("off"), "{o}");
     assert!(w.runs().is_empty());
-    w.ok(&["jobs", "enable", "daily-learn"]);
+    w.ok(&["jobs", "enable", "daily-learn", "--yes"]);
     let o = w.ok(&["jobs", "run", "daily-learn", "--trigger", "tick", "--yes"]);
     assert!(o.contains("first run must be started by hand"), "{o}");
     assert!(!w.root().join("claude.count").exists(), "no model call");

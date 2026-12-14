@@ -40,6 +40,9 @@ pub struct Item {
     /// For `replace` and `remove`: the id of the kit-owned block it acts on (`item-<n>`).
     #[serde(default)]
     pub block: Option<String>,
+    /// Code-area proposals: the folder of the project the lesson is about.
+    #[serde(default)]
+    pub area: Option<String>,
     pub evidence: Vec<Evidence>,
     #[serde(default)]
     pub job: String,
@@ -181,6 +184,7 @@ pub struct NewItem {
     pub text: String,
     pub why: String,
     pub block: Option<String>,
+    pub area: Option<String>,
     pub evidence: Vec<Evidence>,
     pub job: String,
 }
@@ -204,6 +208,7 @@ pub fn add(env: &Env, new: Vec<NewItem>) -> Result<Vec<u64>> {
                 text: n.text,
                 why: n.why,
                 block: n.block,
+                area: n.area,
                 evidence: n.evidence,
                 job: n.job,
                 created: now.clone(),
@@ -299,6 +304,7 @@ mod tests {
             text: text.into(),
             why: "w".into(),
             block: None,
+            area: None,
             evidence: vec![Evidence {
                 session: "s1".into(),
                 turn: 3,

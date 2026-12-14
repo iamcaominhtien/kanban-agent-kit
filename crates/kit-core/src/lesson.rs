@@ -59,19 +59,47 @@ pub fn read_records(env: &crate::paths::Env) -> Vec<Value> {
 }
 
 fn outdated(item: &Item, why: &str) -> KitError {
-    KitError::User(format!(
+    KitError::Conflict(format!(
         "proposal {} is outdated: {why}. It was not applied; run the learner again to get a fresh proposal",
         item.id
     ))
 }
 
+/// The text of a kit-written lesson block as it stands in its file now, for showing next to a
+/// proposal that would replace or remove it. `None` when the block or its file is gone.
+pub fn owned_block_text(env: &crate::paths::Env, block: &str) -> Option<String> {
+    let rec = read_records(env)
+        .into_iter()
+        .find(|r| r["block"] == block)?;
+    let file = PathBuf::from(rec["file"].as_str()?);
+    let cur = norm(&std::fs::read_to_string(&file).ok()?);
+    let begin = marker(Style::Html, "begin", OWNER, "block", block);
+    let end = marker(Style::Html, "end", OWNER, "block", block);
+    match find_region(&cur, &begin, &end) {
+        Look::One(f) => Some(cur[f.body.clone()].trim_end_matches('\n').to_string()),
+        _ => None,
+    }
+}
+
 /// Write (or replace, or remove) one lesson. Returns the block id the lesson now lives in.
 pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Result<Option<String>> {
     let item = &a.item;
+    if item.status == "applied" {
+        return Err(KitError::User(format!(
+            "proposal {} is already applied",
+            item.id
+        )));
+    }
     if item.status != "pending" {
         return Err(KitError::User(format!(
             "proposal {} is {}: only a pending proposal can be applied",
             item.id, item.status
+        )));
+    }
+    if item.text.contains("kanban-kit:begin") || item.text.contains("kanban-kit:end") {
+        return Err(KitError::User(format!(
+            "proposal {}: the text contains the kit's own markers and cannot be written; edit it (`kanban-kit inbox edit {}`) or reject it",
+            item.id, item.id
         )));
     }
     let mut recs = records(docs)?;
@@ -79,13 +107,13 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
     match item.kind.as_str() {
         "add" => {
             let cat = Category::parse(&item.category)?;
-            let route = router::route(env, cat)?;
+            let route = router::route_area(env, cat, item.area.as_deref())?;
             let (file, exclude) = match route.destination {
                 Destination::Block { file, exclude } => (file, exclude),
                 Destination::Suggestion { place } => {
                     return Err(KitError::User(format!(
-                        "proposal {} is a suggestion for {place}: the kit does not write it. Put the text there yourself, then run `kanban-kit inbox done {}`",
-                        item.id, item.id
+                        "proposal {} is a suggestion for {place}: kanban-kit never edits shared files. Put this text there yourself, then run `kanban-kit inbox done {}`:\n{}",
+                        item.id, item.id, item.text
                     )))
                 }
                 Destination::Unsupported { why } => return Err(KitError::User(why)),
@@ -93,7 +121,7 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
             router::guard_write(env, &file)?;
             let mut art = Vec::new();
             if let Some((ex, line)) = exclude {
-                add_exclude(docs, OWNER, &ex, &line, notes, &mut art)?;
+                add_exclude(docs, OWNER, &ex, &line, notes, &mut art, false)?;
             }
             let bid = block_id(item.id);
             let td = docs.text(&file)?;
@@ -110,6 +138,7 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
                 false,
             )?;
             td.new = Some(added.text);
+            recs.retain(|r| r["block"] != bid.as_str());
             recs.push(json!({
                 "v": 1, "item": item.id, "block": bid, "file": file.to_string_lossy(),
                 "sha": added.body_sha, "prefix": added.prefix, "file_existed": existed,
@@ -124,7 +153,12 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
             let target = item
                 .block
                 .clone()
-                .ok_or_else(|| outdated(item, "it names no block to change"))?;
+                .ok_or_else(|| {
+                    KitError::User(format!(
+                        "proposal {} changes text you wrote or a shared file: kanban-kit never edits those. Change it yourself, then run `kanban-kit inbox done {}`:\n{}",
+                        item.id, item.id, item.text
+                    ))
+                })?;
             let pos = recs
                 .iter()
                 .position(|r| r["block"] == target.as_str())

@@ -103,7 +103,7 @@ impl AutoState {
             .iter()
             .filter(|i| i.status == "pending" || i.status == "applied")
             .collect();
-        v.sort_by(|a, b| (a.status != "pending", a.id).cmp(&(b.status != "pending", b.id)));
+        v.sort_by_key(|a| (a.status != "pending", a.id));
         v
     }
 

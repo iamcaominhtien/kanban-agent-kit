@@ -16,7 +16,7 @@
 use crate::error::{KitError, Result};
 use crate::gitx;
 use crate::install::sha_hex;
-use crate::jobs::{self, JobSpec};
+use crate::jobs::{self, JobSpec, Work};
 use crate::paths::Env;
 use crate::plan::{Docs, Kept};
 use crate::router::{self, Category, Destination};
@@ -35,6 +35,11 @@ pub enum Artifact {
     },
     Exclude {
         line: String,
+    },
+    /// A new file inside the project (relative path), made by the kit and removed with it.
+    File {
+        path: String,
+        text: String,
     },
     GitHook {
         event: String,
@@ -76,6 +81,10 @@ fn artifact_from(v: &Value) -> Result<Artifact> {
             text: str_field(v, "text", "block")?,
         }),
         "exclude" => Ok(Artifact::Exclude { line: str_field(v, "line", "exclude")? }),
+        "file" => Ok(Artifact::File {
+            path: str_field(v, "path", "file")?,
+            text: str_field(v, "text", "file")?,
+        }),
         "git-hook" => Ok(Artifact::GitHook { event: str_field(v, "event", "git-hook")? }),
         "job" => {
             let j = v.get("job").ok_or_else(|| KitError::User("invalid setup file: job artifact: missing \"job\"".into()))?;
@@ -169,6 +178,14 @@ impl SetupDef {
                     if line.trim().is_empty() || line.contains('\n') {
                         return Err(KitError::User(format!(
                             "setup {}: an exclude line must be one non-empty line",
+                            self.id
+                        )));
+                    }
+                }
+                Artifact::File { path, .. } => {
+                    if !rel_ok(path) {
+                        return Err(KitError::User(format!(
+                            "setup {}: file {path:?}: use a path inside the project (relative, no '..', not under .git)",
                             self.id
                         )));
                     }
@@ -518,6 +535,54 @@ pub fn read_records(env: &Env) -> Result<Vec<Value>> {
     }
 }
 
+// ---- journal ------------------------------------------------------------------
+
+/// A journal is written before an install touches anything and deleted when the install is
+/// complete. A journal with no matching record means the install was interrupted.
+pub fn journal_dir(env: &Env) -> PathBuf {
+    jobs::state_root(env).join("journal")
+}
+
+pub fn journal_path(env: &Env, id: &str) -> PathBuf {
+    journal_dir(env).join(format!("{id}.json"))
+}
+
+fn read_journal(env: &Env, id: &str) -> Option<Value> {
+    let t = std::fs::read_to_string(journal_path(env, id)).ok()?;
+    serde_json::from_str(&t).ok()
+}
+
+/// Installs that were started and not finished: (setup id, when it started).
+pub fn unfinished(env: &Env) -> Vec<(String, String)> {
+    let recorded: Vec<String> = read_records(env)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_string))
+        .collect();
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(journal_dir(env)) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().map(|x| x != "json").unwrap_or(true) {
+                continue;
+            }
+            let id = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if recorded.contains(&id) {
+                continue;
+            }
+            let started = read_journal(env, &id)
+                .and_then(|j| j["started"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            out.push((id, started));
+        }
+    }
+    out.sort();
+    out
+}
+
 // ---- install ------------------------------------------------------------------
 
 fn shell_arg(p: &Path) -> String {
@@ -550,6 +615,55 @@ fn shell_hook(text: &str) -> bool {
     }
 }
 
+/// Is `prog` an executable on PATH (or an existing path)?
+pub fn on_path(prog: &str) -> bool {
+    let p = Path::new(prog);
+    if p.components().count() > 1 {
+        return p.is_file();
+    }
+    std::env::var_os("PATH")
+        .map(|v| std::env::split_paths(&v).any(|d| d.join(prog).is_file()))
+        .unwrap_or(false)
+}
+
+fn rel_ok(rel: &str) -> bool {
+    let p = Path::new(rel);
+    !rel.is_empty()
+        && !p.is_absolute()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && p.components()
+            .next()
+            .map(|c| c.as_os_str() != ".git")
+            .unwrap_or(false)
+}
+
+/// Blocks and hook regions of an installed setup that the user changed.
+fn edited_regions(docs: &mut Docs, rec: &Value) -> Vec<String> {
+    let id = rec["id"].as_str().unwrap_or("");
+    let mut out = Vec::new();
+    for a in rec["artifacts"].as_array().cloned().unwrap_or_default() {
+        let kind = a["kind"].as_str().unwrap_or("");
+        let (style, what, bid) = match kind {
+            "block" => (Style::Html, "block", a["block"].as_str().unwrap_or("")),
+            "git-hook" => (Style::Hash, "hook", a["event"].as_str().unwrap_or("")),
+            _ => continue,
+        };
+        let file = PathBuf::from(a["file"].as_str().unwrap_or(""));
+        let Ok(td) = docs.text(&file) else { continue };
+        let Some(cur) = td.new.clone() else { continue };
+        let begin = marker(style, "begin", id, what, bid);
+        let end = marker(style, "end", id, what, bid);
+        if let Look::One(f) = find_region(&cur, &begin, &end) {
+            let body = norm(&cur[f.body.clone()]);
+            if sha_hex(body.trim_end_matches('\n')) != a["sha"].as_str().unwrap_or("") {
+                out.push(format!("{kind} {bid} in {}", file.display()));
+            }
+        }
+    }
+    out
+}
+
 pub fn install(
     docs: &mut Docs,
     i: &SetupInstall,
@@ -558,6 +672,7 @@ pub fn install(
 ) -> Result<()> {
     let def = &i.def;
     def.validate()?;
+    let env = docs.env;
     let mut recs = records(docs)?;
     if let Some(pos) = recs.iter().position(|r| r["id"] == def.id.as_str()) {
         let same = recs[pos]["version"] == def.version.as_str();
@@ -576,12 +691,35 @@ pub fn install(
                 def.version
             )));
         }
+        let old = recs[pos].clone();
+        let edited = edited_regions(docs, &old);
+        if !edited.is_empty() {
+            return Err(KitError::Conflict(format!(
+                "update refused: you changed {} since it was installed, and an update would overwrite it. Nothing was written. Put the old text back, or remove the setup first (your edits are kept then)",
+                edited.join(", ")
+            )));
+        }
         remove_one(docs, &mut recs, &def.id, notes, kept)?;
     } else if i.replace {
         notes.push(format!("setup {} was not installed: installing it", def.id));
     }
+    // an install that was interrupted before: its journal says what the kit made then
+    let prior = read_journal(env, &def.id);
+    let prior_made = |kind: &str, key: &str, val: &str| -> bool {
+        prior
+            .as_ref()
+            .and_then(|p| p["artifacts"].as_array())
+            .map(|a| {
+                a.iter().any(|x| {
+                    x["kind"] == kind
+                        && x[key] == val
+                        && !x["already_present"].as_bool().unwrap_or(false)
+                        && !x["file_existed"].as_bool().unwrap_or(true)
+                })
+            })
+            .unwrap_or(false)
+    };
 
-    let env = docs.env;
     let mut art_recs: Vec<Value> = Vec::new();
     for a in &def.artifacts {
         match a {
@@ -599,7 +737,8 @@ pub fn install(
                 };
                 router::guard_write(env, &file)?;
                 if let Some((ex_file, line)) = exclude {
-                    add_exclude(docs, &def.id, &ex_file, &line, notes, &mut art_recs)?;
+                    let adopt = prior_made("exclude", "line", &line);
+                    add_exclude(docs, &def.id, &ex_file, &line, notes, &mut art_recs, adopt)?;
                 }
                 let td = docs.text(&file)?;
                 let cur = td.new.clone().unwrap_or_default();
@@ -618,7 +757,47 @@ pub fn install(
                         "this folder is not inside a git repository: there is no exclude file to add a line to".into(),
                     )
                 })?;
-                add_exclude(docs, &def.id, &ex, line, notes, &mut art_recs)?;
+                let adopt = prior_made("exclude", "line", line);
+                add_exclude(docs, &def.id, &ex, line, notes, &mut art_recs, adopt)?;
+            }
+            Artifact::File { path, text } => {
+                if !rel_ok(path) {
+                    return Err(KitError::User(format!(
+                        "file {path:?}: use a path inside the project (relative, no '..', not under .git)"
+                    )));
+                }
+                let full = env.project_top.join(path);
+                if gitx::is_tracked(&env.project_top, &full) {
+                    return Err(KitError::User(format!(
+                        "{} is tracked by git: kanban-kit will not write it",
+                        full.display()
+                    )));
+                }
+                // the topmost folder that does not exist yet is the kit's to remove again
+                let top_created = full
+                    .parent()
+                    .into_iter()
+                    .flat_map(Path::ancestors)
+                    .take_while(|a| !a.exists())
+                    .last()
+                    .map(Path::to_path_buf);
+                let td = docs.text(&full)?;
+                let adopt = prior_made("file", "file", &full.to_string_lossy());
+                if let Some(orig) = &td.orig {
+                    if orig != text && !adopt {
+                        return Err(KitError::Conflict(format!(
+                            "{} already exists and is not this setup's file; nothing was written",
+                            full.display()
+                        )));
+                    }
+                }
+                let existed = td.orig.is_some() && !adopt;
+                td.new = Some(text.clone());
+                art_recs.push(json!({
+                    "kind": "file", "file": full.to_string_lossy(), "sha": sha_hex(text),
+                    "file_existed": existed,
+                    "top_created": top_created.map(|p| p.to_string_lossy().into_owned()),
+                }));
             }
             Artifact::GitHook { event } => {
                 let hd = gitx::hooks_dir(&env.project_top).ok_or_else(|| {
@@ -627,13 +806,44 @@ pub fn install(
                             .into(),
                     )
                 })?;
-                if hd.tracked && !i.allow_tracked_hook {
+                // husky keeps generated hooks in `.husky/_` and the user's own one level up:
+                // the kit's lines go where regeneration does not wipe them
+                let mut file = hd.dir.join(event);
+                if hd.dir.file_name().map(|n| n == "_").unwrap_or(false) {
+                    if let Some(user_file) = hd.dir.parent().map(|p| p.join(event)) {
+                        if user_file.is_file() {
+                            notes.push(format!(
+                                "git reads hooks from {} (generated by husky); the kit's lines go into {}, which regeneration does not touch",
+                                hd.dir.display(),
+                                user_file.display()
+                            ));
+                            file = user_file;
+                        }
+                    }
+                }
+                let tracked = hd.tracked || gitx::is_tracked(&env.project_top, &file);
+                if tracked && !i.allow_tracked_hook {
                     return Err(KitError::User(format!(
-                        "git hooks are read from {}, a folder the team tracks: appending would change a shared file. Nothing was written. Add --allow-tracked-hook to do it anyway",
-                        hd.dir.display()
+                        "git hooks are read from {}, a file or folder the team tracks: appending would change a shared file. Nothing was written. Add --allow-tracked-hook to do it anyway",
+                        file.display()
                     )));
                 }
-                let file = hd.dir.join(event);
+                if tracked {
+                    notes.push(format!(
+                        "warning: {} is tracked by git: the change will show in `git status`; remove the setup to restore it",
+                        file.display()
+                    ));
+                }
+                if hd.redirected
+                    && !file.starts_with(&env.project_main)
+                    && !file.starts_with(&env.project_top)
+                {
+                    notes.push(format!(
+                        "warning: {} is shared by every repository that uses this hooks folder; the kit's lines act only for jobs of {}",
+                        file.display(),
+                        env.project_top.display()
+                    ));
+                }
                 let td = docs.text(&file)?;
                 let cur = td.new.clone().unwrap_or_default();
                 let existed = td.orig.is_some() && !only_kit_regions(&cur, true);
@@ -644,6 +854,20 @@ pub fn install(
                         shell_arg(&i.binary),
                         shell_arg(&env.project_top)
                     )));
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if td.orig.is_some() {
+                        if let Ok(md) = std::fs::metadata(&file) {
+                            if md.permissions().mode() & 0o111 == 0 {
+                                notes.push(format!(
+                                    "warning: {} is not executable, so git will not run it and the job will not start: run `chmod +x` on it",
+                                    file.display()
+                                ));
+                            }
+                        }
+                    }
                 }
                 let line = format!(
                     "{} jobs fire --event {event} --repo {} >/dev/null 2>&1 || true",
@@ -666,7 +890,7 @@ pub fn install(
                     true,
                 )?;
                 td.new = Some(added.text);
-                if !existed {
+                if td.orig.is_none() {
                     td.mode = Some(0o755);
                 }
                 art_recs.push(json!({
@@ -679,6 +903,26 @@ pub fn install(
             Artifact::Job { job } => {
                 let mut spec = (**job).clone();
                 spec.setup = Some(def.id.clone());
+                if let Work::Docs(d) = &spec.work {
+                    if let Ok(words) = crate::docsjob::split_command(&d.command) {
+                        notes.push(format!(
+                            "job {}: the command you approve, word for word: {}",
+                            spec.id, d.command
+                        ));
+                        if !on_path(&words[0]) {
+                            notes.push(format!(
+                                "warning: the converter {:?} is not on PATH: runs will fail ({:?}) until it is installed",
+                                words[0], "converter not found"
+                            ));
+                        }
+                    }
+                    if !gitx::remotes(&d.repo).is_empty() && !spec.allow_remote {
+                        notes.push(format!(
+                            "warning: {} has a git remote: documents could be pushed from it. The job will not run until you allow it (--allow-remote at install)",
+                            d.repo.display()
+                        ));
+                    }
+                }
                 spec.validate()?;
                 let path = jobs::job_path(env, &spec.id);
                 let td = docs.text(&path)?;
@@ -695,10 +939,16 @@ pub fn install(
                 let json = spec.to_json();
                 td.new = Some(json.clone());
                 td.prune_to = Some(jobs::state_root(env));
-                art_recs.push(json!({
+                let mut rec = json!({
                     "kind": "job", "file": path.to_string_lossy(), "job": spec.id,
                     "sha": sha_hex(&json), "file_existed": existed,
-                }));
+                    "spec": serde_json::to_value(&spec).expect("plain data"),
+                });
+                if let Work::Docs(d) = &spec.work {
+                    rec["approved_command_sha"] = json!(sha_hex(&d.command));
+                    rec["approved_command"] = json!(d.command);
+                }
+                art_recs.push(rec);
             }
             Artifact::ScheduleRecord { name, note } => {
                 art_recs.push(json!({
@@ -715,6 +965,22 @@ pub fn install(
     rec.insert("description".into(), json!(def.description));
     rec.insert("project".into(), json!(env.project_key()));
     rec.insert("artifacts".into(), Value::Array(art_recs));
+    // the journal: everything the record will say, written before the first artifact
+    let mut journal = rec.clone();
+    journal.insert(
+        "started".into(),
+        json!(crate::timeutil::iso(crate::timeutil::now_secs())),
+    );
+    journal.insert("pid".into(), json!(std::process::id()));
+    {
+        let jp = journal_path(env, &def.id);
+        let td = docs.text(&jp)?;
+        let mut text = serde_json::to_string_pretty(&Value::Object(journal)).expect("plain data");
+        text.push('\n');
+        td.new = Some(text);
+        td.ephemeral = true;
+        td.prune_to = Some(jobs::state_root(env));
+    }
     recs.push(Value::Object(rec));
     set_records(docs, recs)?;
     Ok(())
@@ -727,12 +993,21 @@ pub(crate) fn add_exclude(
     line: &str,
     notes: &mut Vec<String>,
     art_recs: &mut Vec<Value>,
+    adopt: bool,
 ) -> Result<()> {
     let info_existed = file.parent().map(|d| d.exists()).unwrap_or(true);
     let td = docs.text(file)?;
     let existed = td.orig.is_some();
     let cur = td.new.clone().unwrap_or_default();
     if cur.lines().any(|l| l.trim_end_matches('\r') == line) {
+        if adopt {
+            // our own line from an install that was interrupted
+            art_recs.push(json!({
+                "kind": "exclude", "file": file.to_string_lossy(), "line": line, "prefix": "",
+                "already_present": false, "file_existed": existed, "info_existed": info_existed,
+            }));
+            return Ok(());
+        }
         notes.push(format!(
             "{} already has the line {line}: the kit leaves it alone and will not remove it",
             file.display()
@@ -769,12 +1044,27 @@ pub fn uninstall(
     notes: &mut Vec<String>,
     kept: &mut Vec<Kept>,
 ) -> Result<()> {
+    let env = docs.env;
     let mut recs = records(docs)?;
     if !recs.iter().any(|x| x["id"] == r.id.as_str()) {
-        return Err(KitError::User(format!(
-            "no setup named {:?} is recorded; `kanban-kit setups list` shows the installed ones. If an install was interrupted, `kanban-kit doctor` names what it left",
+        // an install that was interrupted left a journal: it says what to take away
+        let Some(j) = read_journal(env, &r.id) else {
+            return Err(KitError::User(format!(
+                "no setup named {:?} is recorded in {}. `kanban-kit setups list` shows the installed ones; if that file was deleted, restore it from {}",
+                r.id,
+                env.manifest().display(),
+                env.backup_dir().display()
+            )));
+        };
+        notes.push(format!(
+            "setup {} was never finished: removing what the interrupted install wrote",
             r.id
-        )));
+        ));
+        recs.push(j);
+        let jp = journal_path(env, &r.id);
+        let td = docs.text(&jp)?;
+        td.new = None;
+        td.prune_to = Some(jobs::state_root(env));
     }
     remove_one(docs, &mut recs, &r.id, notes, kept)
 }
@@ -829,6 +1119,11 @@ fn remove_one(
                     ));
                     continue;
                 };
+                let what_text = if kind == "git-hook" {
+                    format!("git hook lines for {bid} in {}", file.display())
+                } else {
+                    format!("block {bid} in {}", file.display())
+                };
                 match remove_region(
                     &cur,
                     style,
@@ -839,12 +1134,17 @@ fn remove_one(
                     a["prefix"].as_str().unwrap_or(""),
                 ) {
                     Removed::Done(t) => {
+                        notes.push(format!("removes {what_text}"));
                         let created = !a["file_existed"].as_bool().unwrap_or(true);
-                        let empty = t.trim().is_empty() || (kind == "git-hook" && t.trim() == "#!/bin/sh");
+                        let empty = t.trim().is_empty()
+                            || (kind == "git-hook" && t.trim() == "#!/bin/sh");
                         if created && empty {
                             td.new = None;
                             if !a["dir_existed"].as_bool().unwrap_or(true) {
-                                td.prune_to = file.parent().and_then(|p| p.parent()).map(Path::to_path_buf);
+                                td.prune_to = file
+                                    .parent()
+                                    .and_then(|p| p.parent())
+                                    .map(Path::to_path_buf);
                             }
                         } else {
                             td.new = Some(t);
@@ -853,7 +1153,7 @@ fn remove_one(
                     Removed::Edited => keep(
                         kept,
                         a["file"].as_str().unwrap_or(""),
-                        format!("you changed the text of the {kind} {bid} of setup {id}: it stays as it is, with its markers"),
+                        format!("kept (edited by you): the {kind} {bid} of setup {id} stays as it is, with its markers"),
                     ),
                     Removed::Missing => notes.push(format!(
                         "the {kind} {bid} of setup {id} is no longer in {} (removed by hand): nothing to do",
@@ -885,6 +1185,16 @@ fn remove_one(
                             })
                         })
                         .unwrap_or(false)
+                }) || crate::lesson::read_records(env).iter().any(|l| {
+                    l["exclude"]
+                        .as_array()
+                        .map(|x| {
+                            x.iter().any(|o| {
+                                o["line"] == a["line"]
+                                    && !o["already_present"].as_bool().unwrap_or(false)
+                            })
+                        })
+                        .unwrap_or(false)
                 });
                 if others {
                     continue;
@@ -906,6 +1216,10 @@ fn remove_one(
                     if !prefix.is_empty() && t.ends_with(eol) && idx == lines.len() {
                         t.truncate(t.len() - eol.len());
                     }
+                    notes.push(format!(
+                        "removes the exclude line {line} from {}",
+                        file.display()
+                    ));
                     let created = !a["file_existed"].as_bool().unwrap_or(true);
                     if created && t.trim().is_empty() {
                         td.new = None;
@@ -925,6 +1239,31 @@ fn remove_one(
                     ));
                 }
             }
+            "file" => {
+                let file = PathBuf::from(a["file"].as_str().unwrap_or(""));
+                let td = match docs.text(&file) {
+                    Ok(t) => t,
+                    Err(_) => continue,
+                };
+                match &td.new {
+                    None => notes.push(format!("{} is already gone", file.display())),
+                    Some(cur) => {
+                        if sha_hex(cur) == a["sha"].as_str().unwrap_or("") {
+                            td.new = None;
+                            if let Some(top) = a["top_created"].as_str() {
+                                td.prune_to = Path::new(top).parent().map(Path::to_path_buf);
+                            }
+                            notes.push(format!("removes the file {}", file.display()));
+                        } else {
+                            keep(
+                                kept,
+                                a["file"].as_str().unwrap_or(""),
+                                format!("kept (edited by you): the file of setup {id} stays"),
+                            );
+                        }
+                    }
+                }
+            }
             "job" => {
                 let file = PathBuf::from(a["file"].as_str().unwrap_or(""));
                 let td = match docs.text(&file) {
@@ -935,14 +1274,19 @@ fn remove_one(
                     None => {}
                     Some(cur) => {
                         // `enabled` is the user's switch: compare with it normalised
-                        if json_same_but_enabled(cur, a["sha"].as_str().unwrap_or("")) {
+                        if job_unchanged(cur, &a["spec"], a["sha"].as_str().unwrap_or("")) {
                             td.new = None;
                             td.prune_to = Some(jobs::state_root(env));
+                            notes.push(format!(
+                                "removes the job file {} (its run history stays in {})",
+                                file.display(),
+                                jobs::state_root(env).display()
+                            ));
                         } else {
                             keep(
                                 kept,
                                 a["file"].as_str().unwrap_or(""),
-                                format!("you changed the job file of setup {id}: it stays"),
+                                format!("kept (edited by you): the job file of setup {id} stays"),
                             );
                         }
                     }
@@ -950,7 +1294,6 @@ fn remove_one(
             }
             _ => {}
         }
-        // a record of a scheduled task has nothing on disk to undo; the preview names it
     }
     for a in &arts {
         if a["kind"] == "schedule-record" {
@@ -960,126 +1303,103 @@ fn remove_one(
             ));
         }
     }
+    let lessons = crate::lesson::read_records(env)
+        .iter()
+        .filter(|l| {
+            l["job"]
+                .as_str()
+                .map(|j| {
+                    rec["artifacts"]
+                        .as_array()
+                        .map(|a| a.iter().any(|x| x["job"] == j))
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false)
+        })
+        .count();
+    if lessons > 0 {
+        notes.push(format!(
+            "kept: {lessons} approved lesson(s) stay in your files; `kanban-kit setups remove {id} --lessons` or `kanban-kit inbox forget N` takes them out"
+        ));
+    }
     set_records(docs, recs.clone())?;
     Ok(())
 }
 
-/// A job file is the kit's when it equals what was installed, apart from the `enabled` switch.
-fn json_same_but_enabled(cur: &str, installed_sha: &str) -> bool {
-    if sha_hex(cur) == installed_sha {
+/// A job file is the kit's when it equals what was installed, apart from the switches that
+/// are the user's: `enabled` and the budget.
+fn job_unchanged(cur: &str, installed: &Value, sha: &str) -> bool {
+    if sha_hex(cur) == sha {
         return true;
     }
-    let Ok(mut v) = serde_json::from_str::<Value>(cur) else {
+    let Ok(mut c) = serde_json::from_str::<Value>(cur) else {
         return false;
     };
-    for en in [true, false] {
-        v["enabled"] = json!(en);
-        let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
-        s.push('\n');
-        if sha_hex(&s) == installed_sha {
-            return true;
-        }
+    for k in ["enabled", "budget"] {
+        c[k] = installed[k].clone();
     }
-    false
+    &c == installed
 }
 
 // ---- reading ----------------------------------------------------------------
 
-/// Setup ids that left marked regions behind with no record (an install that was killed midway).
-pub fn unrecorded(env: &Env) -> Vec<(String, PathBuf)> {
-    let recorded: Vec<String> = read_records(env)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|r| r["id"].as_str().map(str::to_string))
-        .collect();
-    let mut files: Vec<PathBuf> = vec![
-        env.project_main.join("CLAUDE.local.md"),
-        env.project_top.join("CLAUDE.local.md"),
-        env.home.join(".claude/CLAUDE.md"),
-    ];
-    if let Some(hd) = gitx::hooks_dir(&env.project_top) {
-        for e in jobs::GIT_EVENTS {
-            files.push(hd.dir.join(e));
-        }
-    }
-    files.sort();
-    files.dedup();
+/// What no longer matches the record: a block, hook line, exclude line, job or file that is
+/// gone or was changed by hand. One sentence each.
+pub fn drift(rec: &Value) -> Vec<String> {
+    let id = rec["id"].as_str().unwrap_or("");
     let mut out = Vec::new();
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(&f) else {
-            continue;
-        };
-        for line in text.lines() {
-            if let Some(rest) = line.split("kanban-kit:begin setup=").nth(1) {
-                let id = rest.split_whitespace().next().unwrap_or("").to_string();
-                if !id.is_empty()
-                    && !recorded.contains(&id)
-                    && !out
-                        .iter()
-                        .any(|(i, p): &(String, PathBuf)| *i == id && *p == f)
-                {
-                    out.push((id, f.clone()));
+    for a in rec["artifacts"].as_array().cloned().unwrap_or_default() {
+        let kind = a["kind"].as_str().unwrap_or("");
+        let file = a["file"].as_str().unwrap_or("");
+        let text = std::fs::read_to_string(file).ok();
+        match kind {
+            "block" | "git-hook" => {
+                let (style, what, bid) = if kind == "block" {
+                    (Style::Html, "block", a["block"].as_str().unwrap_or(""))
+                } else {
+                    (Style::Hash, "hook", a["event"].as_str().unwrap_or(""))
+                };
+                let Some(t) = text else {
+                    out.push(format!("{kind} {bid}: {file} is missing"));
+                    continue;
+                };
+                let b = marker(style, "begin", id, what, bid);
+                let e = marker(style, "end", id, what, bid);
+                match find_region(&t, &b, &e) {
+                    Look::None => out.push(format!("{kind} {bid}: gone from {file}")),
+                    Look::Broken => {
+                        out.push(format!("{kind} {bid}: its markers in {file} are damaged"))
+                    }
+                    Look::One(f) => {
+                        let body = norm(&t[f.body.clone()]);
+                        if sha_hex(body.trim_end_matches('\n')) != a["sha"].as_str().unwrap_or("") {
+                            out.push(format!("{kind} {bid}: changed by you in {file}"));
+                        }
+                    }
                 }
             }
+            "exclude" => {
+                if a["already_present"].as_bool().unwrap_or(false) {
+                    continue;
+                }
+                let line = a["line"].as_str().unwrap_or("");
+                if !text
+                    .map(|t| t.lines().any(|l| l.trim_end_matches('\r') == line))
+                    .unwrap_or(false)
+                {
+                    out.push(format!("exclude line {line}: gone from {file}"));
+                }
+            }
+            "job" | "file" if text.is_none() => {
+                out.push(format!(
+                    "{kind} {}: {file} is missing",
+                    a["job"].as_str().unwrap_or("")
+                ));
+            }
+            _ => {}
         }
     }
     out
-}
-
-/// Remove the marked regions of an unrecorded setup (an install that was interrupted).
-pub fn clean_unrecorded(docs: &mut Docs, id: &str, notes: &mut Vec<String>) -> Result<usize> {
-    let found: Vec<PathBuf> = unrecorded(docs.env)
-        .into_iter()
-        .filter(|(i, _)| i == id)
-        .map(|(_, p)| p)
-        .collect();
-    if found.is_empty() {
-        return Err(KitError::User(format!(
-            "no setup named {id:?} is recorded and no marked text of it was found"
-        )));
-    }
-    let mut n = 0;
-    for f in found {
-        let td = docs.text(&f)?;
-        let Some(cur) = td.new.clone() else { continue };
-        let mut text = cur;
-        while let Some(pos) = text.find(&format!("kanban-kit:begin setup={id} ")) {
-            let line_end = text[pos..]
-                .find('\n')
-                .map(|i| pos + i)
-                .unwrap_or(text.len());
-            let begin_line = &text[pos..line_end];
-            let style_hash = text[..pos]
-                .rsplit('\n')
-                .next()
-                .map(|s| s.trim_start().starts_with('#'))
-                .unwrap_or(false);
-            let what_id = begin_line.split_whitespace().nth(2).unwrap_or("");
-            let (what, bid) = what_id.split_once('=').unwrap_or(("block", ""));
-            let style = if style_hash { Style::Hash } else { Style::Html };
-            let b = marker(style, "begin", id, what, bid);
-            let e = marker(style, "end", id, what, bid);
-            match find_region(&text, &b, &e) {
-                Look::One(fnd) => {
-                    text.replace_range(fnd.start..fnd.end, "");
-                    n += 1;
-                }
-                _ => {
-                    notes.push(format!(
-                        "{}: damaged markers of {id}: left as they are",
-                        f.display()
-                    ));
-                    break;
-                }
-            }
-        }
-        td.new = if text.trim().is_empty() || text.trim() == "#!/bin/sh" {
-            None
-        } else {
-            Some(text)
-        };
-    }
-    Ok(n)
 }
 
 #[cfg(test)]

@@ -196,6 +196,23 @@ fn tool_version(argv0: &str) -> String {
     }
 }
 
+fn fail_entry(
+    entries: &mut Map<String, Value>,
+    rel: &str,
+    src_sha: &str,
+    tool: &str,
+    reason: &str,
+) {
+    entries.insert(
+        rel.to_string(),
+        json!({
+            "path": rel, "status": "failed", "reason": reason, "hash_algorithm": "sha256",
+            "source_sha": src_sha, "tool_version": tool, "deleted": false,
+            "failed_at": timeutil::iso(timeutil::now_secs()),
+        }),
+    );
+}
+
 fn convert_one(
     d: &DocsSpec,
     repo: &Path,
@@ -219,6 +236,7 @@ fn convert_one(
     let src_sha = sha_bytes(&bytes);
     if let Some(old) = entries.get(rel) {
         if old["source_sha"] == src_sha.as_str()
+            && old["status"] != "failed"
             && !old["deleted"].as_bool().unwrap_or(false)
             && output.exists()
         {
@@ -243,6 +261,7 @@ fn convert_one(
         }
     };
     let _ = fs::remove_file(&output);
+    // absolute paths: a name that starts with '-' cannot be read as an option
     let args: Vec<String> = words
         .iter()
         .map(|w| {
@@ -257,21 +276,24 @@ fn convert_one(
         Ok((code, err, _)) => {
             counts.failed += 1;
             let first = err.lines().next().unwrap_or("").trim();
-            rec.warnings.push(format!(
-                "{rel}: the converter exited with {code}{}",
+            let reason = format!(
+                "the converter exited with {code}{}",
                 if first.is_empty() {
                     String::new()
                 } else {
-                    format!(": {first}")
+                    format!(": {}", first.chars().take(200).collect::<String>())
                 }
-            ));
+            );
+            rec.warnings.push(format!("{rel}: {reason}"));
             let _ = fs::remove_file(&output);
+            fail_entry(entries, rel, &src_sha, tool, &reason);
             return;
         }
         Err(e) => {
             counts.failed += 1;
-            rec.warnings
-                .push(format!("{rel}: could not start {} ({e})", args[0]));
+            let reason = format!("converter not found or could not start: {} ({e})", args[0]);
+            rec.warnings.push(format!("{rel}: {reason}"));
+            fail_entry(entries, rel, &src_sha, tool, &reason);
             return;
         }
     }
@@ -281,12 +303,20 @@ fn convert_one(
         rec.warnings
             .push(format!("{rel}: the converter wrote no output"));
         let _ = fs::remove_file(&output);
+        fail_entry(
+            entries,
+            rel,
+            &src_sha,
+            tool,
+            "the converter wrote no output",
+        );
         return;
     }
     counts.converted += 1;
     entries.insert(
         rel.to_string(),
         json!({
+            "path": rel, "status": "ok", "hash_algorithm": "sha256",
             "source_sha": src_sha, "tool_version": tool, "converted_sha": sha_bytes(&out_bytes),
             "converted": format!("{}/{rel}.md", d.output_dir.trim_end_matches('/')),
             "converted_at": timeutil::iso(timeutil::now_secs()), "deleted": false,
@@ -325,6 +355,9 @@ pub fn run_pass(
         .filter(|c| !c.is_empty())
     {
         c.to_string()
+    } else if rec.trigger == "manual" {
+        // the first run by hand is the initial sync: every matching file
+        EMPTY_TREE.to_string()
     } else if gitx::git(&repo, &["rev-parse", "--verify", "-q", "HEAD^"]).is_some() {
         "HEAD^".to_string()
     } else {
@@ -365,7 +398,9 @@ pub fn run_pass(
                             let _ = fs::remove_file(repo.join(conv));
                         }
                         old["deleted"] = json!(true);
+                        old["status"] = json!("deleted");
                         old["deleted_at"] = json!(timeutil::iso(timeutil::now_secs()));
+                        old["deleted_commit"] = json!(head);
                         counts.deleted += 1;
                     } else {
                         counts.skipped += 1;

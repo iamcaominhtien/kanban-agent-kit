@@ -165,7 +165,14 @@ pub fn parse_envelope(text: &str) -> Result<Reply, CallError> {
     }
     let v: Value = serde_json::from_str(text.trim())
         .map_err(|e| CallError::Malformed(format!("not JSON ({e})")))?;
-    let cost = v.get("total_cost_usd").and_then(Value::as_f64);
+    // a usable cost is a non-negative number (or a string holding one); anything else is unknown
+    let cost = v
+        .get("total_cost_usd")
+        .and_then(|c| {
+            c.as_f64()
+                .or_else(|| c.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        })
+        .filter(|c| c.is_finite() && *c >= 0.0);
     let subtype = v.get("subtype").and_then(Value::as_str).unwrap_or("");
     if subtype == "error_max_budget_usd" {
         return Err(CallError::BudgetStop(cost));

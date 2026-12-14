@@ -28,7 +28,7 @@ use std::path::PathBuf;
 pub const MAX_PART_CHARS: usize = 120_000;
 /// Largest text of existing instructions shown to the merge call, per file.
 const FILE_CAP: usize = 6_000;
-const REJECTED_SHOWN: usize = 10;
+const REJECTED_SHOWN: usize = 25;
 
 const STAGE1_INSTRUCTIONS: &str = "You read the transcript of one working session between a user and an AI coding assistant. \
 Find the moments where the user had to correct, redirect or re-explain something to the assistant, and the moments where the user stated a lasting preference or decision about how work should be done. \
@@ -40,7 +40,7 @@ If there is nothing worth keeping, return an empty list. Do not invent anything.
 
 const STAGE2_INSTRUCTIONS: &str = "You receive verified records of what a user had to tell their AI coding assistant, and the instructions that already exist. \
 Propose changes to the user's own instructions: kind add, replace or remove; category (personal-project, personal-all, exploratory, team-wide, code-area, procedure or must-always); \
-text (the instruction, short and imperative); why (one sentence); block (only for replace or remove: the id of one of the KIT-OWNED BLOCKS); \
+text (the instruction, short and imperative); why (one sentence); block (only for replace or remove: the id of one of the KIT-OWNED BLOCKS); area (only for code-area: the folder of the project it is about); \
 evidence = a list of {session, turn} taken from the records you were given. \
 Rules: do not propose what the existing instructions already say; do not propose what the assistant could see from the code; prefer personal categories; \
 a new rule needs evidence from at least two different sessions unless a record is marked explicit; never touch text that is not in a KIT-OWNED BLOCK. \
@@ -78,6 +78,7 @@ pub fn stage2_schema() -> Value {
                 "text": {"type": "string"},
                 "why": {"type": "string"},
                 "block": {"type": "string"},
+                "area": {"type": "string"},
                 "evidence": {"type": "array", "items": {
                     "type": "object", "required": ["session", "turn"],
                     "properties": {"session": {"type": "string"}, "turn": {"type": "integer"}}
@@ -326,9 +327,27 @@ fn stage2_input(env: &Env, records: &[Verified], limit: usize) -> String {
     for (id, t) in kit_blocks(env) {
         s.push_str(&format!("{id}: {t:?}\n"));
     }
+    let all_rejected = inbox::list(env)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| i.status == "rejected")
+        .count();
     s.push_str("\n== RECENTLY REJECTED (do not propose these again) ==\n");
+    if all_rejected > REJECTED_SHOWN {
+        s.push_str(&format!(
+            "(showing the last {REJECTED_SHOWN} of {all_rejected} rejected)\n"
+        ));
+    }
     for it in inbox::rejected_recent(env, REJECTED_SHOWN) {
-        s.push_str(&format!("- {:?} (reason: {:?})\n", it.text, it.note));
+        let quote = it
+            .evidence
+            .first()
+            .map(|e| e.quote.clone())
+            .unwrap_or_default();
+        s.push_str(&format!(
+            "- {:?} (said: {:?}; reason: {:?})\n",
+            it.text, quote, it.note
+        ));
     }
     s.push_str(&format!("\n== LIMIT ==\nat most {limit} proposals\n"));
     s
@@ -345,6 +364,11 @@ struct Drops {
     duplicate: u32,
     over_cap: u32,
     empty_text: u32,
+    rejected_earlier: u32,
+    bad_text: u32,
+    bad_area: u32,
+    /// Which proposals were dropped and why, in a few words (shown in the run's details).
+    list: Vec<String>,
 }
 
 impl Drops {
@@ -353,7 +377,8 @@ impl Drops {
             "quote_not_verbatim": self.quote_not_verbatim, "bad_turn": self.bad_turn, "no_evidence": self.no_evidence,
             "needs_two_sessions": self.needs_two_sessions, "bad_category": self.bad_category,
             "block_not_owned": self.block_not_owned, "duplicate": self.duplicate, "over_cap": self.over_cap,
-            "empty_text": self.empty_text,
+            "empty_text": self.empty_text, "rejected_earlier": self.rejected_earlier,
+            "bad_text": self.bad_text, "bad_area": self.bad_area, "list": self.list,
         })
     }
 }
@@ -413,11 +438,17 @@ fn call_model(
     rec.calls += 1;
     match runner::call(&call) {
         Ok(reply) => {
+            if reply.cost_usd.is_none() {
+                rec.cost_estimated = true;
+            }
             let c = budget.add(reply.cost_usd, stdin.chars().count());
             rec.cost_usd += c;
             Ok(reply.value)
         }
         Err(CallError::BudgetStop(c)) => {
+            if c.is_none() {
+                rec.cost_estimated = true;
+            }
             let c = budget.add(c, stdin.chars().count());
             rec.cost_usd += c;
             Err("stopped: the model program's own budget cap ended the call".into())
@@ -578,8 +609,10 @@ fn check_proposals(
         .filter(|i| i.status == "pending" || i.status == "applied")
         .map(|i| digest::fold(&i.text))
         .collect();
-    let rejected: Vec<String> = inbox::rejected_recent(env, 50)
+    let rejected: Vec<String> = inbox::list(env)
+        .unwrap_or_default()
         .into_iter()
+        .filter(|i| i.status == "rejected")
         .map(|i| digest::fold(&i.text))
         .collect();
     let mut out: Vec<NewItem> = Vec::new();
@@ -588,6 +621,11 @@ fn check_proposals(
         let text = p["text"].as_str().unwrap_or("").trim().to_string();
         if text.is_empty() && kind != "remove" {
             drops.empty_text += 1;
+            continue;
+        }
+        if text.contains("kanban-kit:begin") || text.contains("kanban-kit:end") {
+            drops.bad_text += 1;
+            drops.list.push("text contains kit markers".to_string());
             continue;
         }
         let Ok(cat) = Category::parse(p["category"].as_str().unwrap_or("")) else {
@@ -632,7 +670,14 @@ fn check_proposals(
                     continue;
                 }
                 let f = digest::fold(&text);
-                if existing.contains(&f) || rejected.contains(&f) {
+                if rejected.contains(&f) {
+                    drops.rejected_earlier += 1;
+                    drops
+                        .list
+                        .push(format!("rejected earlier: {}", short(&text)));
+                    continue;
+                }
+                if existing.contains(&f) {
                     drops.duplicate += 1;
                     continue;
                 }
@@ -652,8 +697,23 @@ fn check_proposals(
                 continue;
             }
         }
+        let area = p["area"]
+            .as_str()
+            .map(str::to_string)
+            .filter(|a| !a.trim().is_empty());
+        if cat == Category::CodeArea {
+            // the router must be able to place it: refuse here, not at approval time
+            if crate::router::route_area(env, cat, area.as_deref()).is_err() {
+                drops.bad_area += 1;
+                drops.list.push(format!("no usable area: {}", short(&text)));
+                continue;
+            }
+        }
         if out.len() >= limit {
             drops.over_cap += 1;
+            drops
+                .list
+                .push(format!("over the cap of {limit}: {}", short(&text)));
             continue;
         }
         out.push(NewItem {
@@ -662,11 +722,21 @@ fn check_proposals(
             text,
             why: p["why"].as_str().unwrap_or("").to_string(),
             block,
+            area,
             evidence: ev,
             job: job.id.clone(),
         });
     }
     out
+}
+
+fn short(t: &str) -> String {
+    let one: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 60 {
+        format!("{}...", one.chars().take(60).collect::<String>())
+    } else {
+        one
+    }
 }
 
 /// What `jobs run` prints before a first run: a count of what would be read and a rough price.

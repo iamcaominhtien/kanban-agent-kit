@@ -21,6 +21,9 @@ pub struct RunRecord {
     pub status: String,
     #[serde(default)]
     pub cost_usd: f64,
+    /// The cost is the kit's estimate: the model program did not report a usable figure.
+    #[serde(default)]
+    pub cost_estimated: bool,
     #[serde(default)]
     pub calls: u32,
     pub message: String,
@@ -45,6 +48,7 @@ impl RunRecord {
             ended: String::new(),
             status: "running".into(),
             cost_usd: 0.0,
+            cost_estimated: false,
             calls: 0,
             message: String::new(),
             warnings: Vec::new(),

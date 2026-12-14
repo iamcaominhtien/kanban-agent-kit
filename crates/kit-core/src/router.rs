@@ -3,7 +3,9 @@
 //! Rules (these are the documented defaults, `docs/usage.md`):
 //! - personal first: nothing the router returns as a write target is a tracked file;
 //! - the team's shared files (`CLAUDE.md`, `.claude/rules`, `.claude/settings.json`) are never
-//!   written by the kit: the router returns a suggestion the user applies by hand;
+//!   written by the kit: a lesson for the whole team is a suggestion the user applies by hand;
+//! - every other category is personal and untracked: a marked block in `CLAUDE.local.md` of the
+//!   project (or of one folder of it, for a code area) or in `~/.claude/CLAUDE.md`;
 //! - a git worktree beside its main checkout has no safe personal place yet (experiment X9),
 //!   so the router says so and writes nothing.
 use crate::error::{KitError, Result};
@@ -140,7 +142,70 @@ fn personal_project(env: &Env, layout: Layout) -> Result<Destination> {
     }
 }
 
+/// Personal file of one folder of the project (`<area>/CLAUDE.local.md`): Claude Code reads it
+/// when it works on files below that folder.
+fn personal_area(env: &Env, layout: Layout, area: Option<&str>) -> Result<Destination> {
+    let Some(area) = area.map(str::trim).filter(|a| !a.is_empty()) else {
+        return Err(KitError::User(
+            "a code-area proposal names the folder it is about (`area`, for example src/payments); this one does not".into(),
+        ));
+    };
+    let rel = Path::new(area.trim_matches('/'));
+    if rel.is_absolute()
+        || !rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        || rel
+            .components()
+            .next()
+            .map(|c| c.as_os_str() == ".git")
+            .unwrap_or(true)
+    {
+        return Err(KitError::User(format!(
+            "the area {area:?} must be a folder inside the project (relative, no '..', not .git)"
+        )));
+    }
+    if layout == Layout::SiblingWorktree {
+        return personal_project(env, layout);
+    }
+    let base = if layout == Layout::NoGit {
+        &env.project_top
+    } else {
+        &env.project_main
+    };
+    if !base.join(rel).is_dir() {
+        return Err(KitError::User(format!(
+            "the area {area:?} is not a folder of {}: nothing was written",
+            base.display()
+        )));
+    }
+    let file = base.join(rel).join("CLAUDE.local.md");
+    if layout == Layout::NoGit {
+        return Ok(Destination::Block {
+            file,
+            exclude: None,
+        });
+    }
+    if gitx::is_tracked(base, &file) {
+        return Err(KitError::User(format!(
+            "{} is tracked by git, so it is shared with the team: kanban-kit will not write personal text into it",
+            file.display()
+        )));
+    }
+    let line = format!("/{}/CLAUDE.local.md", rel.display());
+    let exclude = if gitx::is_ignored(base, &file) {
+        None
+    } else {
+        gitx::exclude_file(base).map(|e| (e, line))
+    };
+    Ok(Destination::Block { file, exclude })
+}
+
 pub fn route(env: &Env, category: Category) -> Result<Route> {
+    route_area(env, category, None)
+}
+
+pub fn route_area(env: &Env, category: Category, area: Option<&str>) -> Result<Route> {
     let layout = layout_of(env);
     let (destination, why) = match category {
         Category::TeamWide => (
@@ -149,29 +214,21 @@ pub fn route(env: &Env, category: Category) -> Result<Route> {
             },
             "a lesson for everyone is a shared file: kanban-kit shows it, you edit CLAUDE.md yourself".to_string(),
         ),
-        Category::CodeArea => (
-            Destination::Suggestion {
-                place: ".claude/rules/<name>.md with `paths:`, or a nested CLAUDE.md".into(),
-            },
-            "a rule for one area of the code lives in a shared rules file: kanban-kit shows it, you add it".to_string(),
-        ),
-        Category::Procedure => (
-            Destination::Suggestion {
-                place: "a skill (~/.claude/skills/<name>/SKILL.md)".into(),
-            },
-            "a how-to sequence is a skill: kanban-kit shows the text, you create the skill".to_string(),
-        ),
-        Category::MustAlways => (
-            Destination::Suggestion {
-                place: "a hook in settings".into(),
-            },
-            "something that must always happen is a hook, which runs code: kanban-kit shows it, you add it".to_string(),
-        ),
-        Category::PersonalProject | Category::Exploratory => {
+        Category::CodeArea => {
+            let d = personal_area(env, layout, area)?;
+            let why = match &d {
+                Destination::Unsupported { why } => why.clone(),
+                _ => format!("personal, one area of the code: a marked block in {}/CLAUDE.local.md (not tracked)", area.unwrap_or("").trim_matches('/')),
+            };
+            (d, why)
+        }
+        Category::Procedure | Category::MustAlways | Category::PersonalProject | Category::Exploratory => {
             let d = personal_project(env, layout)?;
             let why = match (&d, category) {
                 (Destination::Unsupported { why }, _) => why.clone(),
                 (_, Category::Exploratory) => "an idea to try out: a marked block in your personal CLAUDE.local.md, with a review date".to_string(),
+                (_, Category::Procedure) => "a how-to sequence, kept personal: a marked block in CLAUDE.local.md (a skill is yours to make from it)".to_string(),
+                (_, Category::MustAlways) => "must always happen, kept personal: a marked block in CLAUDE.local.md (a hook is yours to add if it must be enforced)".to_string(),
                 _ => "personal, this project: a marked block in CLAUDE.local.md (not tracked)".to_string(),
             };
             (d, why)
@@ -237,20 +294,39 @@ mod tests {
     }
 
     #[test]
-    fn team_and_area_lessons_are_suggestions_only() {
+    fn only_a_team_wide_lesson_is_a_suggestion_the_rest_are_personal_and_untracked() {
         let (_d, env) = repo();
+        let r = route(&env, Category::TeamWide).unwrap();
+        assert!(matches!(r.destination, Destination::Suggestion { .. }));
         for c in [
-            Category::TeamWide,
-            Category::CodeArea,
             Category::Procedure,
             Category::MustAlways,
+            Category::PersonalProject,
+            Category::Exploratory,
         ] {
             let r = route(&env, c).unwrap();
-            assert!(
-                matches!(r.destination, Destination::Suggestion { .. }),
-                "{c:?}"
-            );
+            assert!(matches!(r.destination, Destination::Block { .. }), "{c:?}");
         }
+    }
+
+    #[test]
+    fn a_code_area_lesson_goes_to_a_personal_file_in_that_folder() {
+        let (_d, env) = repo();
+        std::fs::create_dir_all(env.project_main.join("src/payments")).unwrap();
+        let r = route_area(&env, Category::CodeArea, Some("src/payments")).unwrap();
+        match r.destination {
+            Destination::Block { file, exclude } => {
+                assert!(file.ends_with("src/payments/CLAUDE.local.md"));
+                assert_eq!(exclude.unwrap().1, "/src/payments/CLAUDE.local.md");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            route_area(&env, Category::CodeArea, None).is_err(),
+            "no area named"
+        );
+        assert!(route_area(&env, Category::CodeArea, Some("../x")).is_err());
+        assert!(route_area(&env, Category::CodeArea, Some("no/such")).is_err());
     }
 
     #[test]

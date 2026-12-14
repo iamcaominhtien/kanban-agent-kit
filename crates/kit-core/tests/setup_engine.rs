@@ -230,7 +230,7 @@ fn edited_block_is_kept_and_reported_on_remove() {
         })])
         .unwrap();
     assert!(
-        plan.kept.iter().any(|k| k.reason.contains("you changed")),
+        plan.kept.iter().any(|k| k.reason.contains("edited by you")),
         "{:?}",
         plan.kept.iter().map(|k| &k.reason).collect::<Vec<_>>()
     );
