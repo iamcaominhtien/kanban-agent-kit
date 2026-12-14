@@ -519,6 +519,8 @@ fn the_limits_tab_stages_changes_and_writes_them_after_the_diff() {
     let k = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
     a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
     a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
+    a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
+    a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
     assert_eq!(a.tab, 6);
     a.on_key(k('+')); // opus: no limit -> 1 (never straight to 0 = not allowed)
     assert_eq!(a.pending_count(), 1);
@@ -686,6 +688,8 @@ fn the_limits_tab_ignores_filter_sort_and_toggle_keys_and_refuses_to_edit_a_brok
     let k = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
     a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
     a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
+    a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
+    a.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
     for c in ['/', 's', ' '] {
         a.on_key(k(c));
         assert!(matches!(a.mode, Mode::List), "{c}");
@@ -834,7 +838,9 @@ fn the_limits_tab_in_project_scope_edits_the_projects_file_and_x_drops_it() {
     let k = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
     let tab = || KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE);
     a.on_key(tab());
-    a.on_key(tab()); // Bundles is last, Limits one before it
+    a.on_key(tab());
+    a.on_key(tab());
+    a.on_key(tab()); // Inbox is last, then Jobs, Bundles, Limits
     assert_eq!(a.tab, 6);
     a.on_key(k('+')); // opus: no limit -> 1
     assert_eq!(a.pending_count(), 1);
