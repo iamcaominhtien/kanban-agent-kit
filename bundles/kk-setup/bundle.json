@@ -1,0 +1,11 @@
+{
+  "name": "kk-setup",
+  "version": "1.0.0",
+  "description": "A skill you start yourself (/kk-setup) that turns a pain point into a kanban-kit setup file: a note, a git hook, a job, each removable, or tells you plainly that it cannot",
+  "files": [
+    {
+      "dest": "skills",
+      "path": "kk-setup/SKILL.md"
+    }
+  ]
+}

@@ -16,7 +16,10 @@ use ratatui::widgets::{
 use ratatui::{Frame, Terminal};
 use std::collections::BTreeMap;
 
-pub const TABS: [&str; 8] = [
+mod auto_tabs;
+use auto_tabs::AutoState;
+
+pub const TABS: [&str; 10] = [
     "Plugins",
     "MCP",
     "Skills",
@@ -25,11 +28,14 @@ pub const TABS: [&str; 8] = [
     "Built-in tools",
     "Limits",
     "Bundles",
+    "Jobs",
+    "Inbox",
 ];
 
 /// The tab names for a narrow terminal (80 columns).
-const TABS_SHORT: [&str; 8] = [
-    "Plugins", "MCP", "Skills", "Agents", "Desktop", "Built-in", "Limits", "Bundles",
+const TABS_SHORT: [&str; 10] = [
+    "Plugins", "MCP", "Skills", "Agents", "Desktop", "Built-in", "Limits", "Bundles", "Jobs",
+    "Inbox",
 ];
 
 fn tab_kinds(tab: usize) -> &'static [Kind] {
@@ -39,7 +45,7 @@ fn tab_kinds(tab: usize) -> &'static [Kind] {
         2 => &[Kind::Skill],
         3 => &[Kind::Agent],
         4 => &[Kind::Desktop],
-        6 | 7 => &[],
+        6..=9 => &[],
         _ => &[Kind::Tool],
     }
 }
@@ -78,6 +84,12 @@ pub enum Mode {
     Filter(String),
     /// Typing the tools one agent may not use; Enter stages, Esc cancels, `none` clears.
     Deny(String),
+    /// The run history of one job (any key closes it).
+    JobHistory(String),
+    /// Typing the path of a setup file to update an installed setup from.
+    SetupFile(String),
+    /// Typing a job's new budget: the most per run and per day, in US dollars.
+    JobBudget(String),
     Help,
 }
 
@@ -108,7 +120,7 @@ pub struct App {
     pub engine: Engine,
     pub scope: Scope,
     pub tab: usize,
-    pub sel: [usize; 8],
+    pub sel: [usize; 10],
     pub mode: Mode,
     pub sort: Sort,
     pub filter: String,
@@ -143,6 +155,8 @@ pub struct App {
     kanban_off: std::collections::BTreeSet<(Scope, String)>,
     /// Name of the Kanban MCP server that `K` switches (from `tui --mcp-name`).
     pub kanban_mcp: String,
+    /// Jobs, Inbox and setups: what they show and what is staged in them.
+    pub auto: AutoState,
 }
 
 impl App {
@@ -152,7 +166,7 @@ impl App {
             engine,
             scope,
             tab: 0,
-            sel: [0; 8],
+            sel: [0; 10],
             mode: Mode::List,
             sort: Sort::Tokens,
             filter: String::new(),
@@ -174,6 +188,7 @@ impl App {
             page: 10,
             kanban_mcp: "kanban".into(),
             kanban_off: Default::default(),
+            auto: AutoState::new(),
         }
     }
 
@@ -252,6 +267,7 @@ impl App {
             + usize::from(self.limits_edit.is_some())
             + usize::from(self.limits_drop)
             + self.bundle_ops.len()
+            + self.auto.staged_count()
     }
 
     fn target_of(&self, scope: Scope) -> Target {
@@ -520,7 +536,9 @@ impl App {
     fn row_count(&mut self) -> usize {
         match self.tab {
             6 => Self::LIMIT_ROWS,
-            7 => kit_core::bundles::all().map(|b| b.len()).unwrap_or(0),
+            7 => kit_core::bundles::all().map(|b| b.len()).unwrap_or(0) + self.bundle_rows_extra(),
+            8 => self.jobs_rows(),
+            9 => self.inbox_rows(),
             _ => self.visible().len(),
         }
     }
@@ -594,6 +612,13 @@ impl App {
             }
         };
         let Some(b) = bundles.get(self.sel[7]) else {
+            // below the bundles come the installed setups
+            let i = self.sel[7].saturating_sub(bundles.len());
+            if upgrade {
+                self.setup_update_prompt(i);
+            } else {
+                self.setup_remove_toggle(i);
+            }
             return;
         };
         let scope = self.scope;
@@ -777,6 +802,7 @@ impl App {
             ops.push(Op::ProjectLimits(None));
         }
         ops.extend(self.bundle_ops.values().cloned());
+        ops.extend(self.auto.ops());
         if let Some(f) = &self.force_model {
             let target = self.target_of(self.scope);
             // "off" drops the force flag only: the model itself stays as it is
@@ -798,11 +824,14 @@ impl App {
             s.push_str(n);
             s.push('\n');
         }
-        for f in &plan.files {
+        for k in &plan.kept {
+            s.push_str(&format!("kept {}: {}\n", k.path.display(), k.reason));
+        }
+        for f in plan.visible() {
             s.push_str(&f.diff);
             s.push('\n');
         }
-        if plan.files.is_empty() {
+        if !plan.changed() {
             s.push_str("no file would change\n");
         }
         s
@@ -810,17 +839,21 @@ impl App {
 
     fn preview(&mut self) {
         let ops = self.ops();
-        if ops.is_empty() {
+        if ops.is_empty() && !self.auto.has_extras() {
             self.mode = Mode::Message("nothing to apply".into());
             return;
         }
         match self.engine.plan_ops(&ops) {
             Ok(plan) => {
-                let text = Self::plan_text(&plan);
+                let text = Self::plan_text(&plan) + &self.extra_text_auto();
                 self.previewed = text.clone();
+                self.auto.preview_scroll = 0;
                 self.mode = Mode::Preview(text);
             }
-            Err(e) => self.mode = Mode::Message(format!("error: {e}")),
+            Err(e) => {
+                self.commit_error_auto(&e.to_string());
+                self.mode = Mode::Message(format!("error: {e}"));
+            }
         }
     }
 
@@ -835,9 +868,10 @@ impl App {
                 return;
             }
         };
-        let text = Self::plan_text(&plan);
+        let text = Self::plan_text(&plan) + &self.extra_text_auto();
         if text != self.previewed {
             self.previewed = text.clone();
+            self.auto.preview_scroll = 0;
             self.mode = Mode::Preview(format!(
                 "The files changed since the last preview. Review this diff and press y again.\n\n{text}"
             ));
@@ -873,8 +907,9 @@ impl App {
                 self.bundle_ops.clear();
                 self.binary_status.clear();
                 self.cache.clear();
+                let extra = self.after_commit_auto();
                 self.mode = Mode::Message(format!(
-                    "saved {} file(s). backups: {}",
+                    "saved {} file(s). backups: {}.{extra}",
                     written.len(),
                     if backups.is_empty() {
                         "none".into()
@@ -883,7 +918,10 @@ impl App {
                     }
                 ));
             }
-            Err(e) => self.mode = Mode::Message(format!("error: {e}")),
+            Err(e) => {
+                self.commit_error_auto(&e.to_string());
+                self.mode = Mode::Message(format!("error: {e}"));
+            }
         }
     }
 
@@ -893,9 +931,37 @@ impl App {
         }
         match self.mode.clone() {
             Mode::Message(_) | Mode::Help => self.mode = Mode::List,
+            Mode::JobHistory(_) => {
+                // a long history scrolls; Esc, q or Enter close it
+                match k.code {
+                    KeyCode::Down | KeyCode::Char('j') => self.auto.history_scroll += 1,
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        self.auto.history_scroll = self.auto.history_scroll.saturating_sub(1)
+                    }
+                    KeyCode::PageDown => self.auto.history_scroll += 10,
+                    KeyCode::PageUp => {
+                        self.auto.history_scroll = self.auto.history_scroll.saturating_sub(10)
+                    }
+                    KeyCode::Home => self.auto.history_scroll = 0,
+                    _ => {
+                        self.auto.history_scroll = 0;
+                        self.mode = Mode::List;
+                    }
+                }
+            }
             Mode::Preview(_) => match k.code {
                 KeyCode::Char('y') => self.confirm(),
                 KeyCode::Char('n') | KeyCode::Esc => self.mode = Mode::List,
+                // a long diff scrolls: you see all of it before you write
+                KeyCode::Down | KeyCode::Char('j') => self.auto.preview_scroll += 1,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.auto.preview_scroll = self.auto.preview_scroll.saturating_sub(1)
+                }
+                KeyCode::PageDown => self.auto.preview_scroll += 10,
+                KeyCode::PageUp => {
+                    self.auto.preview_scroll = self.auto.preview_scroll.saturating_sub(10)
+                }
+                KeyCode::Home => self.auto.preview_scroll = 0,
                 _ => {}
             },
             Mode::ConfirmQuit => match k.code {
@@ -931,6 +997,32 @@ impl App {
                 }
                 _ => {}
             },
+            Mode::SetupFile(mut buf) => match k.code {
+                KeyCode::Enter => self.stage_setup_update(&buf),
+                KeyCode::Esc => self.mode = Mode::List,
+                KeyCode::Backspace => {
+                    buf.pop();
+                    self.mode = Mode::SetupFile(buf);
+                }
+                KeyCode::Char(c) => {
+                    buf.push(c);
+                    self.mode = Mode::SetupFile(buf);
+                }
+                _ => {}
+            },
+            Mode::JobBudget(mut buf) => match k.code {
+                KeyCode::Enter => self.stage_job_budget(&buf),
+                KeyCode::Esc => self.mode = Mode::List,
+                KeyCode::Backspace => {
+                    buf.pop();
+                    self.mode = Mode::JobBudget(buf);
+                }
+                KeyCode::Char(c) => {
+                    buf.push(c);
+                    self.mode = Mode::JobBudget(buf);
+                }
+                _ => {}
+            },
             Mode::Filter(mut buf) => {
                 match k.code {
                     KeyCode::Enter => {
@@ -958,6 +1050,10 @@ impl App {
             Mode::List => {
                 let n = self.row_count();
                 let tab = self.tab;
+                if (tab == 8 || tab == 9) && self.auto_key(k) {
+                    self.clamp();
+                    return Action::None;
+                }
                 match k.code {
                     KeyCode::Char('q') | KeyCode::Esc => {
                         if !self.filter.is_empty() && k.code == KeyCode::Esc {
@@ -987,6 +1083,7 @@ impl App {
                     KeyCode::Char(' ') if tab != 6 => self.toggle(),
                     KeyCode::Char('K') => self.kanban_switch(),
                     KeyCode::Char('U') if tab == 7 => self.toggle_bundle(true),
+                    KeyCode::Char('I') if tab == 7 => self.mode = Mode::SetupFile(String::new()),
                     KeyCode::Char('m') if tab == 3 => self.cycle_agent_model(),
                     KeyCode::Char('d') if tab == 3 => {
                         if let Some(name) = self.current_agent() {
@@ -1071,7 +1168,8 @@ impl App {
                 (self.limits_edit.is_some() && self.limits_scope == s)
                     || (self.limits_drop && s == Scope::Project)
             }
-            _ => self.bundle_ops.keys().any(|(sc, _)| *sc == s),
+            7 => self.bundle_ops.keys().any(|(sc, _)| *sc == s) || self.auto.tab_has_staged(7),
+            _ => self.auto.tab_has_staged(tab),
         }
     }
 
@@ -1103,7 +1201,7 @@ impl App {
             }
             Mode::Preview(text) => {
                 f.render_widget(Clear, rows[2]);
-                draw_preview(f, rows[2], &text);
+                draw_preview(f, rows[2], &text, self.auto.preview_scroll);
             }
             Mode::Message(m) => {
                 self.draw_body(f, rows[2]);
@@ -1120,6 +1218,27 @@ impl App {
                     "You have unsaved changes. Discard them and quit? y = discard, any other key = keep editing",
                 );
             }
+            Mode::JobHistory(id) => self.draw_history(f, rows[2], &id),
+            Mode::SetupFile(buf) => {
+                self.draw_body(f, rows[2]);
+                popup(
+                    f,
+                    rows[2],
+                    "Install or update a setup",
+                    Color::Cyan,
+                    &format!("Path of a setup file, or the name of a built-in one: daily-learn (an installed id is updated, a new id is installed): {buf}_\nEnter stages it, Esc cancels"),
+                );
+            }
+            Mode::JobBudget(buf) => {
+                self.draw_body(f, rows[2]);
+                popup(
+                    f,
+                    rows[2],
+                    "Change the budget",
+                    Color::Cyan,
+                    &format!("Most per run and most per day, in US dollars (for example 0.05 0.25; - keeps one as it is): {buf}_\nEnter stages it, Esc cancels"),
+                );
+            }
             Mode::List | Mode::Filter(_) | Mode::Deny(_) => self.draw_body(f, rows[2]),
         }
         self.draw_footer(f, rows[3]);
@@ -1129,6 +1248,8 @@ impl App {
         match self.tab {
             6 => self.draw_limits(f, area),
             7 => self.draw_bundles(f, area),
+            8 => self.draw_jobs(f, area),
+            9 => self.draw_inbox(f, area),
             _ => self.draw_table(f, area),
         }
     }
@@ -1182,9 +1303,13 @@ impl App {
         } else {
             TABS.to_vec()
         };
+        // with ten tabs the short names fill 80 columns only without the one-column gap
+        let short_full: usize =
+            names.iter().map(|t| t.chars().count() + 2).sum::<usize>() + names.len() - 1 + 1;
+        let gap = usize::from((area.width as usize) >= short_full);
         let mut tabs = vec![Span::raw(" ")];
         for (i, n) in names.iter().enumerate() {
-            if i > 0 {
+            if i > 0 && gap == 1 {
                 tabs.push(Span::raw(" "));
             }
             let chip = if i == self.tab {
@@ -1227,15 +1352,18 @@ impl App {
         use kit_core::install::Dest;
         let bundles = kit_core::bundles::all().unwrap_or_default();
         let n = bundles.len();
-        let sel = self.sel[7].min(n.saturating_sub(1));
+        self.auto_load();
+        let ns = self.auto.setup_count();
+        let total = n + ns;
+        let sel = self.sel[7].min(total.saturating_sub(1));
         let scope = self.scope;
         let title = Line::from(vec![
             Span::styled(" Bundles ", st_bold()),
             Span::styled(
                 format!(
-                    " {} scope  row {}/{n} ",
+                    " {} scope  row {}/{total} ",
                     scope.as_str(),
-                    if n == 0 { 0 } else { sel + 1 }
+                    if total == 0 { 0 } else { sel + 1 }
                 ),
                 st_dim(),
             ),
@@ -1334,12 +1462,18 @@ impl App {
         let room = inner.width.saturating_sub(4 + ver_w + state_w + 8) as usize;
         let name_w = want_name.min(room.saturating_sub(holds_w)).max(10);
         let holds_col = room.saturating_sub(name_w).max(8);
-        let table_h = ((n + 1) as u16).min((inner.height / 4).max(4));
+        // with setups below the bundles the table gets more room, so their rows are in view
+        let room_rows = if total > bundles.len() {
+            (inner.height * 2 / 5).max(4)
+        } else {
+            (inner.height / 4).max(4)
+        };
+        let table_h = ((total + 1) as u16).min(room_rows);
         let table_area = Rect {
             height: table_h.min(inner.height),
             ..inner
         };
-        let rows: Vec<Row> = bundles
+        let mut rows: Vec<Row> = bundles
             .iter()
             .zip(&info)
             .enumerate()
@@ -1369,6 +1503,44 @@ impl App {
                 ])
             })
             .collect();
+        for i in 0..ns {
+            let rec = self.auto.setup_rec(i);
+            let id = rec["id"].as_str().unwrap_or("").to_string();
+            let is_sel = n + i == sel;
+            let st = |x: Style| if is_sel { Style::default() } else { x };
+            let act = self.auto.setup_staged(&id);
+            let (mark, mark_style, state) = match act {
+                Some(auto_tabs::SetupAct::Remove) => ("[-]", st_pend(), "-> remove"),
+                Some(auto_tabs::SetupAct::Update(..)) => ("[^]", st_pend(), "-> update"),
+                None => ("[x]", st_on(), "installed"),
+            };
+            let count = rec["artifacts"].as_array().map(|a| a.len()).unwrap_or(0);
+            rows.push(Row::new(vec![
+                Cell::from(format!(" {mark}")).style(st(mark_style)),
+                Cell::from(Line::from(fit_spans(
+                    vec![(
+                        id.clone(),
+                        st(if act.is_some() {
+                            st_pend()
+                        } else {
+                            Style::default()
+                        }),
+                    )],
+                    name_w,
+                ))),
+                Cell::from(rec["version"].as_str().unwrap_or("").to_string()).style(st(st_dim())),
+                Cell::from(truncate(state, state_w as usize)).style(st(if act.is_some() {
+                    st_pend()
+                } else {
+                    st_on()
+                })),
+                Cell::from(format!(
+                    "setup, {count} artifact{}",
+                    if count == 1 { "" } else { "s" }
+                ))
+                .style(st(st_dim())),
+            ]));
+        }
         let table = Table::new(
             rows,
             [
@@ -1383,12 +1555,15 @@ impl App {
         .header(Row::new(["", "Bundle", "Version", "State", "Holds"]).style(st_head()))
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
         let mut ts = TableState::default();
-        if n > 0 {
+        if total > 0 {
             ts.select(Some(sel));
         }
         f.render_stateful_widget(table, table_area, &mut ts);
 
         let Some(b) = bundles.get(sel) else {
+            if sel >= n {
+                self.draw_setup_detail(f, area, inner, table_h, sel - n);
+            }
             return;
         };
         let sep_y = inner.y + table_h;
@@ -2054,17 +2229,21 @@ impl App {
         let changing = vec![
             k("space", "toggle the row (Bundles: install or remove)"),
             k("K", "Kanban: both, skill only, MCP only"),
-            k("u / p", "user / project scope"),
-            k("s", "sort: tokens / name"),
+            k("u / p,  s", "user / project scope;  sort tokens / name"),
             k("/", "filter (Enter keep, Esc clear)"),
-            k("w or Enter", "review the diff, then y or n"),
-            k("q or Esc", "quit (asks if unsaved)"),
-            k("?", "this help"),
+            k(
+                "w (Enter too, except on Jobs)",
+                "review the diff, then y or n",
+            ),
+            k("q or Esc,  ?", "quit (asks if unsaved);  this help"),
             k("Ctrl+C", "quit at once and never write"),
         ];
-        let per_tab = vec![Line::from(
-            "  Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade",
-        )];
+        let per_tab = vec![
+            Line::from("  Agents: m model, d deny, F force.  Limits: + - x r X (drop project's).  Bundles: U upgrade"),
+            Line::from("  Bundles: I install a setup file; setup row: space removes, U updates"),
+            Line::from("  Jobs: space on/off, r run now, b budget, Enter history"),
+            Line::from("  Inbox: space or a approve, x reject, e edit, D done by hand, f forget"),
+        ];
         let legend = vec![
             note(
                 "Colours",
@@ -2114,7 +2293,14 @@ impl App {
     fn hints(&self) -> (Hints, Hints) {
         let tail = vec![("?", "help"), ("q", "quit")];
         match &self.mode {
-            Mode::Preview(_) => (vec![("y", "write"), ("n/Esc", "back")], vec![]),
+            Mode::Preview(_) => (
+                vec![
+                    ("y", "write"),
+                    ("n/Esc", "back"),
+                    ("Up/Down/PageUp/PageDown", "scroll"),
+                ],
+                vec![],
+            ),
             Mode::Message(_) => (vec![("any key", "close")], vec![]),
             Mode::ConfirmQuit => (
                 vec![("y", "discard and quit"), ("any other key", "keep editing")],
@@ -2130,6 +2316,13 @@ impl App {
                 vec![],
             ),
             Mode::Help => (vec![], vec![]),
+            Mode::JobHistory(_) => (
+                vec![("Up/Down/PageUp/PageDown", "scroll"), ("Esc", "close")],
+                vec![],
+            ),
+            Mode::SetupFile(_) | Mode::JobBudget(_) => {
+                (vec![("Enter", "stage"), ("Esc", "cancel")], vec![])
+            }
             Mode::List => {
                 let base: Vec<(&'static str, &'static str)> = match self.tab {
                     3 => vec![
@@ -2153,8 +2346,24 @@ impl App {
                     7 => vec![
                         ("space", "install / remove"),
                         ("U", "upgrade"),
+                        ("I", "setup file"),
                         ("w", "apply"),
                         ("u/p", "scope"),
+                    ],
+                    8 => vec![
+                        ("space", "on/off"),
+                        ("r", "run now"),
+                        ("b", "budget"),
+                        ("Enter", "history"),
+                        ("w", "apply"),
+                    ],
+                    9 => vec![
+                        ("space", "approve"),
+                        ("x", "reject"),
+                        ("e", "edit"),
+                        ("D", "done"),
+                        ("f", "forget"),
+                        ("w", "diff"),
                     ],
                     1 | 2 => vec![
                         ("space", "toggle"),
@@ -2422,7 +2631,7 @@ fn popup(f: &mut Frame, body: Rect, title: &str, color: Color, text: &str) {
     );
 }
 
-fn draw_preview(f: &mut Frame, area: Rect, text: &str) {
+fn draw_preview(f: &mut Frame, area: Rect, text: &str, scroll: u16) {
     let added = text
         .lines()
         .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
@@ -2437,9 +2646,12 @@ fn draw_preview(f: &mut Frame, area: Rect, text: &str) {
         Span::raw(" "),
         Span::styled(format!("-{removed} "), st_err()),
     ]);
+    let lines = diff_lines(text, (area.width as usize).saturating_sub(4));
+    let scroll = scroll.min(lines.len().saturating_sub(1) as u16);
     f.render_widget(
-        Paragraph::new(diff_lines(text, (area.width as usize).saturating_sub(4)))
+        Paragraph::new(lines)
             .wrap(Wrap { trim: false })
+            .scroll((scroll, 0))
             .block(panel(title).padding(Padding::horizontal(1))),
         area,
     );
@@ -2620,6 +2832,11 @@ pub fn run(cli: &Cli, mcp_name: &str) -> Result<(), KitError> {
             // A terminal closed under us (its window is gone) keeps reporting "readable" and
             // never gives a key, so the loop would spin at 100% CPU: leave as Ctrl+C does.
             if !event::poll(std::time::Duration::from_millis(100))? {
+                // about once a second: reread the run history and the inbox, so a run that
+                // was started here (or elsewhere) shows its progress
+                if app.auto_tick() {
+                    dirty = true;
+                }
                 continue;
             }
             match event::read()? {
@@ -2628,6 +2845,19 @@ pub fn run(cli: &Cli, mcp_name: &str) -> Result<(), KitError> {
                         Action::Quit => return Ok(false),
                         Action::Interrupt => return Ok(true),
                         Action::None => {}
+                    }
+                    // `e` in the Inbox: leave the screen, edit in $EDITOR, come back
+                    if let Some((id, text)) = app.auto.editor.take() {
+                        let _ = disable_raw_mode();
+                        let _ = crossterm::execute!(std::io::stdout(), LeaveAlternateScreen);
+                        let edited = crate::auto::edit_in_editor(&text);
+                        enable_raw_mode()?;
+                        crossterm::execute!(std::io::stdout(), EnterAlternateScreen)?;
+                        term.clear()?;
+                        match edited {
+                            Ok(t) => app.apply_edit(id, &t),
+                            Err(e) => app.mode = Mode::Message(format!("not changed: {e}")),
+                        }
                     }
                     dirty = true;
                 }

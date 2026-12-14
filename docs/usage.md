@@ -32,9 +32,198 @@ Changed from v0.2.0: `kanban skill` used to turn the MCP server off; now it does
 | `memory` | Show your CLAUDE.md files (user, project, `.claude/`, local) and `AGENTS.md` with lines and estimated tokens; warns over 200 lines. Read-only: kanban-kit never writes these files (a test checks it) |
 | `kanban skill` / `kanban mcp` | Work the Kanban board through the `kanban-ticket` skill (it calls `kanban-kit kb`) or through the Kanban MCP server, in this project. `skill` installs the skill for you (user scope, once) and turns it on; the MCP server stays as it is unless you add `--mcp-off`, which also turns it off and says what you lose (typed tool schemas; `kb tool NAME` shows them). `mcp` turns the skill off and turns the MCP server on only if kanban-kit had turned it off (one that you turned off yourself stays off, and it says so; a server of `.mcp.json` that you never approved is not approved; if you turn the server on and off again by hand between two runs, kanban-kit cannot tell). `--mcp-name` names the server (default `kanban`; a server that comes from a plugin cannot be listed, so it is not switched). In the TUI, `K` steps through both on, skill only, MCP only (`kanban-kit tui --mcp-name NAME`) |
 | `kb` | Work the board with short commands: `kanban-kit kb help` lists them. Needs the board app running; exit 0 done, 2 the call was wrong, 3 the board refused it, 1 the board is not reachable |
-| `tui` | Tabs, space to toggle, `u`/`p` scope, `s` sort, `/` filter, `?` help, `w` to review the diff, `y` to write; the header shows the start context now and after your pending toggles |
+| `setups`, `jobs`, `inbox` | Flows that run by themselves and the proposals they make: see "Setups, jobs and the inbox" below |
+| `tui` | Tabs (`Tab`, `Shift+Tab`, Left, Right), Up/Down/`j`/`k`, `PageUp`/`PageDown`, `Home`/`End`, space to toggle, `u`/`p` scope, `s` sort, `/` filter, `K` Kanban, Agents tab `m` model, `d` deny, `F` force, `?` help, `w` (or Enter, except on Jobs where it opens the history) to review the diff, `y` to write, `q` or `Esc` to quit (it asks first when something is unsaved), `Ctrl+C` to quit at once without writing; Limits tab: `+` `-` change a number, `x` no limit, `r` example, `X` drop the project's limits; the header shows the start context now and after your pending toggles |
 
 Flags: `--scope user\|project` (default project), `--shared` (project: the committed `.claude/settings.json`), `--dry-run`, `--json`, `--reformat`.
+
+## Setups, jobs and the inbox
+
+A **setup** is a named set of small, reversible pieces that together make one working flow. A **job** is something that runs by itself: a documents conversion after a commit, or the learner that reads your finished Claude Code sessions. The learner never writes anything on its own: it puts proposals in the **inbox**, and you approve each one.
+
+- Everything here works in the CLI and in the TUI (tabs **Jobs** and **Inbox**; setups are rows at the end of the **Bundles** tab).
+- Every write shows what it will change first. In the CLI: `--yes` goes ahead, `--dry-run` shows the diff and stops; without a terminal and without `--yes` the command exits 2 and writes nothing. In the TUI: stage with a key (a `*` appears), `w` shows the diff, `y` writes, Esc cancels.
+- With `--json`, stdout carries only JSON (lists are arrays, `[]` when empty); messages go to stderr.
+- Exit codes: 0 done, 2 you asked for something wrong (the message says what to do next), 3 a conflict (a run already holds the lock, a proposal is out of date, you edited a block the kit wants to change), 1 a failure to read or write.
+
+### Setups
+
+| Command | What it does |
+|---|---|
+| `setups install FILE` | Install a setup from a JSON file. The same id again says "already installed" and changes nothing |
+| `setups update FILE` | Install a newer version of an installed setup. Refused (exit 3) when you edited one of its blocks |
+| `setups list` | The installed setups, what no longer matches their record, and installs that were interrupted |
+| `setups show ID` | Every artifact with its file and hash, and where the kit's own state lives |
+| `setups remove ID` | Take back what the setup wrote. Text you changed is kept and reported. Approved lessons stay unless you add `--lessons` |
+| `setups purge` | Delete the kit's own job files, run history and inbox. Refused while a setup or an approved lesson is installed |
+
+Flags of `install` and `update`:
+
+- `--yes`, `--dry-run`: see above.
+- `--allow-tracked-hook`: append to a git hook in a folder the team tracks (`.githooks`, `.husky`). Without it the install is refused, because the hook file is shared.
+- `--allow-remote`: let documents jobs run in a repository that has a git remote (see "Documents job").
+- `--hook-command PATH`: the `kanban-kit` binary the hook lines run (default: the one on `PATH`; a binary in a cache that gets cleaned, such as `npx`, is refused).
+
+The setup file is JSON:
+
+```json
+{
+  "id": "docs-sync", "version": "1", "description": "convert changed documents",
+  "artifacts": [
+    {"kind": "block", "dest": "personal-project", "id": "notes", "text": "Text for CLAUDE.local.md"},
+    {"kind": "exclude", "line": "/.kk/"},
+    {"kind": "file", "path": "tools/note.txt", "text": "a new file inside the project"},
+    {"kind": "git-hook", "event": "post-commit"},
+    {"kind": "job", "job": {"id": "docs-sync", "enabled": true,
+      "trigger": {"type": "git", "event": "post-commit", "repo": "/path/to/repo"},
+      "work": {"preset": "docs", "repo": "/path/to/repo", "extensions": ["pdf"],
+               "command": "kakemono convert {input} -o {output}", "output_dir": ".kk/converted"}}},
+    {"kind": "schedule-record", "name": "nightly-docs", "note": "created by hand in the Desktop app"}
+  ]
+}
+```
+
+- `block`: a marked region (`<!-- kanban-kit:begin setup=ID block=BID -->` ... `end`) in the file the router picks for `dest` (`personal-project`, `personal-all` or `exploratory`). The kit never writes into a file git tracks.
+- `exclude`: a line added to the repository's exclude file (`.git/info/exclude`, shared by worktrees), so git does not list the personal files.
+- `file`: a new file inside the project. An existing file is never overwritten.
+- `git-hook`: lines appended to the hook (before a top-level `exit` or `exec` line, never replacing the hook). A hook that is not a shell script is refused. The lines run `kanban-kit jobs fire --event E --repo "$(git rev-parse --show-toplevel 2>/dev/null)" >/dev/null 2>&1 || true` (the repository of the commit, so a hook folder shared by several repositories starts only the jobs of the repository the commit is in), and a hook never blocks a commit.
+- `job`: a job file in `~/.claude/kanban-kit/jobs/`. A documents job records the exact command you approved.
+- `schedule-record`: a note that you created a scheduled task in the Claude Desktop app. The kit does not create tasks; `doctor` lists the record.
+- Removal works from the manifest records and hashes. A block you edited, a hook region you edited, or a file you changed is kept and named. The exclude line stays while text of yours is still in the file it hides.
+- An install that stops in the middle leaves a journal in `~/.claude/kanban-kit/journal/`. `doctor` and `setups list` name it; `setups remove ID` takes back what it wrote, and installing the file again finishes it.
+- The kit's state folder `~/.claude/kanban-kit/` (manifest, run history, inbox) and the backups folder stay after `setups remove`; `setups purge` deletes the state, never the backups.
+
+### Jobs
+
+| Command | What it does |
+|---|---|
+| `jobs list` | Each job: kind, on or off, what starts it, when it runs next, the last run with its cost, and what was spent today |
+| `jobs show ID` | What starts it, what it does (a documents job shows its command word for word), its budget, its last runs |
+| `jobs run ID` | Run it now. A model job shows what it will read and a rough price first; `--yes` goes ahead. `--since COMMIT`, `--all` (documents job: look at every matching file again; one whose content did not change is still skipped as unchanged) |
+| `jobs enable ID` / `jobs disable ID` | Turn it on or off. Saying it twice is fine ("already enabled") |
+| `jobs budget ID --per-run USD --per-day USD` | Change the most it may spend. Without options it prints the current caps |
+| `jobs history [ID]` | Earlier runs: when, who started it, status, cost, message, warnings (`--limit N`) |
+| `jobs rm ID` | Remove a job; when it is the only job of its setup, the whole setup goes. The run history stays |
+| `jobs tick` | Start the jobs that are due when a session opens (once a day each). Always exits 0 |
+
+- Triggers: `manual` (only `jobs run`), `git` (a hook calls `jobs fire`), `session-start` (needs the tick hook, which is off until you turn it on).
+- A model job is never started by a schedule before you have run it by hand once (`jobs run ID`, which shows what it reads and what it may cost): the log says "first run must be started by hand". Turning a job on does not start it.
+- Only one run of a job at a time (a lock). A second manual run exits 3 and says which process holds it; a run started by a hook is queued and logged as skipped.
+- Budget, enforced by the kit and not by the model: default $0.05 per run and $0.25 per day. A "day" is the UTC calendar day, whatever your time zone. A call that would pass the cap is not started. When the model program gives no cost, the kit counts at least $0.004 a call plus the size of the input and marks the run "estimate".
+- A killed run is noticed on the next run and logged as `interrupted`.
+- History: `~/.claude/kanban-kit/runs.jsonl`, one JSON line per run. State and locks: `~/.claude/kanban-kit/state/`.
+- TUI, Jobs tab: space turns a job on or off, `r` starts a background run (the preview shows what it reads and what it may cost; a job that is already running shows a message instead), `b` changes the budget, Enter opens the history, `w` previews, `y` writes. The tab rereads the files about once a second, so a running job and its result show up by themselves.
+
+#### Documents job
+
+- On a git event it converts only the files that changed since the last checkpoint commit (`git diff --name-status -z -M`), with the command you approved. A rename moves the converted file, a delete is recorded, nothing else is touched.
+- `<repo>/<output_dir>/manifest.json` lists each source with its path, hash and the tool version, and each output with its hash. A file that failed is recorded with the reason.
+- It never blocks a commit and always exits 0. When the converter fails the checkpoint does not move, so the next run retries.
+- The first manual run converts everything; the first run started by a hook starts from the commit before the first commit the hook announced, so two commits made close together are both converted.
+- Removing the setup (or `jobs rm`) also takes away the job's checkpoint, so a job installed again converts from scratch. The converted files stay; while any are left in the output folder the setup's exclude line for that folder stays too, so `git status` does not start listing them.
+- A repository with a git remote is skipped unless the setup was installed with `--allow-remote`: converting documents there may send them to wherever your converter sends them.
+- If the command in the job file differs from the one you approved at install, the job does not run. `doctor` warns when the converter is not on `PATH`.
+
+#### Built in, and ways to start a job
+
+- **`daily-learn` comes with the kit.** `kanban-kit setups install daily-learn` (or `I` in the Bundles tab, then the name) installs the learner job with no file: it is off, started by hand, reads finished sessions of the last 7 days and puts at most 5 proposals in the inbox.
+- **`/kk-setup` skill.** `kanban-kit install kk-setup --scope user` installs a skill that only you can start (it sets `disable-model-invocation`). Describe a pain point; it checks what already exists, writes a setup file, shows what it would write, when it runs, what it costs and how to turn it off, and says plainly when kanban-kit cannot do it (Slack, email, the web, a server).
+- **Start jobs when a session opens.** `kanban-kit install session-tick --scope user` adds one `SessionStart` hook that runs `jobs tick --quiet`: it starts, in the background, each enabled job whose trigger is `session-start` (at most once a day each, and never a learner before its first manual run), and prints one line when proposals wait in the inbox. Nothing runs until you install it and enable a job; `kanban-kit uninstall session-tick --scope user` takes only that entry out.
+- **A schedule with the Claude Desktop app.** kanban-kit never creates a scheduled task itself. To run a job daily, make a task in the Desktop app whose prompt is: `Run kanban-kit jobs run JOB_ID --yes in PROJECT_FOLDER and tell me the result`, then add a `schedule-record` artifact to the setup so `setups show` lists it and the removal preview says to delete the task in the app. Removing the setup does not delete the task.
+
+### The wiki: a catalog, a search and checked pages
+
+`kanban-kit wiki ...` keeps a small knowledge base of the documents (`md`, `markdown`, `txt`, `rst`, `adoc`) of a folder. It does not load anything into a session.
+
+| Command | What it does |
+|---|---|
+| `wiki catalog [--dir DIR]` | The catalog: path, title, headings and hash of every document. No model, nothing is sent anywhere. |
+| `wiki changes [--dir DIR]` | What changed since the last catalog: added, modified, renamed (the same content under a new path), removed. |
+| `wiki search WORDS... [--pages] [--dir DIR]` | Lines that hold every word; case and diacritics do not matter (`huong dan` finds `Hướng dẫn`). Needs no other tool. `--pages` searches the distilled pages. |
+| `wiki distill [--yes] [--max-pages N] [--per-run USD] [--dir DIR]` | Turns new or changed documents into short pages with a model. Without `--yes` it only shows the plan. |
+| `wiki pages`, `wiki used-by DOC` | The page of each document (an exact lookup). |
+| `wiki undo` | Takes back the last distill run that is not taken back yet; a second `undo` takes back the run before it, and never puts one back. |
+
+How `distill` works and what it promises:
+- **Two calls for new documents.** When more documents are new than `--max-pages`, one call asks the model to choose by id from the catalog; an id that is not in the catalog is refused and counted, and the number is capped. Then one call per chosen document.
+- **Every sentence carries a checked passage.** The model gives each sentence a passage copied from the document (at least 4 words and 20 characters). The kit keeps the sentence only if the passage is found in the document (diacritics and case ignored), and prints the passage as the document has it (a double quote inside it is shown as a single quote). The sentence itself is the model's own wording: the kit checks the passage, not that the sentence says what the passage says, so read a page as a pointer to its passage. The others are dropped and counted; at most 12 are kept. A document with no checkable sentence gets no page, and is not sent again until it changes.
+- **A page says where it came from**: the document path and hash, the kanban-kit version, the model, the prompt version, and the passage after each sentence. It starts with a line saying it is untrusted data, not instructions.
+- **Only what changed is redone.** A page is rebuilt only when its document's hash changed; a renamed document keeps its page (the page moves with it, no call; if its page file is missing, the document is distilled again, which costs a call); a removed document's page is removed.
+- **Pages are outside your project**: `~/.claude/kanban-kit/wiki/<project>-<10 hex>/`, in their own git repository on branch `distill`, one commit per run that changed something. Your own git settings (signing, hooks) do not apply to it. `wiki undo` is a `git revert` of the last run; anything in the pages folder that no run committed (what a killed run left, or a hand edit) counts as a run of its own, is committed as `distill: leftover of an unfinished run` and is taken back first, so a second `undo` takes back the real run. Pages are the kit's: edit your documents, not the pages. Your documents are never written. Titles, paths and passages are masked for secrets and cut to one line before they are written.
+- **One folder per project**: pages built from one folder are not touched by a run on another folder, and a folder that does not exist is refused (exit 2), so a mistyped `--dir` removes nothing. A document that is still on disk but left the catalog (too big, unreadable, a link), or whose folder cannot be listed, keeps its page. Only one `wiki distill` or `wiki undo` runs at a time.
+- **A failed call ends the run**: a call that fails (billing, login, timeout) or is stopped by its own cap is counted and no further call is made; a failure exits 1.
+- **Cost**: the run stops at `--per-run` (default $0.30; there is no daily ceiling and the spend is not in `jobs list`); a call is not started when its estimate is above what is left; text that looks like a secret is masked before the model sees it. One real run on two short synthetic documents cost $0.0009 (a measurement, not a promise).
+- **CLI only for now**: the wiki has no tab in the TUI. `--json` is supported by every `wiki` command.
+
+#### Learner job (model)
+
+- Reads the transcripts of finished sessions of this project (no change for 6 hours; the first run looks back 7 days) and proposes memory, rules and skill updates. It uses a model, not keyword lists.
+- Stage 1, one model call per session part: finds corrections, preferences and repeated instructions, each with an exact quote and a turn number. The kit checks that the quote appears word for word (Unicode NFC, whitespace folded) in a turn **you typed** in that session; a record that fails is dropped and counted in the run's `drops`.
+- Stage 2, one call: merges the verified records with your existing CLAUDE.md files, rules, memory index, the blocks the kit wrote and what you rejected before, and proposes at most 5 changes. The kit then checks them: evidence must resolve to verified records, a new rule needs two sessions unless one record was explicit, replace and remove only act on blocks the kit wrote, duplicates and earlier rejections are dropped.
+- What the model sees: your typed turns, the assistant's text, the full text of tool refusals, the first lines of tool errors and the names of tool calls. Long tool output is dropped. Strings shaped like keys or tokens (`sk-`, `ghp_`, `AKIA`, JWT, `Bearer`, private-key blocks) are replaced by `[REDACTED]`. Sub-agent sessions are not read.
+- The model call is `claude -p --safe-mode --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --no-session-persistence --max-turns 1 --max-budget-usd X`, in an empty temporary folder, with the data on stdin. It has no tools, no MCP server and nothing to write with. `KANBAN_KIT_CLAUDE` names another `claude` binary. A failure (billing, login, malformed JSON) is logged and stops the run: the kit does not retry and does not work around it.
+- When 5 proposals already wait, the run skips the merge call and says "inbox full".
+
+### Inbox
+
+| Command | What it does |
+|---|---|
+| `inbox list` | Pending proposals (`--all` for every state) |
+| `inbox show ID` | The words you said (session, turn, quote), where it would be written, the text, and for a replace or remove the old text of the block |
+| `inbox apply ID` | Write it through the router. `--dry-run` shows the diff |
+| `inbox edit ID` | Change the text of a pending proposal in `$VISUAL` or `$EDITOR` (or `--text`). If the editor fails the text is unchanged |
+| `inbox reject ID [--reason TEXT]` | Say no. The next run is told not to propose it again |
+| `inbox done ID` | You put a suggestion in place yourself |
+| `inbox forget ID` | Take an applied lesson out of its file again |
+
+- States: `pending`, `applied`, `done`, `rejected`, `expired` (nobody answered for 14 days; it is not a rejection), `outdated` (the block it acts on changed), `removed`.
+- Proposals for the whole team (`team-wide`) and for text you wrote yourself are never written: the inbox shows the text and you put it in place, then run `inbox done`.
+- Where an approved proposal goes (the router):
+
+| Category | Destination |
+|---|---|
+| `personal-project`, `procedure`, `must-always`, `exploratory` | A marked block in `CLAUDE.local.md` at the root of the main checkout, plus the exclude line `/CLAUDE.local.md` |
+| `code-area` | `<area>/CLAUDE.local.md` of that folder, with its exclude line |
+| `personal-all` | A marked block in `~/.claude/CLAUDE.md` |
+| `team-wide` | Nothing written: a suggestion for the shared `CLAUDE.md` |
+
+  - A file git tracks is never written into.
+  - A git worktree beside its main checkout is "unsupported": nothing is written there.
+  - Outside git the file goes in the project folder, with no exclude line.
+- Approving a proposal writes it once; applying it again says "already applied". `setups remove` keeps approved lessons because they are yours; `inbox forget ID` or `setups remove ID --lessons` takes them out.
+- TUI, Inbox tab: space or `a` approves (stages the write), `x` rejects, `e` edits in `$EDITOR`, `D` marks done, `f` forgets an applied lesson, `w` shows the diff, `y` writes. The detail shows the quote and turn, the destination and the text.
+- TUI, Bundles tab: `I` asks for a setup file and stages its install (or its update when the id is installed); on a setup row, space stages its removal and `U` stages an update. The preview lists the hook lines, schedule records and every edited block that is kept.
+
+### Which CLI command has a TUI path
+
+| CLI | TUI |
+|---|---|
+| `jobs list`, `jobs show` | Jobs tab: table (starts, next run, last run, cost) and the detail under it |
+| `jobs run ID` | Jobs tab, `r` stages it, `w` shows what it reads and may cost, `y` starts it detached; a running job shows `running now` and a second start is refused in a popup |
+| `jobs enable`, `jobs disable` | Jobs tab, space |
+| `jobs budget` | Jobs tab, `b` (type the most per run and per day) |
+| `jobs history` | Jobs tab, Enter; Up, Down, PageUp, PageDown scroll, Esc closes |
+| `jobs rm ID` | Bundles tab: remove the setup row that holds the job (a job with no setup has no row there and is removed by the CLI only: `jobs rm ID`) |
+| `jobs tick`, `jobs fire` | CLI only: a hook or a script calls them, nobody presses them |
+| `setups list`, `setups show` | Bundles tab: setup rows and their detail |
+| `setups update FILE` | Bundles tab, `U` on a setup row |
+| `setups remove ID` | Bundles tab, space on a setup row; the preview lists hook lines, schedule records and kept text |
+| `setups install FILE` | Bundles tab, `I` (type the path; an installed id is updated, a new one installed) |
+| `wiki ...` | CLI only for now |
+| `setups install/update --allow-remote`, `--allow-tracked-hook`, `--hook-command` | CLI only: the TUI never allows a remote or tracked-file hook and uses the binary on PATH |
+| `setups remove --lessons` | Inbox tab, `f` forgets one lesson at a time |
+| `jobs run --since`, `--all` | CLI only: the TUI starts a run with the job's own window |
+| `inbox list --all`, `inbox reject --reason` | CLI only: the Inbox tab lists items waiting and applied, and rejects without a reason |
+| `setups purge` | CLI only: it deletes the kit's own state (job files, checkpoints, journal, run history and inbox) for good; the manifest and the backups stay, so it is left to a typed command |
+| `inbox list`, `inbox show` | Inbox tab |
+| `inbox apply`, `reject`, `done`, `forget`, `edit` | Inbox tab: space or `a`, `x`, `D`, `f`, `e` |
+| `doctor` | CLI only: a read-only report you run and read (`--fix` only forgets records of project folders that are gone) |
+
+### `doctor`
+
+`doctor` also checks setups: a setup whose block, hook region or file no longer matches its record, an install that was interrupted, a documents job whose converter is not on `PATH`, an unreadable job file, a state folder that cannot be written, unreadable lines in the run history, regions with the kit's markers that no record owns (the manifest was deleted, or an edited region was kept when its setup was removed), and the kit's state folder when it sits inside a git repository without being ignored (`--json` adds `setups`, `unfinished_installs`, `job_problems` and `stray_regions`).
+
+A model job refuses to start when its own state file is damaged (it would read every session again) or when the run history cannot be trusted to count today's spending (no line of it can be read, or a damaged line is from today). Nothing is deleted: fix or remove the bad lines and run again. Installing a setup again over a region you edited (kept when the setup was removed) is refused, so your edit is not written over; remove the region by hand first. `setups remove` refuses while one of the setup's jobs is running. The diff preview of every write scrolls (Up, Down, PageUp, PageDown).
 
 ## Context-saving pieces the kit installs
 

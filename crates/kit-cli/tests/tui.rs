@@ -84,6 +84,8 @@ fn tc29_tabs_navigation_toggle_and_total() {
         "Built-in tools",
         "Limits",
         "Bundles",
+        "Jobs",
+        "Inbox",
     ] {
         app.on_key(key(KeyCode::Right));
         assert!(screen(&mut app).contains(t));

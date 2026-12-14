@@ -362,6 +362,20 @@ pub enum Op {
     ProjectLimits(Option<crate::limits::Limits>),
     /// Forget the install records of projects whose folder is gone (`doctor --fix`).
     ForgetOrphans,
+    /// Install (or update) a setup: marked blocks, exclude lines, git hooks, jobs.
+    SetupInstall(crate::setup::SetupInstall),
+    /// Remove an installed setup.
+    SetupRemove(crate::setup::SetupRemove),
+    /// Write, replace or remove one approved lesson of the inbox.
+    LessonApply(crate::lesson::LessonApply),
+    /// Take one approved lesson out of its file.
+    LessonRemove(crate::lesson::LessonRemove),
+    /// Turn a job on or off (its `enabled` switch).
+    JobEnable(String, bool),
+    /// Delete a job file (the setup that made it keeps its record).
+    JobRemove(String),
+    /// Change the money caps of a job: (id, per run, per day).
+    JobBudget(String, Option<f64>, Option<f64>),
 }
 
 // ---- helpers ---------------------------------------------------------------

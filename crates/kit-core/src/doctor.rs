@@ -37,11 +37,100 @@ pub struct Backups {
     pub bytes: u64,
 }
 
+/// A setup (see `setup.rs`) and what no longer matches its record.
+pub struct SetupInfo {
+    pub id: String,
+    pub version: String,
+    pub problems: Vec<String>,
+}
+
 pub struct Report {
     pub manifest: PathBuf,
     pub records: Vec<RecordInfo>,
     pub unrecorded: Vec<Unrecorded>,
     pub backups: Backups,
+    pub setups: Vec<SetupInfo>,
+    /// Installs that started and did not finish: `(setup id, when it started)`.
+    pub unfinished: Vec<(String, String)>,
+    /// Jobs that cannot run as they are: unreadable file, converter missing, state in a repo.
+    pub job_problems: Vec<String>,
+    /// Kit regions in files the kit writes into that no manifest record owns.
+    pub stray_regions: Vec<String>,
+}
+
+fn setup_info(env: &Env) -> Result<Vec<SetupInfo>> {
+    Ok(crate::setup::read_records(env)?
+        .iter()
+        .map(|r| SetupInfo {
+            id: r["id"].as_str().unwrap_or("?").to_string(),
+            version: r["version"].as_str().unwrap_or("").to_string(),
+            problems: crate::setup::drift(r),
+        })
+        .collect())
+}
+
+fn job_problems(env: &Env) -> Vec<String> {
+    use crate::jobs::{self, Work};
+    let mut out = Vec::new();
+    let (list, bad) = jobs::load_all(env);
+    for b in bad {
+        out.push(format!("unreadable job file: {b}"));
+    }
+    for j in list {
+        if let Work::Docs(d) = &j.work {
+            let prog = crate::docsjob::split_command(&d.command)
+                .ok()
+                .and_then(|w| w.into_iter().next())
+                .unwrap_or_default();
+            if !prog.is_empty() && !crate::setup::on_path(&prog) {
+                out.push(format!(
+                    "job {}: the converter {prog:?} is not on PATH, so every run will fail until it is installed",
+                    j.id
+                ));
+            }
+        }
+    }
+    // a state folder the kit cannot write to makes every run vanish without a trace
+    let root = jobs::state_root(env);
+    for state in [root.clone(), root.join("state")] {
+        if !state.exists() {
+            continue;
+        }
+        let probe = state.join(format!(".probe-{}", std::process::id()));
+        match std::fs::write(&probe, b"") {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&probe);
+            }
+            Err(e) => out.push(format!(
+                "{} cannot be written ({e}): runs leave no history there and a documents job cannot keep its checkpoint. Fix its permissions",
+                state.display()
+            )),
+        }
+    }
+    let bad = crate::jobrun::unreadable_lines(env);
+    if bad > 0 {
+        out.push(format!(
+            "{} has {bad} unreadable line(s): they are skipped, so the cost counted for today may be too low. Remove the bad lines (or the file) by hand",
+            jobs::runs_path(env).display()
+        ));
+    }
+    // the kit's own state must not sit in a git repository where `git status` would show it
+    let root = jobs::state_root(env);
+    let probe = if root.exists() {
+        root.clone()
+    } else {
+        env.home.clone()
+    };
+    if crate::gitx::git(&probe, &["rev-parse", "--show-toplevel"]).is_some()
+        && root.exists()
+        && !crate::gitx::is_ignored(&probe, &root)
+    {
+        out.push(format!(
+            "{} is inside a git repository and not ignored: git status will list the kit's state files",
+            root.display()
+        ));
+    }
+    out
 }
 
 impl Report {
@@ -125,6 +214,10 @@ pub fn report(env: &Env) -> Result<Report> {
         records,
         unrecorded,
         backups: Backups { dir, count, bytes },
+        setups: setup_info(env)?,
+        unfinished: crate::setup::unfinished(env),
+        job_problems: job_problems(env),
+        stray_regions: crate::setup::stray_regions(env),
     })
 }
 

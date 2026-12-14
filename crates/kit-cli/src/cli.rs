@@ -63,6 +63,26 @@ pub enum Cmd {
     Memory,
     /// Check what kanban-kit installed against the disk: records of projects that are gone, installs that were never recorded, the backup folder
     Doctor(DoctorArgs),
+    /// Setups: named sets of small reversible pieces (a note block, a git hook, a job) that make one working flow
+    Setups {
+        #[command(subcommand)]
+        cmd: crate::auto::SetupsCmd,
+    },
+    /// Jobs: what runs by itself (a documents conversion after a commit, the daily learner), its history and cost
+    Jobs {
+        #[command(subcommand)]
+        cmd: crate::auto::JobsCmd,
+    },
+    /// The inbox of proposals: what the learner suggests, for you to approve, edit or reject
+    Inbox {
+        #[command(subcommand)]
+        cmd: crate::auto::InboxCmd,
+    },
+    /// A small knowledge base: a catalog of your documents, a search without diacritics, checked pages a model distills
+    Wiki {
+        #[command(subcommand)]
+        cmd: crate::wiki::WikiCmd,
+    },
     /// Work the Kanban board with short commands (needs the board running): `kanban-kit kb help`
     #[command(disable_help_flag = true)]
     Kb(KbArgs),
@@ -676,7 +696,9 @@ fn is_executable(_: &std::path::Path) -> bool {
 
 /// The binary a hook command runs: `--hook-command`, else `kanban-kit` found on PATH.
 /// A path in a build folder or a temp folder is refused unless it was given explicitly.
-fn resolve_hook_binary(given: &Option<std::path::PathBuf>) -> Result<std::path::PathBuf, KitError> {
+pub(crate) fn resolve_hook_binary(
+    given: &Option<std::path::PathBuf>,
+) -> Result<std::path::PathBuf, KitError> {
     if let Some(p) = given {
         return std::path::absolute(p).map_err(|e| KitError::Io(format!("{}: {e}", p.display())));
     }
@@ -1125,7 +1147,7 @@ pub fn run_uninstall(cli: &Cli, a: &UninstallArgs) -> Result<(), KitError> {
     Ok(())
 }
 
-fn run_ops(
+pub(crate) fn run_ops(
     cli: &Cli,
     eng: &Engine,
     ops: &[Op],
@@ -1160,7 +1182,7 @@ fn run_ops(
             "bundle": bundle,
             "version": if version.is_empty() { serde_json::Value::Null } else { json!(version) },
             "scope": cli.scope().as_str(),
-            "files": plan.files.iter().map(|f| json!({"path": f.path.display().to_string(), "op": op_of(f), "diff": f.diff})).collect::<Vec<_>>(),
+            "files": plan.visible().map(|f| json!({"path": f.path.display().to_string(), "op": op_of(f), "diff": f.diff})).collect::<Vec<_>>(),
             "kept": plan.kept.iter().map(|k| json!({"path": k.path.display().to_string(), "reason": k.reason})).collect::<Vec<_>>(),
             "backups": backups,
             "notes": plan.notes,
@@ -1171,7 +1193,7 @@ fn run_ops(
     for n in &plan.notes {
         println!("{n}");
     }
-    for f in &plan.files {
+    for f in plan.visible() {
         if cli.dry_run {
             println!("{}", f.diff);
         } else {
@@ -1514,6 +1536,10 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
         let v = json!({
             "manifest": r.manifest.display().to_string(),
             "records": recs, "orphans": orphans, "unrecorded": un,
+            "setups": r.setups.iter().map(|x| json!({"id": x.id, "version": x.version, "problems": x.problems})).collect::<Vec<_>>(),
+            "unfinished_installs": r.unfinished.iter().map(|(id, at)| json!({"id": id, "started": at})).collect::<Vec<_>>(),
+            "job_problems": r.job_problems,
+            "stray_regions": r.stray_regions,
             "backups": {"dir": r.backups.dir.display().to_string(), "count": r.backups.count, "bytes": r.backups.bytes},
         });
         println!("{}", serde_json::to_string_pretty(&v).expect("json"));
@@ -1557,6 +1583,27 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
                 );
             }
         }
+        for x in &r.setups {
+            if x.problems.is_empty() {
+                println!("  setup {} {}  ok", x.id, x.version);
+            } else {
+                println!("  setup {} {}  does not match its record:", x.id, x.version);
+                for p in &x.problems {
+                    println!("    {p}");
+                }
+            }
+        }
+        for (id, at) in &r.unfinished {
+            println!(
+                "Unfinished install or update of setup {id} (started {at}): `kanban-kit setups install FILE --yes` (`setups update FILE --yes` for an update) finishes it, `kanban-kit setups remove {id} --yes` takes back what it wrote."
+            );
+        }
+        for p in &r.job_problems {
+            println!("Job problem: {p}");
+        }
+        for p in &r.stray_regions {
+            println!("Unowned region: {p}");
+        }
         println!(
             "Backups: {} file(s), {} in {} (the newest {} of each config file are kept)",
             r.backups.count,
@@ -1568,7 +1615,13 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
             println!(
                 "{orphans} record(s) belong to a project folder that is gone: `kanban-kit doctor --fix` forgets them (nothing else is touched; the old manifest is kept as a backup)."
             );
-        } else if orphans == 0 && r.unrecorded.is_empty() {
+        } else if orphans == 0
+            && r.unrecorded.is_empty()
+            && r.unfinished.is_empty()
+            && r.job_problems.is_empty()
+            && r.stray_regions.is_empty()
+            && r.setups.iter().all(|x| x.problems.is_empty())
+        {
             println!("Nothing to fix.");
         }
     }

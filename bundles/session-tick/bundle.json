@@ -1,0 +1,8 @@
+{
+  "name": "session-tick",
+  "version": "1.0.0",
+  "description": "When a Claude Code session opens, start the jobs of yours that are set to run then (at most once a day each, in the background) and say how many proposals wait in the inbox. Nothing runs until you install this and a job is enabled",
+  "hooks": [
+    {"event": "SessionStart", "args": "jobs tick --quiet || true", "timeout": 5}
+  ]
+}
