@@ -1261,7 +1261,7 @@ fn the_first_skipped_line_number_survives_a_reload_and_an_append() {
     let good = |i: u32| rec("s", &format!("m{i}"), "2026-11-01T10:00:00Z", m, 1, "/w/p");
     write(d.path(), "-p/s.jsonl", &[good(1), good(2), good(3)]);
     let idx_path = d.path().join("idx.json");
-    let mut idx = refreshed(d.path());
+    let idx = refreshed(d.path());
     idx.save(&idx_path).unwrap();
     let mut idx = Index::load(&idx_path);
     use std::io::Write;
