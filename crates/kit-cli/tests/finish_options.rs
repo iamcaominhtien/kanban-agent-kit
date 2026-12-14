@@ -292,7 +292,7 @@ fn hk_end_check_twice_is_a_no_op_and_the_doctor_is_happy() {
     assert_eq!(strip(&once), strip(&again));
     let out = sb.ok(&["doctor"]);
     assert!(
-        out.contains("end-check 1.0.0") && out.contains("ok"),
+        out.contains("end-check 1.1.0") && out.contains("ok"),
         "{out}"
     );
     assert!(out.contains("Nothing to fix"), "{out}");
@@ -573,4 +573,22 @@ fn val_a_bundle_may_mix_command_and_prompt_hooks_and_a_prompt_hook_upgrades_in_p
     let o = run(&["uninstall", "mixp", "--scope", "user"]);
     assert!(o.status.success(), "{}", se(&o));
     assert!(!sb.user_settings().exists() || !sb.read(&sb.user_settings()).contains("$ARGUMENTS"));
+}
+
+#[test]
+fn hk_end_check_lets_a_turn_end_while_it_waits_or_asks_a_real_choice() {
+    // KAK-18: the hook rejected 19 turn ends in one kk-ship run, some while agents were running
+    let j: Value = serde_json::from_str(
+        kit_core::bundles::EMBEDDED
+            .iter()
+            .find(|e| e.json.contains("\"name\": \"end-check\""))
+            .unwrap()
+            .json,
+    )
+    .unwrap();
+    assert_eq!(j["version"], "1.1.0");
+    let p = j["hooks"][0]["prompt"].as_str().unwrap();
+    assert!(p.contains("waiting for a background agent, task, CI run or other session it started"));
+    // a "keep or drop" exception would also let through "finish the rest or drop it?"
+    assert!(!p.contains("keep or drop"));
 }

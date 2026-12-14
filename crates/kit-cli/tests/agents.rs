@@ -898,6 +898,66 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
     assert!(t.contains("never review your own work in its place"), "{t}");
 }
 
+#[test]
+fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
+    // KAK-18: a kk-ship run on KAK-12 spent 194 minutes in an unbounded tester loop
+    let sb = sb();
+    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "**One loop for the whole ticket.**",
+        "There is no check gate between parts",
+        "**Interface.**",
+        "The user does not approve the case table.",
+        "At most two tester rounds.",
+        "A minute limit for the whole goal.",
+        "**Build, and write the cases at the same time.**",
+        "it does not read the diff",
+        "**Advisor review.**",
+        "Tell it to explore beyond the written cases after running them; only this round does.",
+        "A case that still fails after two targeted re-runs is reported as failed.",
+        "Leave the ticket in progress when you stop at the limit or with a criterion failed.",
+        "A failed case is never left open",
+        "It is not a new round.",
+        "**Commit and pull request,** if the plan allows them",
+        "not a sleep loop",
+        "**Final checks,** once CI is green, or red only for causes this ticket did not create",
+        "**Related tests only.** Apart from the self-test and tester round 1, never run the whole case set again",
+        "The builder may raise it, never lower it.",
+        "If the projection passes twice the plan, tell the user and go on.",
+    ] {
+        assert!(t.contains(rule), "missing {rule}");
+    }
+    // the advisor reviews before the first tester round, and both run before the PR
+    let pos = |s: &str| t.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    assert!(pos("3. **Advisor review.**") < pos("4. **Tester round 1.**"));
+    assert!(pos("7. **After round 2.**") < pos("8. **Commit and pull request,**"));
+    assert!(pos("9. **CI,**") < pos("10. **Final checks,**"));
+    // the old unbounded wording is gone
+    assert!(!t.contains("code shared with other cases"), "{t}");
+    assert!(
+        !t.contains("all cases are written on the ticket before the go"),
+        "{t}"
+    );
+}
+
+#[test]
+fn the_testers_reuse_their_driver_and_write_from_the_plan() {
+    let sb = sb();
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(!ex.contains("from scratch"), "{ex}");
+    assert!(
+        ex.contains("reuse it instead of building a new one"),
+        "{ex}"
+    );
+    assert!(ex.contains("give each finding a severity"), "{ex}");
+    let wr = sb.read(&agent_file(&sb, "kk-tester-writer"));
+    assert!(wr.contains("from its approved plan"), "{wr}");
+    assert!(
+        wr.contains("\"decision needed\" instead of guessing"),
+        "{wr}"
+    );
+}
+
 // ---- kk-idea: the skill that grows a rough idea (KAK-13) ----
 
 fn idea_text(sb: &Sb) -> String {

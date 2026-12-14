@@ -4,6 +4,15 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.7.0] - 2026-12-14
+
+### Added
+
+- **kk-ship:** One bounded loop with related tests only, PR and CI steps ([#13](https://github.com/iamcaominhtien/kanban-agent-kit/pull/13))
+
+  - `lean-agents` 2.3.0: `kk-ship` runs one bounded loop. The user approves the plan only, test cases are written from it while the build runs, the advisor reviews before the testers, at most two tester rounds, only the tests related to a change are run, and the loop now includes the pull request and CI. The two tester agents reuse their own test driver and no longer guess names. Upgrade with `kanban-kit install lean-agents --scope user` (or the scope you installed it at).
+  - `end-check` 1.1.0: a reply that ends while waiting for a background agent, task or CI run it started is no longer sent back. Upgrade with `kanban-kit install end-check --scope user`.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
