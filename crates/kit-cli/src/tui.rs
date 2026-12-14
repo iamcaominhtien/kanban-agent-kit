@@ -1462,7 +1462,13 @@ impl App {
         let room = inner.width.saturating_sub(4 + ver_w + state_w + 8) as usize;
         let name_w = want_name.min(room.saturating_sub(holds_w)).max(10);
         let holds_col = room.saturating_sub(name_w).max(8);
-        let table_h = ((total + 1) as u16).min((inner.height * 2 / 5).max(4));
+        // with setups below the bundles the table gets more room, so their rows are in view
+        let room_rows = if total > bundles.len() {
+            (inner.height * 2 / 5).max(4)
+        } else {
+            (inner.height / 4).max(4)
+        };
+        let table_h = ((total + 1) as u16).min(room_rows);
         let table_area = Rect {
             height: table_h.min(inner.height),
             ..inner
