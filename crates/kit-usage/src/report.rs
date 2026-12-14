@@ -572,7 +572,10 @@ pub fn cost_totals(idx: &Index, now_iso: &str, window_s: i64, include_sandbox: b
                     .cloned()
                     .or_else(|| a.first_ts.as_deref().and_then(crate::transcript::local_day))
                     .unwrap_or_else(|| "unknown".into());
-                day.entry(d).or_default().add(Some(c), cost.source);
+                // nothing was done and nothing was spent: no day to put it on
+                if c != 0.0 {
+                    day.entry(d).or_default().add(Some(c), cost.source);
+                }
             }
             (None, _) => {
                 for d in weights.keys() {

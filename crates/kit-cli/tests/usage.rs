@@ -724,3 +724,90 @@ fn a_corrupt_index_is_kept_a_read_only_index_folder_only_warns_and_all_json_has_
         }
     }
 }
+
+#[test]
+fn project_tokens_include_subagents_and_agree_with_the_sessions() {
+    let sb = Sb::new();
+    let p = usage_json(&sb, &["--include-sandbox"], &["report", "--by", "project"]);
+    let s = usage_json(&sb, &["--include-sandbox"], &["sessions"]);
+    let by_project: u64 = p["groups"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(total_tokens)
+        .sum();
+    let sessions: u64 = s["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| total_tokens(&x["tokens"]))
+        .sum();
+    assert_eq!(by_project, sessions);
+    let main: u64 = s["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| total_tokens(&x["tokens_main"]))
+        .sum();
+    assert!(
+        main < sessions,
+        "the fixtures have subagents, tokens_main stays the main file alone"
+    );
+}
+
+#[test]
+fn a_fork_with_no_own_cost_shows_no_fake_zero_in_the_model_groups() {
+    let sb = Sb::new();
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("-p-f");
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = r#"{"type":"assistant","sessionId":"parent","cwd":"/work/p","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1000,"output_tokens":1}}}"#;
+    let c = r#"{"type":"cost-state","sessionId":"child","totalCostUSD":0}"#;
+    std::fs::write(dir.join("child.jsonl"), format!("{a}\n{c}\n")).unwrap();
+    let v = sb.json(&[
+        "usage",
+        "--projects",
+        d.path().to_str().unwrap(),
+        "--no-index",
+        "--json",
+        "report",
+        "--by",
+        "model",
+    ]);
+    let g = v["groups"].as_object().unwrap();
+    assert!(
+        g.values()
+            .all(|x| !(x["cost_usd"] == 0.0 && x["cost_source"] == "estimate")),
+        "{g:?}"
+    );
+}
+
+#[test]
+fn an_unreadable_transcript_is_counted_and_reported() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sb::new();
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("-p-u");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("u1.jsonl");
+    std::fs::write(&f, "{}\n").unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let args = [
+        "usage",
+        "--projects",
+        d.path().to_str().unwrap(),
+        "--no-index",
+    ];
+    let mut j = args.to_vec();
+    j.extend(["--json", "sessions"]);
+    let v = sb.json(&j);
+    let mut t = args.to_vec();
+    t.push("sessions");
+    let text = sb.ok(&t);
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(v["unreadable_files"], 1);
+    assert!(text.contains("could not be read"), "{text}");
+    // the key is there (0) when everything reads
+    let ok = usage_json(&sb, &[], &["sessions"]);
+    assert_eq!(ok["unreadable_files"], 0);
+}
