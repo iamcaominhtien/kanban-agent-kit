@@ -13,16 +13,27 @@ fn copy_bin_to(dir: &Path) -> PathBuf {
 }
 
 fn run_as_npm(sb: &Sb, exe: &Path, args: &[&str]) -> Output {
-    Command::new(exe)
-        .env_clear()
-        .envs(os_env())
-        .env("HOME", sb.home())
-        .env("PATH", sb.dir.path().join("empty"))
-        .env("KANBAN_KIT_NPM", "1")
-        .current_dir(sb.proj())
-        .args(args)
-        .output()
-        .unwrap()
+    // A binary that was copied a moment ago can still be open for writing in a child that a
+    // parallel test forked (Linux answers "Text file busy"); that passes in a few milliseconds.
+    let mut tries = 0;
+    loop {
+        let out = Command::new(exe)
+            .env_clear()
+            .envs(os_env())
+            .env("HOME", sb.home())
+            .env("PATH", sb.dir.path().join("empty"))
+            .env("KANBAN_KIT_NPM", "1")
+            .current_dir(sb.proj())
+            .args(args)
+            .output();
+        match out {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
 }
 
 #[test]
