@@ -1587,3 +1587,80 @@ fn a_file_added_by_an_update_leaves_no_folder_behind_when_the_setup_goes() {
         "the folders the kit made go too"
     );
 }
+
+#[test]
+fn a_built_in_setup_installs_by_name_and_an_unknown_name_says_what_exists() {
+    let w = W::new();
+    w.ok(&["setups", "install", "daily-learn", "--yes"]);
+    assert!(w.ok(&["jobs", "list"]).contains("daily-learn"));
+    w.ok(&["setups", "remove", "daily-learn", "--yes"]);
+    let o = w.kk(&["setups", "install", "no-such-setup", "--yes"]);
+    assert_eq!(o.status.code(), Some(2), "{} {}", so(&o), se(&o));
+    assert!(se(&o).contains("built in: daily-learn"), "{}", se(&o));
+}
+
+#[test]
+fn the_kk_setup_skill_installs_and_only_the_user_can_start_it() {
+    let w = W::new();
+    w.ok(&["install", "kk-setup", "--scope", "user"]);
+    let skill = w.sb.home().join(".claude/skills/kk-setup/SKILL.md");
+    let text = fs::read_to_string(&skill).unwrap();
+    assert!(text.contains("disable-model-invocation: true"), "{text}");
+    assert!(
+        !text.contains("{{KANBAN_KIT}}"),
+        "the binary path is filled in"
+    );
+    assert!(text.contains("setups install"));
+}
+
+#[test]
+fn the_session_start_tick_is_a_quiet_hook_that_says_how_many_proposals_wait() {
+    let w = W::new();
+    // nothing waits: nothing is printed
+    let o = w.ok(&["jobs", "tick", "--quiet"]);
+    assert_eq!(o.trim(), "");
+    // two proposals wait: one line, and the command still exits 0
+    w.install(&learner_setup(&w));
+    let inbox = w.sb.home().join(".claude/kanban-kit/inbox.json");
+    fs::create_dir_all(inbox.parent().unwrap()).unwrap();
+    let item = |id: u64| {
+        json!({"id":id,"status":"pending","kind":"add","category":"personal-project","text":"Rule.",
+               "why":"w","evidence":[{"session":"s","turn":1,"quote":"q"}],"job":"daily-learn",
+               "created":"2026-12-14T00:00:00Z"})
+    };
+    fs::write(
+        &inbox,
+        json!({"items":[item(1), item(2)], "next_id": 3}).to_string(),
+    )
+    .unwrap();
+    let o = w.ok(&["jobs", "tick", "--quiet"]);
+    assert!(o.contains("2 proposal(s) wait in the inbox"), "{o}");
+}
+
+#[test]
+fn the_session_tick_bundle_adds_only_its_own_session_start_entry_and_removes_it() {
+    let w = W::new();
+    let settings = w.sb.home().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let mine = "{\n  \"theme\": \"dark\",\n  \"hooks\": {\"SessionStart\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"echo mine\"}]}]}\n}\n";
+    fs::write(&settings, mine).unwrap();
+    w.ok(&[
+        "install",
+        "session-tick",
+        "--scope",
+        "user",
+        "--hook-command",
+        w.bin.to_str().unwrap(),
+    ]);
+    let after = fs::read_to_string(&settings).unwrap();
+    assert!(
+        after.contains("echo mine") && after.contains("jobs tick --quiet"),
+        "{after}"
+    );
+    w.ok(&["uninstall", "session-tick", "--scope", "user"]);
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        mine,
+        "every other byte is back"
+    );
+}

@@ -92,6 +92,17 @@ pub const EMBEDDED: &[Embedded] = &[
         files: &[],
     },
     Embedded {
+        json: include_str!("../../../bundles/session-tick/bundle.json"),
+        files: &[],
+    },
+    Embedded {
+        json: include_str!("../../../bundles/kk-setup/bundle.json"),
+        files: &[(
+            "skills/kk-setup/SKILL.md",
+            include_str!("../../../bundles/kk-setup/files/skills/kk-setup/SKILL.md"),
+        )],
+    },
+    Embedded {
         json: include_str!("../../../bundles/finish-rule/bundle.json"),
         files: &[(
             "rules/finish-rule.md",

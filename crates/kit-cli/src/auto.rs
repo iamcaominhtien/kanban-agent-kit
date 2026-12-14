@@ -24,7 +24,7 @@ type R = Result<(), KitError>;
 
 #[derive(Subcommand)]
 pub enum SetupsCmd {
-    /// Install a setup from a JSON file: marked text blocks, exclude lines, git hooks, jobs
+    /// Install a setup from a JSON file, or a built-in one by name (`daily-learn`): marked text blocks, exclude lines, git hooks, jobs
     Install {
         file: PathBuf,
         /// Go ahead without asking
@@ -137,7 +137,11 @@ pub enum JobsCmd {
         repo: PathBuf,
     },
     /// Start the jobs that are due when a session opens, in the background (always exits 0)
-    Tick,
+    Tick {
+        /// Print only how many proposals wait in the inbox (what a session-start hook wants)
+        #[arg(long)]
+        quiet: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -531,14 +535,14 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
 
 fn install_file(
     cli: &Cli,
-    file: &PathBuf,
+    file: &std::path::Path,
     yes: bool,
     allow_tracked_hook: bool,
     allow_remote: bool,
     hook_command: &Option<PathBuf>,
     replace: bool,
 ) -> R {
-    let text = std::fs::read_to_string(file).map_err(|e| KitError::io(file, e))?;
+    let text = setup::read_setup_text(&file.to_string_lossy())?;
     let mut def = SetupDef::parse(&text)?;
     if allow_remote {
         for a in &mut def.artifacts {
@@ -867,7 +871,8 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
             }
             Ok(())
         }
-        JobsCmd::Tick => {
+        JobsCmd::Tick { quiet } => {
+            let quiet = *quiet;
             let now = timeutil::now_secs();
             let today = timeutil::day(now);
             let (list, _) = jobs::load_all(&env);
@@ -877,20 +882,31 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
                     continue;
                 }
                 if matches!(j.work, Work::Learner(_)) && !jobexec::had_manual_run(&env, &j.id) {
-                    println!(
-                        "{}: first run must be started by hand: kanban-kit jobs run {}",
-                        j.id, j.id
-                    );
+                    if !quiet {
+                        println!(
+                            "{}: first run must be started by hand: kanban-kit jobs run {}",
+                            j.id, j.id
+                        );
+                    }
                     continue;
                 }
                 if let Some(r) = runs
                     .iter()
                     .find(|r| r.job == j.id && r.trigger == "tick" && r.started.starts_with(&today))
                 {
-                    println!("{}: already ran today (at {})", j.id, r.started);
+                    if !quiet {
+                        println!("{}: already ran today (at {})", j.id, r.started);
+                    }
                     continue;
                 }
                 spawn_detached(&["jobs", "run", &j.id, "--trigger", "tick", "--yes"]);
+            }
+            // what a session sees at its start: how many proposals wait for an answer
+            let waiting = inbox::pending_count(&env);
+            if waiting > 0 {
+                println!(
+                    "kanban-kit: {waiting} proposal(s) wait in the inbox (`kanban-kit inbox list`, or the Inbox tab of `kanban-kit tui`)"
+                );
             }
             Ok(())
         }

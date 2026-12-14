@@ -102,6 +102,36 @@ fn artifact_from(v: &Value) -> Result<Artifact> {
     }
 }
 
+/// The setups that come with the kit: (name, setup file text). `setups install daily-learn` and
+/// the `I` key of the TUI take the name where a file path goes.
+pub const BUILTIN_SETUPS: &[(&str, &str)] = &[(
+    "daily-learn",
+    r#"{"id":"daily-learn","version":"1","description":"learn from my Claude sessions: propose lessons into the inbox","artifacts":[
+ {"kind":"job","job":{"id":"daily-learn","enabled":false,"trigger":{"type":"manual"},
+  "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5}}}]}"#,
+)];
+
+/// The text of a setup file: the file at `arg` when there is one, else the built-in setup of
+/// that name.
+pub fn read_setup_text(arg: &str) -> Result<String> {
+    let path = Path::new(arg.trim());
+    if path.exists() {
+        return std::fs::read_to_string(path).map_err(|e| KitError::io(path, e));
+    }
+    if let Some((_, text)) = BUILTIN_SETUPS.iter().find(|(n, _)| *n == arg.trim()) {
+        return Ok((*text).to_string());
+    }
+    Err(KitError::User(format!(
+        "{}: no such file, and no built-in setup of that name (built in: {})",
+        path.display(),
+        BUILTIN_SETUPS
+            .iter()
+            .map(|(n, _)| *n)
+            .collect::<Vec<_>>()
+            .join(", ")
+    )))
+}
+
 impl SetupDef {
     pub fn parse(text: &str) -> Result<SetupDef> {
         let v: Value = serde_json::from_str(text)

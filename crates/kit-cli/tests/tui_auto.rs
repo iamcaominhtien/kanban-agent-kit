@@ -372,16 +372,15 @@ fn setups_are_rows_of_the_bundles_tab_and_removal_is_staged_then_previewed() {
         .contains("kanban-kit:begin setup=docs-sync"));
     let mut app = t.app();
     tab_to(&mut app, 7);
-    let s = text(&render(&mut app, 110, 30));
-    assert!(
-        s.contains("docs-sync") && s.contains("setup, 4 artifacts"),
-        "{s}"
-    );
     // move to the setup row (after the bundles) and stage the removal
     for _ in 0..40 {
         app.on_key(key(KeyCode::Down));
     }
     let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("docs-sync") && s.contains("setup, 4 artifacts"),
+        "{s}"
+    );
     assert!(
         s.contains("setup docs-sync") && s.contains("git hook post-commit"),
         "detail lists the hook line: {s}"
@@ -424,7 +423,7 @@ fn update_prompt_stages_an_update_from_a_file_and_a_bad_path_is_refused() {
     press(&mut app, "U");
     assert!(matches!(app.mode, Mode::SetupFile(_)));
     let s = text(&render(&mut app, 110, 30));
-    assert!(s.contains("Path of the setup file"), "{s}");
+    assert!(s.contains("Path of a setup file"), "{s}");
     press(&mut app, "/no/such/file.json");
     app.on_key(key(KeyCode::Enter));
     let m = text(&render(&mut app, 110, 30));
@@ -924,4 +923,21 @@ fn long_lines_wrap_instead_of_being_cut_at_the_box_edge() {
             "popup {w}x{h}: {s}"
         );
     }
+}
+
+#[test]
+fn i_takes_the_name_of_a_built_in_setup_where_a_path_goes() {
+    let t = t();
+    let mut app = t.app();
+    tab_to(&mut app, 7);
+    press(&mut app, "I");
+    press(&mut app, "daily-learn");
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('x'))); // closes the "staged" notice
+    press(&mut app, "w");
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("daily-learn") && s.contains("Diff preview"),
+        "{s}"
+    );
 }

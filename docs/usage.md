@@ -124,6 +124,13 @@ The setup file is JSON:
 - A repository with a git remote is skipped unless the setup was installed with `--allow-remote`: converting documents there may send them to wherever your converter sends them.
 - If the command in the job file differs from the one you approved at install, the job does not run. `doctor` warns when the converter is not on `PATH`.
 
+#### Built in, and ways to start a job
+
+- **`daily-learn` comes with the kit.** `kanban-kit setups install daily-learn` (or `I` in the Bundles tab, then the name) installs the learner job with no file: it is off, started by hand, reads finished sessions of the last 7 days and puts at most 5 proposals in the inbox.
+- **`/kk-setup` skill.** `kanban-kit install kk-setup --scope user` installs a skill that only you can start (it sets `disable-model-invocation`). Describe a pain point; it checks what already exists, writes a setup file, shows what it would write, when it runs, what it costs and how to turn it off, and says plainly when kanban-kit cannot do it (Slack, email, the web, a server).
+- **Start jobs when a session opens.** `kanban-kit install session-tick --scope user` adds one `SessionStart` hook that runs `jobs tick --quiet`: it starts, in the background, each enabled job whose trigger is `session-start` (at most once a day each, and never a learner before its first manual run), and prints one line when proposals wait in the inbox. Nothing runs until you install it and enable a job; `kanban-kit uninstall session-tick --scope user` takes only that entry out.
+- **A schedule with the Claude Desktop app.** kanban-kit never creates a scheduled task itself. To run a job daily, make a task in the Desktop app whose prompt is: `Run kanban-kit jobs run JOB_ID --yes in PROJECT_FOLDER and tell me the result`, then add a `schedule-record` artifact to the setup so `setups show` lists it and the removal preview says to delete the task in the app. Removing the setup does not delete the task.
+
 #### Learner job (model)
 
 - Reads the transcripts of finished sessions of this project (no change for 6 hours; the first run looks back 7 days) and proposes memory, rules and skill updates. It uses a model, not keyword lists.

@@ -1226,7 +1226,7 @@ impl App {
                     rows[2],
                     "Install or update a setup",
                     Color::Cyan,
-                    &format!("Path of the setup file (an installed id is updated, a new id is installed): {buf}_\nEnter stages it, Esc cancels"),
+                    &format!("Path of a setup file, or the name of a built-in one: daily-learn (an installed id is updated, a new id is installed): {buf}_\nEnter stages it, Esc cancels"),
                 );
             }
             Mode::JobBudget(buf) => {
