@@ -36,6 +36,22 @@ which is what CI does, so run them by hand before a commit that touches `crates/
 With `KB_TEST_DATABASE_URL=postgresql://USER@127.0.0.1:5432/kb_iso_test` every board gets its own
 database `kb_iso_test_<pid>_<port>` (needs `psql`), dropped afterwards.
 
+### Hooks
+
+`.claude/settings.json` registers two Claude Code hooks for Rust (scripts in `.claude/hooks/`, need
+`python3` and `cargo`):
+
+- After each edit of a `.rs` file, `rust_format.py` runs `rustfmt` on that file (about 0.1 s; up to
+  1 s for `lib.rs` or `mod.rs`, because `rustfmt` also formats the modules they declare).
+- When Claude finishes a reply that edited Rust, `rust_lint.py` runs one plain
+  `cargo clippy --workspace --all-targets --locked -- -D warnings` (about 10 s, 45 s limit). Lints in
+  the files Claude edited, in `Cargo.toml`, or an out-of-date `Cargo.lock` go back to Claude to fix;
+  lints elsewhere are not sent. It does not run `clippy --fix`.
+- The lints are sent back to Claude through exit code 2 and the hook's stderr. The hook runs only the
+  checks named here: a lint that CI adds as its own step is not run by it.
+- Switch both off with `KANBAN_KIT_RUST_HOOKS=0` (export it before starting `claude`, or put it under
+  `"env"` in `.claude/settings.local.json`). CI still runs every check in Commands.
+
 ## Rules that protect the user's machine
 
 - **Tests never touch the real `~/.claude*`.** Every test builds a sandbox HOME and project

@@ -1,0 +1,221 @@
+"""Tests for the Claude Code hooks in .claude/hooks (rust_format.py and rust_lint.py).
+
+Each test builds a throw-away cargo project and a private TMPDIR (where the hooks keep their marker
+files), so nothing outside the temp folders is touched. Skipped on Windows and without cargo or
+rustfmt.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parent.parent / ".claude" / "hooks"
+UNFORMATTED = "pub fn a( )->i32{ 1 }\n"
+BOOL_LINT = "pub fn f(x: bool) { if x == true {} }\n"  # clippy::bool_comparison, no other lint
+SKIP = sys.platform == "win32" or not (shutil.which("cargo") and shutil.which("rustfmt"))
+
+
+def run_hook(script, project, tmp, stdin, env=None):
+    """Run a hook script in `project` with `stdin` (a dict or a string); returns the finished process."""
+    text = stdin if isinstance(stdin, str) else json.dumps(stdin)
+    inherited = {k: v for k, v in os.environ.items() if k != "KANBAN_KIT_RUST_HOOKS"}  # a user's own switch must not leak in
+    full_env = {**inherited, "CLAUDE_PROJECT_DIR": str(project), "TMPDIR": str(tmp), **(env or {})}
+    return subprocess.run(
+        [sys.executable, str(HOOKS / script)],
+        input=text, capture_output=True, text=True, cwd=project, env=full_env, timeout=120,
+    )
+
+
+@unittest.skipIf(SKIP, "needs cargo and rustfmt, not run on Windows")
+class RustHooksTest(unittest.TestCase):
+    def setUp(self):
+        """A cargo project (with a lock file) and an empty TMPDIR for the markers."""
+        self.dir = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.project = self.dir / "proj"
+        self.tmp = self.dir / "tmp"
+        self.tmp.mkdir()
+        subprocess.run(["cargo", "init", "--lib", "--name", "t", "--vcs", "none", "-q", str(self.project)],
+                       check=True, capture_output=True)
+        subprocess.run(["cargo", "generate-lockfile", "-q"], cwd=self.project, check=True, capture_output=True)
+        self.lib = self.project / "src" / "lib.rs"
+
+    def marker(self, session):
+        """Path of the marker file for a session id."""
+        return self.tmp / f"kanban-kit-rust-dirty-{session}"
+
+    def edit(self, path, session="s1", script="rust_format.py", **kw):
+        """Run the format hook as if Claude had edited `path`."""
+        return run_hook(script, self.project, self.tmp,
+                        {"session_id": session, "tool_input": {"file_path": str(path)}}, **kw)
+
+    def write_marker(self, session, *paths):
+        """Pretend the format hook saw edits to `paths`."""
+        self.marker(session).write_text("".join(f"{os.path.realpath(p)}\n" for p in paths))
+
+    def lint(self, session="s1", **extra):
+        """Run the lint hook for a session id."""
+        env = extra.pop("env", None)
+        return run_hook("rust_lint.py", self.project, self.tmp, {"session_id": session, **extra}, env=env)
+
+    # --- format hook -------------------------------------------------------------------------
+
+    def test_format_formats_and_leaves_marker(self):
+        self.lib.write_text(UNFORMATTED)
+        r = self.edit(self.lib)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.lib.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
+        self.assertEqual(self.marker("s1").read_text().split(), [str(self.lib)])
+
+    def test_format_two_edits_one_marker(self):
+        self.lib.write_text(UNFORMATTED)
+        other = self.project / "src" / "other.rs"
+        other.write_text(UNFORMATTED)
+        self.edit(self.lib)
+        self.edit(other)
+        self.assertEqual(set(self.marker("s1").read_text().split()), {str(self.lib), str(other)})
+
+    def test_format_leaves_other_files_alone(self):
+        notes = self.project / "notes.md"
+        notes.write_text("a  b\n")
+        outside = self.dir / "outside.rs"
+        outside.write_text(UNFORMATTED)
+        built = self.project / "target" / "x.rs"
+        built.parent.mkdir()
+        built.write_text(UNFORMATTED)
+        for n, path in enumerate([notes, self.project / "missing.rs", outside, built]):
+            r = self.edit(path, session=f"s{n}")
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), path)
+            self.assertFalse(self.marker(f"s{n}").exists(), path)
+        self.assertEqual(outside.read_text(), UNFORMATTED)
+        self.assertEqual(built.read_text(), UNFORMATTED)
+
+    def test_format_unparsable_file_unchanged_exit_0(self):
+        self.lib.write_text("pub fn a( {\n")
+        r = self.edit(self.lib)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(self.lib.read_text(), "pub fn a( {\n")
+
+    def test_format_path_with_spaces_and_symlinked_project(self):
+        spaced = self.project / "src" / "a b.rs"
+        spaced.write_text(UNFORMATTED)
+        self.edit(spaced)
+        self.assertEqual(spaced.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
+        link = self.dir / "link"
+        link.symlink_to(self.project)
+        self.lib.write_text(UNFORMATTED)
+        run_hook("rust_format.py", link, self.tmp,
+                 {"session_id": "s9", "tool_input": {"file_path": str(self.lib)}})
+        self.assertEqual(self.lib.read_text(), "pub fn a() -> i32 {\n    1\n}\n")
+
+    def test_format_long_or_odd_session_ids_still_get_a_marker(self):
+        self.lib.write_text(UNFORMATTED)
+        for n, sid in enumerate(["x" * 300, "../escape", "a/b", "", "é"]):
+            self.edit(self.lib, session=sid)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["proj", "tmp"])  # nothing outside tmp
+        self.assertEqual(len(list(self.tmp.iterdir())), 5)
+        self.assertTrue(self.marker("é").exists())  # readable ids are kept as they are
+
+    def test_format_garbage_stdin_and_switch(self):
+        for text in ["", "not json", "[1]", "{}"]:
+            r = run_hook("rust_format.py", self.project, self.tmp, text)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), text)
+        self.lib.write_text(UNFORMATTED)
+        r = self.edit(self.lib, env={"KANBAN_KIT_RUST_HOOKS": "0"})
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.lib.read_text(), UNFORMATTED)
+        self.assertFalse(self.marker("s1").exists())
+
+    # --- lint hook ---------------------------------------------------------------------------
+
+    def test_lint_lint_in_edited_file_exit_2(self):
+        self.lib.write_text(BOOL_LINT)
+        self.write_marker("s4", self.lib)
+        r = self.lint("s4")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("bool_comparison", r.stderr)
+        self.assertIn("src/lib.rs", r.stderr)
+        self.assertEqual(self.lib.read_text(), BOOL_LINT)
+        self.assertFalse(self.marker("s4").exists())
+
+    def test_lint_clean_code_exit_0_and_marker_gone(self):
+        self.write_marker("s1", self.lib)
+        r = self.lint("s1")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertFalse(self.marker("s1").exists())
+
+    def test_lint_lint_in_unedited_file_exit_0(self):
+        (self.project / "src" / "other.rs").write_text(BOOL_LINT)
+        self.lib.write_text("mod other;\n")
+        self.write_marker("s5", self.lib)
+        r = self.lint("s5")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("did not edit", r.stderr)
+        self.assertNotIn("bool_comparison", r.stderr)
+        self.assertFalse(self.marker("s5").exists())
+
+    def test_lint_edited_files_lint_is_not_cut_off_by_others(self):
+        """Many lints in an unedited file must not push the edited file's lint out of the 40 lines."""
+        (self.project / "src" / "other.rs").write_text(BOOL_LINT.replace("fn f", "fn g") * 1 + "".join(
+            f"pub fn h{i}(x: bool) {{ if x == true {{}} }}\n" for i in range(30)))
+        self.lib.write_text("mod other;\n" + BOOL_LINT)
+        self.write_marker("s5", self.lib)
+        r = self.lint("s5")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("src/lib.rs", r.stderr)
+        self.assertNotIn("src/other.rs", r.stderr)
+        self.assertLessEqual(len(r.stderr.splitlines()), 40)
+
+    def test_lint_colour_setting_does_not_hide_the_lint(self):
+        self.lib.write_text(BOOL_LINT)
+        self.write_marker("s4", self.lib)
+        r = self.lint("s4", env={"CARGO_TERM_COLOR": "always"})
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("bool_comparison", r.stderr)
+
+    def test_lint_stop_hook_active_does_nothing(self):
+        self.lib.write_text(BOOL_LINT)
+        self.write_marker("s6", self.lib)
+        r = self.lint("s6", stop_hook_active=True)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertTrue(self.marker("s6").exists())
+
+    def test_lint_no_marker_or_switch_or_no_cargo_toml(self):
+        self.lib.write_text(BOOL_LINT)
+        self.assertEqual(self.lint("none").returncode, 0)
+        self.write_marker("s1", self.lib)
+        r = self.lint("s1", env={"KANBAN_KIT_RUST_HOOKS": "0"})
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertTrue(self.marker("s1").exists())
+        (self.project / "Cargo.toml").rename(self.project / "Cargo.toml.off")
+        self.assertEqual(self.lint("s1").returncode, 0)
+
+    def test_lint_stale_lock_exit_2_with_message(self):
+        (self.project / "Cargo.lock").unlink()
+        self.write_marker("s7", self.lib)
+        r = self.lint("s7")
+        self.assertEqual(r.returncode, 2)
+        self.assertTrue(r.stderr.startswith("Cargo.lock is out of date"))
+        self.assertIn("cargo generate-lockfile", r.stderr)
+
+    def test_lint_broken_manifest_exit_2(self):
+        manifest = self.project / "Cargo.toml"
+        manifest.write_text(manifest.read_text() + '\nbad = "unclosed\n')
+        self.write_marker("s8", self.lib)
+        r = self.lint("s8")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Cargo.toml", r.stderr)
+
+    def test_lint_cargo_missing_keeps_marker(self):
+        self.write_marker("s1", self.lib)
+        r = self.lint("s1", env={"PATH": str(self.dir)})
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(self.marker("s1").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
