@@ -800,3 +800,106 @@ fn doctor_reports_setup_drift_a_missing_converter_and_an_unfinished_install() {
     assert!(d.contains("Unfinished install of setup half"), "{d}");
     assert!(w.ok(&["setups", "list"]).contains("UNFINISHED"));
 }
+
+#[test]
+fn a_model_program_that_prints_5_mb_is_a_failed_run_not_a_hang() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(
+        &w,
+        "s1",
+        30,
+        &[("user", "Always use pnpm here"), ("assistant", "ok")],
+    );
+    fs::write(w.root().join("claude.out"), "G".repeat(5_000_000)).unwrap();
+    let t = std::time::Instant::now();
+    let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+    assert!(
+        t.elapsed() < Duration::from_secs(60),
+        "no deadlock on a full pipe"
+    );
+    assert!(!o.status.success());
+    let run = w.runs().pop().unwrap();
+    assert_eq!(run["status"], "failed");
+    assert!(run["message"].as_str().unwrap().len() < 400, "{run}");
+    assert_eq!(
+        fs::read_to_string(w.root().join("claude.count"))
+            .unwrap()
+            .trim(),
+        "1",
+        "no retry"
+    );
+}
+
+#[test]
+fn an_answer_without_the_required_list_is_a_failed_run_not_an_empty_one() {
+    let w = W::new();
+    w.install(&learner_setup(&w));
+    session(
+        &w,
+        "s1",
+        30,
+        &[("user", "Always use pnpm here"), ("assistant", "ok")],
+    );
+    fs::write(
+        w.root().join("claude.out"),
+        envelope(json!({"unexpected": 1})),
+    )
+    .unwrap();
+    let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+    assert!(!o.status.success(), "{}", se(&o));
+    let run = w.runs().pop().unwrap();
+    assert_eq!(run["status"], "failed");
+    assert!(
+        run["message"].as_str().unwrap().contains("malformed"),
+        "{run}"
+    );
+}
+
+#[test]
+fn updating_a_setup_rewrites_its_job_and_keeps_your_switch_and_budget() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    w.ok(&["jobs", "disable", "docs-sync", "--yes"]);
+    w.ok(&["jobs", "budget", "docs-sync", "--per-run", "0.02", "--yes"]);
+    // a newer setup file: another command
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(w.docs_setup()).unwrap()).unwrap();
+    v["version"] = json!("2");
+    v["artifacts"][2]["job"]["work"]["command"] =
+        json!("kakemono convert --fast {input} -o {output}");
+    let f = w.setup_file("docs-v2.json", v);
+    let o = w.ok(&[
+        "setups",
+        "update",
+        f.to_str().unwrap(),
+        "--hook-command",
+        w.bin.to_str().unwrap(),
+        "--yes",
+    ]);
+    assert!(o.contains("kept your switch"), "{o}");
+    let job: Value = serde_json::from_str(
+        &fs::read_to_string(w.sb.home().join(".claude/kanban-kit/jobs/docs-sync.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(job["work"]["command"].as_str().unwrap().contains("--fast"));
+    assert_eq!(job["enabled"], false, "your switch");
+    assert_eq!(job["budget"]["per_run_usd"], 0.02, "your budget");
+    // and the hook still goes away with the setup
+    w.ok(&["setups", "remove", "docs-sync", "--yes"]);
+    assert!(!w
+        .sb
+        .home()
+        .join(".claude/kanban-kit/jobs/docs-sync.json")
+        .exists());
+}
+
+#[test]
+fn the_hook_passes_the_repository_of_the_commit_not_the_one_it_was_installed_from() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    let hook = fs::read_to_string(w.sb.proj().join(".git/hooks/post-commit")).unwrap();
+    assert!(
+        hook.contains("--repo \"$(git rev-parse --show-toplevel"),
+        "{hook}"
+    );
+}

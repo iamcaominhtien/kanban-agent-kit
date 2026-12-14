@@ -132,6 +132,11 @@ pub fn append_run(env: &Env, r: &RunRecord) -> Result<()> {
     let mut line = serde_json::to_string(r).expect("run record is plain data");
     line.push('\n');
     // one write call in append mode: lines from two processes do not interleave
+    // a last line that was cut off (no newline) must not swallow this record: start a new line,
+    // and leave every earlier byte as it is
+    if fs::read(&p).is_ok_and(|b| !b.is_empty() && !b.ends_with(b"\n")) {
+        line.insert(0, '\n');
+    }
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -149,6 +154,16 @@ pub fn read_runs(env: &Env) -> Vec<RunRecord> {
     t.lines()
         .filter_map(|l| serde_json::from_str::<RunRecord>(l).ok())
         .collect()
+}
+
+/// How many non-empty lines of the history cannot be read (cut off, or edited by hand).
+pub fn unreadable_lines(env: &Env) -> usize {
+    let Ok(t) = fs::read_to_string(jobs::runs_path(env)) else {
+        return 0;
+    };
+    t.lines()
+        .filter(|l| !l.trim().is_empty() && serde_json::from_str::<RunRecord>(l).is_err())
+        .count()
 }
 
 /// Money spent by runs that started on the UTC day `day` (all jobs).
@@ -219,5 +234,23 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(got, "the lock is free after the first holder is dropped");
+    }
+
+    #[test]
+    fn a_new_run_never_joins_a_cut_off_last_line() {
+        let (_d, env) = env();
+        let p = jobs::runs_path(&env);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, "{\"run_id\":\"cut").unwrap();
+        let mut r = RunRecord::begin("j", "manual");
+        r.finish("ok", "m");
+        append_run(&env, &r).unwrap();
+        let t = fs::read_to_string(&p).unwrap();
+        assert!(
+            t.starts_with("{\"run_id\":\"cut\n"),
+            "earlier bytes untouched: {t}"
+        );
+        assert_eq!(read_runs(&env).len(), 1);
+        assert_eq!(unreadable_lines(&env), 1);
     }
 }

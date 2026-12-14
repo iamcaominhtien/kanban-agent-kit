@@ -86,7 +86,7 @@ The setup file is JSON:
 - `block`: a marked region (`<!-- kanban-kit:begin setup=ID block=BID -->` ... `end`) in the file the router picks for `dest` (`personal-project`, `personal-all` or `exploratory`). The kit never writes into a file git tracks.
 - `exclude`: a line added to the repository's exclude file (`.git/info/exclude`, shared by worktrees), so git does not list the personal files.
 - `file`: a new file inside the project. An existing file is never overwritten.
-- `git-hook`: lines appended to the hook (before a top-level `exit` or `exec` line, never replacing the hook). A hook that is not a shell script is refused. The lines run `kanban-kit jobs fire --event E --repo P >/dev/null 2>&1 || true`, so a hook never blocks a commit.
+- `git-hook`: lines appended to the hook (before a top-level `exit` or `exec` line, never replacing the hook). A hook that is not a shell script is refused. The lines run `kanban-kit jobs fire --event E --repo "$(git rev-parse --show-toplevel)" >/dev/null 2>&1 || true` (the repository of the commit, so a hook folder shared by several repositories starts only the jobs of the repository the commit is in), and a hook never blocks a commit.
 - `job`: a job file in `~/.claude/kanban-kit/jobs/`. A documents job records the exact command you approved.
 - `schedule-record`: a note that you created a scheduled task in the Claude Desktop app. The kit does not create tasks; `doctor` lists the record.
 - Removal works from the manifest records and hashes. A block you edited, a hook region you edited, or a file you changed is kept and named. The exclude line stays while text of yours is still in the file it hides.

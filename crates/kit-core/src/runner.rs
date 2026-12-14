@@ -104,6 +104,9 @@ pub fn args(c: &Call) -> Vec<String> {
     v
 }
 
+/// The most output of one model call the kit keeps (the answer is a small JSON object).
+const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+
 pub fn call(c: &Call) -> Result<Reply, CallError> {
     let mut cmd = Command::new(&c.binary);
     cmd.args(args(c))
@@ -120,6 +123,32 @@ pub fn call(c: &Call) -> Result<Reply, CallError> {
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(&data);
     });
+    // read both streams while the child runs, so output bigger than a pipe cannot make it wait
+    // for us while we wait for it; what is read is capped, the rest is thrown away
+    let drain = |mut r: Box<dyn std::io::Read + Send>| {
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            let mut over = false;
+            let mut buf = [0u8; 16 * 1024];
+            loop {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if kept.len() < MAX_OUTPUT {
+                            let take = n.min(MAX_OUTPUT - kept.len());
+                            kept.extend_from_slice(&buf[..take]);
+                            over |= take < n;
+                        } else {
+                            over = true;
+                        }
+                    }
+                }
+            }
+            (kept, over)
+        })
+    };
+    let out_t = drain(Box::new(child.stdout.take().expect("piped")));
+    let err_t = drain(Box::new(child.stderr.take().expect("piped")));
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -138,11 +167,16 @@ pub fn call(c: &Call) -> Result<Reply, CallError> {
         std::thread::sleep(Duration::from_millis(15));
     };
     let _ = writer.join();
-    let out = child
-        .wait_with_output()
-        .map_err(|e| CallError::Failed(e.to_string()))?;
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let (out_bytes, out_over) = out_t.join().unwrap_or_default();
+    let (err_bytes, _) = err_t.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&out_bytes).into_owned();
+    let stderr = String::from_utf8_lossy(&err_bytes).into_owned();
+    if out_over && status.success() {
+        return Err(CallError::Malformed(format!(
+            "the program printed more than {} MB",
+            MAX_OUTPUT / (1024 * 1024)
+        )));
+    }
     if !status.success() {
         let line = stderr
             .lines()
@@ -225,12 +259,19 @@ impl Budgeter {
             .min(self.per_day - self.spent_day_before - self.spent_run);
         (left > 1e-9).then_some(left)
     }
-    /// Which cap stops the run, for the message.
-    pub fn stop_reason(&self) -> &'static str {
+    /// Which cap stops the run and the figures behind it, for the message.
+    pub fn stop_reason(&self) -> String {
         if self.per_run - self.spent_run <= 1e-9 {
-            "per-run budget"
+            format!(
+                "per-run budget (${:.4} spent in this run, the cap is ${:.4})",
+                self.spent_run, self.per_run
+            )
         } else {
-            "per-day budget"
+            format!(
+                "per-day budget (${:.4} spent today including this run, the cap is ${:.4}: `kanban-kit jobs budget ID --per-day USD` changes it)",
+                self.spent_day_before + self.spent_run,
+                self.per_day
+            )
         }
     }
     /// Add what a call cost. When the program did not say, use a cautious estimate from the
@@ -339,11 +380,11 @@ mod tests {
         assert!((g.next_cap().unwrap() - 0.004).abs() < 1e-9);
         g.add(Some(0.004), 100);
         assert!(g.next_cap().is_none());
-        assert_eq!(g.stop_reason(), "per-run budget");
+        assert!(g.stop_reason().starts_with("per-run budget"));
         // the day's earlier spending counts
         let g = Budgeter::new(&b, 0.012);
         assert!(g.next_cap().is_none());
-        assert_eq!(g.stop_reason(), "per-day budget");
+        assert!(g.stop_reason().starts_with("per-day budget"));
     }
 
     #[test]

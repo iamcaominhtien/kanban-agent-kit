@@ -564,6 +564,17 @@ fn last_run(env: &Env, id: &str) -> Option<RunRecord> {
         .find(|r| r.job == id)
 }
 
+/// Say on stderr when the run history has lines that could not be read (they are skipped).
+fn note_unreadable_history(env: &Env) {
+    let n = jobrun::unreadable_lines(env);
+    if n > 0 {
+        eprintln!(
+            "note: {n} line(s) of {} could not be read and are skipped (the file is left as it is; new runs are added after them)",
+            jobs::runs_path(env).display()
+        );
+    }
+}
+
 fn cost_text(r: &RunRecord) -> String {
     if r.cost_estimated {
         format!(
@@ -579,6 +590,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
     let env = env()?;
     match c {
         JobsCmd::List => {
+            note_unreadable_history(&env);
             let (list, bad) = jobs::load_all(&env);
             let today = timeutil::day(timeutil::now_secs());
             let total = jobrun::day_cost(&env, &today);
@@ -734,6 +746,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
             )
         }
         JobsCmd::History { id, limit } => {
+            note_unreadable_history(&env);
             let mut runs = jobrun::read_runs(&env);
             if let Some(i) = id {
                 if !jobs::job_path(&env, i).exists() && !runs.iter().any(|r| r.job == *i) {

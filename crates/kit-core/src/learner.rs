@@ -509,6 +509,14 @@ pub fn run(
                 &part,
                 rec,
             ) {
+                Ok(v) if !v["records"].is_array() => {
+                    failed = Some(
+                        "the model's answer does not follow the schema: no \"records\" list (malformed output)"
+                            .into(),
+                    );
+                    ok = false;
+                    break;
+                }
                 Ok(v) => {
                     let got = verify_records(&s.session, &d, &v, &mut drops);
                     new_records += got.len();
@@ -552,6 +560,12 @@ pub fn run(
                 &input,
                 rec,
             ) {
+                Ok(v) if !v["proposals"].is_array() => {
+                    failed = Some(
+                        "the model's answer does not follow the schema: no \"proposals\" list (malformed output)"
+                            .into(),
+                    )
+                }
                 Ok(v) => {
                     let items = check_proposals(env, job, &carried, &v, limit, &mut drops);
                     added = items.len();

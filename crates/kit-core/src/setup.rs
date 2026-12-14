@@ -682,6 +682,9 @@ pub fn install(
     def.validate()?;
     let env = docs.env;
     let mut recs = records(docs)?;
+    // the record this install replaces: what it made is the kit's own, so an update may
+    // write it again
+    let mut old_rec: Option<Value> = None;
     if let Some(pos) = recs.iter().position(|r| r["id"] == def.id.as_str()) {
         let same = recs[pos]["version"] == def.version.as_str();
         if same && !i.replace {
@@ -700,6 +703,7 @@ pub fn install(
             )));
         }
         let old = recs[pos].clone();
+        old_rec = Some(old.clone());
         let edited = edited_regions(docs, &old);
         if !edited.is_empty() {
             return Err(KitError::Conflict(format!(
@@ -722,6 +726,20 @@ pub fn install(
                     x["kind"] == kind
                         && x[key] == val
                         && !x["already_present"].as_bool().unwrap_or(false)
+                        && !x["file_existed"].as_bool().unwrap_or(true)
+                })
+            })
+            .unwrap_or(false)
+    };
+
+    let old_made = |kind: &str, key: &str, val: &str| -> bool {
+        old_rec
+            .as_ref()
+            .and_then(|p| p["artifacts"].as_array())
+            .map(|a| {
+                a.iter().any(|x| {
+                    x["kind"] == kind
+                        && x[key] == val
                         && !x["file_existed"].as_bool().unwrap_or(true)
                 })
             })
@@ -791,15 +809,16 @@ pub fn install(
                     .map(Path::to_path_buf);
                 let td = docs.text(&full)?;
                 let adopt = prior_made("file", "file", &full.to_string_lossy());
+                let ours = old_made("file", "file", &full.to_string_lossy());
                 if let Some(orig) = &td.orig {
-                    if orig != text && !adopt {
+                    if orig != text && !adopt && !ours {
                         return Err(KitError::Conflict(format!(
                             "{} already exists and is not this setup's file; nothing was written",
                             full.display()
                         )));
                     }
                 }
-                let existed = td.orig.is_some() && !adopt;
+                let existed = td.orig.is_some() && !adopt && !ours;
                 td.new = Some(text.clone());
                 art_recs.push(json!({
                     "kind": "file", "file": full.to_string_lossy(), "sha": sha_hex(text),
@@ -857,10 +876,9 @@ pub fn install(
                 let existed = td.orig.is_some() && !only_kit_regions(&cur, true);
                 if !shell_hook(&cur) {
                     return Err(KitError::User(format!(
-                        "the {event} hook {} is not a shell script: kanban-kit cannot append to it. Nothing was written. Add the call to it by hand: {} jobs fire --event {event} --repo {}",
+                        "the {event} hook {} is not a shell script: kanban-kit cannot append to it. Nothing was written. Add the call to it by hand: {} jobs fire --event {event} --repo \"$(git rev-parse --show-toplevel)\"",
                         file.display(),
-                        shell_arg(&i.binary),
-                        shell_arg(&env.project_top)
+                        shell_arg(&i.binary)
                     )));
                 }
                 #[cfg(unix)]
@@ -877,10 +895,12 @@ pub fn install(
                         }
                     }
                 }
+                // the repository of the commit that fires the hook, not the one that was
+                // installed from: a hook folder shared by several repositories must only start
+                // the jobs of the repository the commit is in
                 let line = format!(
-                    "{} jobs fire --event {event} --repo {} >/dev/null 2>&1 || true",
-                    shell_arg(&i.binary),
-                    shell_arg(&env.project_top)
+                    "{} jobs fire --event {event} --repo \"$(git rev-parse --show-toplevel 2>/dev/null)\" >/dev/null 2>&1 || true",
+                    shell_arg(&i.binary)
                 );
                 let (base, shebang_added) = if cur.is_empty() {
                     ("#!/bin/sh\n".to_string(), true)
@@ -933,8 +953,9 @@ pub fn install(
                 }
                 spec.validate()?;
                 let path = jobs::job_path(env, &spec.id);
+                let ours = old_made("job", "job", &spec.id);
                 let td = docs.text(&path)?;
-                if td.orig.is_some() {
+                if td.orig.is_some() && !ours {
                     let same = td.orig.as_deref() == Some(spec.to_json().as_str());
                     if !same {
                         return Err(KitError::Conflict(format!(
@@ -943,7 +964,25 @@ pub fn install(
                         )));
                     }
                 }
-                let existed = td.orig.is_some();
+                let existed = td.orig.is_some() && !ours;
+                if ours {
+                    // an update keeps what you set since: on or off, and the budget
+                    if let Some(cur) = td
+                        .orig
+                        .as_deref()
+                        .and_then(|t| serde_json::from_str::<JobSpec>(t).ok())
+                    {
+                        spec.enabled = cur.enabled;
+                        spec.budget = cur.budget.clone();
+                        notes.push(format!(
+                            "job {}: kept your switch ({}) and your budget (${:.4} per run, ${:.4} per day)",
+                            spec.id,
+                            if cur.enabled { "on" } else { "off" },
+                            cur.budget.per_run_usd,
+                            cur.budget.per_day_usd
+                        ));
+                    }
+                }
                 let json = spec.to_json();
                 td.new = Some(json.clone());
                 td.prune_to = Some(jobs::state_root(env));
