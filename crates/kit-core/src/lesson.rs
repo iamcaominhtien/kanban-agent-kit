@@ -126,7 +126,14 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
             let bid = block_id(item.id);
             let td = docs.text(&file)?;
             let cur = td.new.clone().unwrap_or_default();
-            let existed = td.orig.is_some() && !only_kit_regions(&cur, false);
+            // a file an earlier lesson already wrote into keeps what that lesson recorded: a
+            // file you had (even an empty one) is never deleted, one the kit made is
+            let earlier = recs
+                .iter()
+                .find(|r| r["file"] == file.to_string_lossy().as_ref())
+                .and_then(|r| r["file_existed"].as_bool());
+            let existed =
+                earlier.unwrap_or_else(|| td.orig.is_some() && !only_kit_regions(&cur, false));
             let added = add_region(
                 &cur,
                 Style::Html,
@@ -143,6 +150,7 @@ pub fn apply(docs: &mut Docs, a: &LessonApply, notes: &mut Vec<String>) -> Resul
                 "v": 1, "item": item.id, "block": bid, "file": file.to_string_lossy(),
                 "sha": added.body_sha, "prefix": added.prefix, "file_existed": existed,
                 "category": item.category, "job": item.job,
+                "setup": crate::jobs::load(env, &item.job).ok().and_then(|j| j.setup),
                 "applied_at": timeutil::iso(timeutil::now_secs()),
                 "exclude": art,
             }));
@@ -295,7 +303,9 @@ pub fn remove(
             }
             Removed::Edited => kept.push(Kept {
                 path: file.clone(),
-                reason: format!("you changed the text of {target}: it stays, with its markers"),
+                reason: format!(
+                    "kept (edited by you): the lesson {target} stays as it is, with its markers"
+                ),
             }),
             Removed::Missing => {}
             Removed::Broken => kept.push(Kept {

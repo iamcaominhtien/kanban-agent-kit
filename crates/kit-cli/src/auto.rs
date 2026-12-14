@@ -429,11 +429,11 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
         }
         SetupsCmd::Remove { id, yes, lessons } => {
             let eng = engine(cli)?;
-            let mut ops: Vec<Op> = vec![Op::SetupRemove(SetupRemove { id: id.clone() })];
-            if *lessons {
-                let rec = setup::read_records(&eng.env)?
-                    .into_iter()
-                    .find(|r| r["id"] == id.as_str());
+            let rec = setup::read_records(&eng.env)?
+                .into_iter()
+                .find(|r| r["id"] == id.as_str());
+            // lessons come from this setup's jobs, or carry the setup's id themselves
+            let lesson_items: Vec<u64> = if *lessons {
                 let job_ids: Vec<String> = rec
                     .as_ref()
                     .and_then(|r| r["artifacts"].as_array().cloned())
@@ -442,16 +442,48 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
                     .filter(|a| a["kind"] == "job")
                     .filter_map(|a| a["job"].as_str().map(str::to_string))
                     .collect();
-                for it in inbox::list(&eng.env)?
+                kit_core::lesson::read_records(&eng.env)
                     .into_iter()
-                    .filter(|i| job_ids.contains(&i.job) && i.status == "applied")
+                    .filter(|l| {
+                        l["setup"] == id.as_str()
+                            || l["job"]
+                                .as_str()
+                                .is_some_and(|j| job_ids.iter().any(|x| x == j))
+                    })
+                    .filter_map(|l| l["item"].as_u64())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut ops: Vec<Op> = Vec::new();
+            if rec.is_some() {
+                ops.push(Op::SetupRemove(SetupRemove { id: id.clone() }));
+            } else if lesson_items.is_empty() {
+                // the same error as before: nothing by that name
+                ops.push(Op::SetupRemove(SetupRemove { id: id.clone() }));
+            }
+            for item in &lesson_items {
+                ops.push(Op::LessonRemove(kit_core::lesson::LessonRemove {
+                    item: *item,
+                }));
+            }
+            confirm_and_run(cli, &eng, &ops, "setup-remove", id, "", *yes)?;
+            if !cli.dry_run {
+                let still = kit_core::lesson::read_records(&eng.env);
+                for item in lesson_items
+                    .into_iter()
+                    .filter(|n| !still.iter().any(|l| l["item"] == *n))
                 {
-                    ops.push(Op::LessonRemove(kit_core::lesson::LessonRemove {
-                        item: it.id,
-                    }));
+                    let _ = inbox::update(&eng.env, item, |i| {
+                        if i.status == "applied" {
+                            i.status = "removed".into();
+                            i.note = "taken out of its file with its setup".into();
+                        }
+                        Ok(())
+                    });
                 }
             }
-            confirm_and_run(cli, &eng, &ops, "setup-remove", id, "", *yes)
+            Ok(())
         }
         SetupsCmd::Purge { yes } => {
             let env = env()?;

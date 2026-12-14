@@ -903,3 +903,70 @@ fn the_hook_passes_the_repository_of_the_commit_not_the_one_it_was_installed_fro
         "{hook}"
     );
 }
+
+fn two_lessons(w: &W) {
+    w.install(&learner_setup(w));
+    session(
+        w,
+        "s1",
+        30,
+        &[("user", "Always use pnpm here"), ("assistant", "ok")],
+    );
+    session(
+        w,
+        "s2",
+        29,
+        &[("user", "Keep answers short please"), ("assistant", "ok")],
+    );
+    let r1 = envelope(
+        json!({"records":[{"kind":"preference","summary":"s","lesson":"pnpm","quote":"Keep answers short please","turn":1,"explicit":true}]}),
+    );
+    let r2 = envelope(
+        json!({"records":[{"kind":"preference","summary":"s","lesson":"pnpm","quote":"Always use pnpm here","turn":1,"explicit":true}]}),
+    );
+    let s2 = envelope(json!({"proposals":[
+        {"kind":"add","category":"personal-project","text":"Use pnpm.","why":"w","evidence":[{"session":"s1","turn":1}]},
+        {"kind":"add","category":"personal-project","text":"Keep it short.","why":"w","evidence":[{"session":"s2","turn":1}]}]}));
+    for (i, t) in [r2, r1, s2].iter().enumerate() {
+        fs::write(w.root().join(format!("claude.out.{}", i + 1)), t).unwrap();
+    }
+    w.ok(&["jobs", "run", "daily-learn", "--yes"]);
+}
+
+#[test]
+fn a_file_you_had_empty_is_not_deleted_when_the_lessons_in_it_are_forgotten() {
+    let w = W::new();
+    fs::write(w.sb.proj().join("CLAUDE.local.md"), "").unwrap();
+    two_lessons(&w);
+    w.ok(&["inbox", "apply", "1", "--yes"]);
+    w.ok(&["inbox", "apply", "2", "--yes"]);
+    w.ok(&["inbox", "forget", "1", "--yes"]);
+    w.ok(&["inbox", "forget", "2", "--yes"]);
+    assert!(
+        w.sb.proj().join("CLAUDE.local.md").exists(),
+        "the empty file was yours"
+    );
+    assert_eq!(
+        fs::read_to_string(w.sb.proj().join("CLAUDE.local.md")).unwrap(),
+        ""
+    );
+}
+
+#[test]
+fn the_further_command_after_a_setup_is_gone_takes_its_lessons_out() {
+    let w = W::new();
+    two_lessons(&w);
+    w.ok(&["inbox", "apply", "1", "--yes"]);
+    w.ok(&["inbox", "apply", "2", "--yes"]);
+    let o = w.ok(&["setups", "remove", "daily-learn", "--yes"]);
+    assert!(o.contains("2 approved lesson"), "{o}");
+    assert!(o.contains("setups remove daily-learn --lessons"), "{o}");
+    assert!(w.sb.proj().join("CLAUDE.local.md").exists());
+    w.ok(&["setups", "remove", "daily-learn", "--lessons", "--yes"]);
+    assert!(
+        !w.sb.proj().join("CLAUDE.local.md").exists(),
+        "the file the kit made goes with its last lesson"
+    );
+    let list = w.ok(&["inbox", "list", "--all"]);
+    assert!(list.matches("removed").count() == 2, "{list}");
+}
