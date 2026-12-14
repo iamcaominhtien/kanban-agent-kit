@@ -8,9 +8,10 @@ pull requests (see CONTRIBUTING.md).
 
 ### Added
 
-- **jobs:** Setups, jobs, an inbox and a learner with CLI and TUI, and a wiki in the CLI ([#12](https://github.com/iamcaominhtien/kanban-agent-kit/pull/12))
+- **kk-ship:** One bounded loop with related tests only, PR and CI steps ([#13](https://github.com/iamcaominhtien/kanban-agent-kit/pull/13))
 
-  New: `kanban-kit setups`, `jobs`, `inbox` and `wiki` commands and the Jobs and Inbox tabs of the TUI. Set up a job (convert changed documents on commit, or let the learner propose lessons from your Claude Code sessions), see what it costs, and approve what it writes one proposal at a time. `kanban-kit setups install daily-learn` installs the learner; `/kk-setup` helps you write other setups; the `session-tick` bundle tells you at session start how many proposals wait. `kanban-kit wiki` catalogs and searches your documents (diacritics do not matter) and distills short pages with a model. Nothing is written before you see it, and everything the kit adds can be removed again. See `docs/usage.md`.
+  - `lean-agents` 2.3.0: `kk-ship` runs one bounded loop. The user approves the plan only, test cases are written from it while the build runs, the advisor reviews before the testers, at most two tester rounds, only the tests related to a change are run, and the loop now includes the pull request and CI. The two tester agents reuse their own test driver and no longer guess names. Upgrade with `kanban-kit install lean-agents --scope user` (or the scope you installed it at).
+  - `end-check` 1.1.0: a reply that ends while waiting for a background agent, task or CI run it started is no longer sent back. Upgrade with `kanban-kit install end-check --scope user`.
 
 ## [0.6.0] - 2026-12-13
 

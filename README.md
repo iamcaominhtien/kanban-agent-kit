@@ -51,7 +51,7 @@ Three options aimed at an agent that asks permission to finish its own work. All
 
 - **`finish-rule`**: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, real choices and facts only you have, and to show evidence per requirement before it says a task is done.
 - **`ownership`**: a rule file with one sentence that makes the agent act as owner of the codebase. Anthropic reports that this changes behaviour (duplicated code is combined, extra tests and notes appear, summaries can miss small changes). At user scope it applies to every project. Your instructions and rules files still come first.
-- **`end-check`**: a `Stop` hook of kind `prompt`. After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work that was already part of the task (3 of 9 in a small test; 4 of 4 normal endings let through). It adds one extra model call and up to 30 seconds per reply, at user scope runs in every session (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
+- **`end-check`**: a `Stop` hook of kind `prompt`. After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work that was already part of the task (3 of 9 in a small test of version 1.0.0; 4 of 4 normal endings let through). It adds one extra model call and up to 30 seconds per reply, at user scope runs in every session (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
 
 ## Safety
 
