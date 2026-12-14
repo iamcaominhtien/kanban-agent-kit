@@ -121,21 +121,27 @@ fn one_line(s: &str, max: usize) -> String {
 
 /// Does `rel` exist under `root` with exactly this spelling? (`exists()` says yes for
 /// `Guide.md` when `guide.md` is there on a disk that ignores case.)
-fn exists_exact(root: &Path, rel: &str) -> bool {
+/// `None` when a folder on the way cannot be listed: then nobody knows, and nothing is removed.
+fn exists_exact(root: &Path, rel: &str) -> Option<bool> {
     let mut cur = root.to_path_buf();
     for part in Path::new(rel).components() {
         let want = part.as_os_str();
         let found = std::fs::read_dir(&cur)
-            .into_iter()
-            .flatten()
+            .ok()?
             .flatten()
             .any(|e| e.file_name() == want);
         if !found {
-            return false;
+            return Some(false);
         }
         cur.push(want);
     }
-    true
+    Some(true)
+}
+
+/// Does another source of the index point at this page?
+fn page_shared(idx: &BTreeMap<String, Value>, page: &str, except: &str) -> bool {
+    idx.iter()
+        .any(|(k, v)| k != except && v["page"].as_str() == Some(page))
 }
 
 /// A page path from the index is used only if it is `pages/<slug>.md`.
@@ -465,11 +471,11 @@ fn ensure_repo(dir: &Path) -> std::result::Result<(), String> {
         git(dir, &["config", "user.name", "kanban-kit"])?;
         git(dir, &["config", "user.email", "kanban-kit@localhost"])?;
     }
-    // the catalog is made by `wiki catalog` and is not part of a run
-    let ig = dir.join(".gitignore");
-    if !ig.exists() {
-        std::fs::write(&ig, "catalog.json\n*.tmp\n").map_err(|e| e.to_string())?;
-        // its own commit, so that taking back a run never takes the ignore list away
+    // the catalog is made by `wiki catalog` and is not part of a run; the ignore list has a
+    // commit of its own, so that taking back a run never takes it away
+    if git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+        std::fs::write(dir.join(".gitignore"), "catalog.json\n*.tmp\n")
+            .map_err(|e| e.to_string())?;
         git(dir, &["add", ".gitignore"])?;
         git(dir, &["commit", "-q", "-m", "wiki: start"])?;
     }
@@ -497,12 +503,10 @@ pub fn undo(env: &Env) -> Result<String> {
             "another `wiki` run is going on: wait for it".into(),
         ));
     };
+    // what a run that stopped midway left is a run of its own, and the newest one to take back
     let dirty = git(&dir, &["status", "--porcelain"]).map_err(KitError::Io)?;
     if !dirty.is_empty() {
-        return Err(KitError::User(format!(
-            "the pages folder has changes that are not committed (a run that stopped midway?): look at `git -C {} status`",
-            dir.display()
-        )));
+        commit(&dir, "distill: leftover of an unfinished run").map_err(KitError::Io)?;
     }
     let log = git(&dir, &["log", "--format=%H%x1f%s%x1f%b%x1e"]).unwrap_or_default();
     let mut runs: Vec<(String, String)> = Vec::new();
@@ -532,7 +536,7 @@ pub fn undo(env: &Env) -> Result<String> {
         let _ = git(&dir, &["revert", "--abort"]);
         let why = e.lines().next().unwrap_or("").to_string();
         return Err(KitError::Conflict(format!(
-            "could not take back `{subject}`: a later run changed the same files ({why}). Nothing was changed; take back the later run first, or look at `git -C {} log`",
+            "could not take back `{subject}`: a commit made by hand after it changed the same files ({why}). Nothing was changed. Look at `git -C {} log`, and take that commit back with git yourself first",
             dir.display()
         )));
     }
@@ -615,29 +619,44 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                 // document at the old path can never take it over
                 let new_page = format!("pages/{}.md", slug(&f.path));
                 let (pp, np) = (wdir.join(&page), wdir.join(&new_page));
-                if let Ok(t) = std::fs::read_to_string(&pp) {
+                let moved = if let Ok(t) = std::fs::read_to_string(&pp) {
                     let t = t.replacen(
                         &format!("source: {}\n", one_line(&from, 300)),
                         &format!("source: {}\n", one_line(&f.path, 300)),
                         1,
                     );
-                    if std::fs::write(&np, t).is_ok() {
-                        if np != pp {
-                            let _ = std::fs::remove_file(&pp);
-                        }
-                        v["page"] = json!(new_page);
+                    std::fs::write(&np, t).is_ok()
+                } else {
+                    // a run that stopped after the move: the new page is already there
+                    np.is_file()
+                };
+                if moved {
+                    if np != pp && !page_shared(&idx, &page, &f.path) {
+                        let _ = std::fs::remove_file(&pp);
                     }
+                    v["page"] = json!(new_page);
+                } else {
+                    // no page to follow: the document is distilled again
+                    v = json!({"sha": "", "page": null});
+                    rep.notes.push(format!(
+                        "{}: its page was missing, so it is distilled again",
+                        f.path
+                    ));
+                    idx.insert(f.path.clone(), v);
+                    continue;
                 }
             }
             idx.insert(f.path.clone(), v);
             rep.renamed += 1;
-        } else if exists_exact(root, &from) {
+        } else if exists_exact(root, &from) != Some(false) {
             rep.notes.push(format!(
-                "{from}: still there but not in the catalog (too big, unreadable or past the file limit): its page is kept"
+                "{from}: still there, or its folder cannot be listed, but it is not in the catalog (too big, unreadable, a link or past the file limit): its page is kept"
             ));
         } else if let Some(v) = idx.remove(&from) {
             if let Some(page) = valid_page(&v) {
-                let _ = std::fs::remove_file(wdir.join(page));
+                if !page_shared(&idx, page, &from) {
+                    let _ = std::fs::remove_file(wdir.join(page));
+                }
             }
             rep.removed += 1;
         }
@@ -805,7 +824,9 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                 }
                 // an older page of this document no longer matches what it says
                 if let Some(old) = idx.get(&e.path).and_then(valid_page) {
-                    let _ = std::fs::remove_file(wdir.join(old));
+                    if !page_shared(&idx, old, &e.path) {
+                        let _ = std::fs::remove_file(wdir.join(old));
+                    }
                 }
                 if lines.is_empty() {
                     rep.notes.push(format!(
@@ -827,6 +848,15 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
                     one_line(&e.title, 200),
                     lines.join("\n")
                 );
+                // no other source may keep a pointer to this file: it is distilled again
+                let others: Vec<String> = idx
+                    .iter()
+                    .filter(|(k, v)| **k != e.path && v["page"].as_str() == Some(page.as_str()))
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                for k in others {
+                    idx.insert(k, json!({"sha": "", "page": null}));
+                }
                 let pp = wdir.join(&page);
                 let wrote = std::fs::create_dir_all(pp.parent().expect("has a parent"))
                     .and_then(|_| std::fs::write(&pp, text));
@@ -930,9 +960,10 @@ mod tests {
         let root = d.path().join("proj");
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::write(root.join("docs/Guide.md"), "x").unwrap();
-        assert!(exists_exact(&root, "docs/Guide.md"));
-        assert!(!exists_exact(&root, "docs/guide.md"));
-        assert!(!exists_exact(&root, "docs/other.md"));
+        assert_eq!(exists_exact(&root, "docs/Guide.md"), Some(true));
+        assert_eq!(exists_exact(&root, "docs/guide.md"), Some(false));
+        assert_eq!(exists_exact(&root, "docs/other.md"), Some(false));
+        assert_eq!(exists_exact(&root, "docs/Guide.md/x"), None);
     }
 
     #[test]

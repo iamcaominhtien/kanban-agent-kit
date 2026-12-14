@@ -2237,7 +2237,7 @@ fn decomposed_text_is_kept_readable_and_a_quote_of_marks_alone_keeps_nothing() {
     wiki_doc(
         &w,
         "docs/a.md",
-        "# Cafe\nCafe\u{301} au lait is served daily at nine.\n",
+        "# Cafe\n    indented code\nCafe\u{301} au lait is served daily at nine.\n",
     );
     canned(
         &w,
@@ -2292,4 +2292,100 @@ fn an_unreadable_file_or_a_missing_folder_is_handled_the_same_way_everywhere() {
     assert_eq!(o.status.code(), Some(2));
     let v: Value = serde_json::from_str(so(&o).trim()).unwrap();
     assert_eq!(v["started"], false);
+}
+
+#[test]
+fn a_page_that_went_missing_is_distilled_again_and_a_new_document_never_shares_a_page() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    one_sentence(
+        &w,
+        1,
+        "Run it first.",
+        "The installer must run first, always.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    fs::rename(
+        w.sb.proj().join("docs/a.md"),
+        w.sb.proj().join("docs/archive-a.md"),
+    )
+    .unwrap();
+    // a run that was killed after it moved the page, or a page deleted by hand
+    for e in fs::read_dir(wiki_dir_of(&w).join("pages"))
+        .unwrap()
+        .flatten()
+    {
+        fs::remove_file(e.path()).unwrap();
+    }
+    one_sentence(
+        &w,
+        2,
+        "Run it first.",
+        "The installer must run first, always.",
+    );
+    let o = w.ok(&["wiki", "distill", "--yes"]);
+    assert!(o.contains("distilled again"), "{o}");
+    assert_eq!(call_count(&w), "2");
+    wiki_doc(
+        &w,
+        "docs/a.md",
+        "# New\nBackups are kept for twenty days here.\n",
+    );
+    one_sentence(
+        &w,
+        3,
+        "Backups last twenty days.",
+        "Backups are kept for twenty days here.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    let pages = w.ok(&["wiki", "pages"]);
+    let first = |src: &str| {
+        pages
+            .lines()
+            .find(|l| l.ends_with(src))
+            .unwrap_or_default()
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_ne!(first("docs/a.md"), first("docs/archive-a.md"), "{pages}");
+    fs::remove_file(w.sb.proj().join("docs/archive-a.md")).unwrap();
+    w.ok(&["wiki", "distill", "--yes"]);
+    assert!(w.ok(&["wiki", "pages"]).contains("docs/a.md"));
+    assert!(w
+        .ok(&["wiki", "search", "--pages", "backups"])
+        .contains("Backups"));
+}
+
+#[test]
+fn an_unreadable_folder_keeps_its_pages_and_undo_takes_what_a_killed_run_left() {
+    let w = W::new();
+    wiki_doc(
+        &w,
+        "docs/sub/a.md",
+        "# Alpha\nThe installer must run first, always.\n",
+    );
+    one_sentence(
+        &w,
+        1,
+        "Run it first.",
+        "The installer must run first, always.",
+    );
+    w.ok(&["wiki", "distill", "--yes"]);
+    let sub = w.sb.proj().join("docs/sub");
+    Command::new("chmod").arg("000").arg(&sub).status().unwrap();
+    let o = w.ok(&["wiki", "distill", "--yes"]);
+    Command::new("chmod").arg("755").arg(&sub).status().unwrap();
+    assert!(!o.contains("removed with their document"), "{o}");
+    assert!(w.ok(&["wiki", "pages"]).contains("docs/sub/a.md"));
+    // a file a killed run left in the pages folder: undo takes it back, no new run needed
+    let stray = wiki_dir_of(&w).join("pages/stray.md");
+    fs::write(&stray, "half\n").unwrap();
+    w.ok(&["wiki", "undo"]);
+    assert!(!stray.exists());
 }
