@@ -1221,3 +1221,29 @@ fn a_later_block_of_the_same_message_does_not_close_a_call() {
     let rows = report::sessions(&refreshed(d.path()), "2026-11-02T00:00:00Z", 120);
     assert_eq!(rows[0].ended_cleanly, Some(false));
 }
+
+/// Advisor round 4: a tool id longer than 80 characters is closed by its result (both sides are cut alike).
+#[test]
+fn a_long_tool_id_is_closed_by_its_result() {
+    let d = tempfile::tempdir().unwrap();
+    let long = "x".repeat(100);
+    let text = raw_assistant(
+        "s",
+        "m2",
+        "2026-11-01T10:00:02Z",
+        "",
+        "claude-sonnet-4-6",
+        r#"[{"type":"text","text":"done"}]"#,
+    );
+    write(
+        d.path(),
+        "-p/s.jsonl",
+        &[
+            tool_use_line("s", "m1", "2026-11-01T10:00:00Z", &long),
+            tool_result_line("s", "2026-11-01T10:00:01Z", &long),
+            text,
+        ],
+    );
+    let rows = report::sessions(&refreshed(d.path()), "2026-11-02T00:00:00Z", 120);
+    assert_eq!(rows[0].ended_cleanly, Some(true));
+}
