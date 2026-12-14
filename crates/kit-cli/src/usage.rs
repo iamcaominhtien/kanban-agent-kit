@@ -1,0 +1,498 @@
+//! `kanban-kit usage`: the data layer of the monitor app, as text or `--json`.
+
+use kit_core::KitError;
+use kit_usage::index::Index;
+use kit_usage::report;
+use serde_json::json;
+use std::path::PathBuf;
+
+#[derive(clap::Args)]
+pub struct UsageArgs {
+    #[command(subcommand)]
+    pub what: UsageCmd,
+    /// Folder of transcripts (default ~/.claude/projects)
+    #[arg(long, global = true)]
+    pub projects: Option<PathBuf>,
+    /// Where the index is kept (default ~/.claude/kanban-kit/usage-index.json)
+    #[arg(long, global = true)]
+    pub index: Option<PathBuf>,
+    /// Read the transcripts and keep nothing on disk
+    #[arg(long, global = true)]
+    pub no_index: bool,
+    /// Also list sessions that ran in a temp or scratch folder
+    #[arg(long, global = true)]
+    pub include_sandbox: bool,
+}
+
+#[derive(clap::Subcommand)]
+pub enum UsageCmd {
+    /// One row per session
+    Sessions,
+    /// Loaded items (skills, MCP servers, plugins, ...) against what the transcripts called
+    Loaded,
+    /// Automation, friction and hook rates computed from the transcripts
+    Insights,
+    /// Start context per run: `context`, `context --save LABEL`, `context --compare A B`, `context --limit N`
+    Context {
+        /// Store the current start context as a run with this label
+        #[arg(long)]
+        save: Option<String>,
+        /// Compare two stored runs by id
+        #[arg(long, num_args = 2, value_names = ["A", "B"])]
+        compare: Option<Vec<u32>>,
+        /// Set the start-context limit in tokens
+        #[arg(long)]
+        limit: Option<u64>,
+    },
+    /// AI estimates of satisfaction and outcome: opt-in, cost shown first, only labels stored
+    Ai {
+        #[command(subcommand)]
+        what: AiCmd,
+    },
+    /// Totals grouped by project, model, day or agent
+    Report {
+        #[arg(long, value_enum, default_value = "model")]
+        by: By,
+    },
+}
+
+#[derive(clap::Subcommand)]
+pub enum AiCmd {
+    /// What a run on N unlabelled sessions would cost; runs nothing
+    Quote {
+        #[arg(long, default_value_t = 20)]
+        n: usize,
+        #[arg(long, default_value = "haiku")]
+        model: String,
+    },
+    /// Label up to N sessions with `claude -p`. Needs the opt-in in Settings and --yes; spends money.
+    Run {
+        #[arg(long, default_value_t = 20)]
+        n: usize,
+        #[arg(long, default_value = "haiku")]
+        model: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Compare the AI labels with a hand-labelled file ({"<session id>": {"satisfaction": "...", "outcome": "..."}})
+    Agree { hand: PathBuf },
+}
+
+#[derive(Clone, clap::ValueEnum)]
+pub enum By {
+    Project,
+    Model,
+    Day,
+    Agent,
+}
+
+fn io(e: std::io::Error) -> KitError {
+    KitError::Io(e.to_string())
+}
+
+pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), KitError> {
+    let home =
+        kit_core::paths::home_dir().ok_or_else(|| KitError::User("HOME is not set".into()))?;
+    let root = a
+        .projects
+        .clone()
+        .unwrap_or_else(|| home.join(".claude/projects"));
+    let idx_path = a
+        .index
+        .clone()
+        .unwrap_or_else(|| home.join(".claude/kanban-kit/usage-index.json"));
+    if root.is_file() {
+        return Err(KitError::User(format!(
+            "{} is a file, not a folder of transcripts. Pass the folder with --projects.",
+            root.display()
+        )));
+    }
+    if a.projects.is_some() && !root.exists() {
+        return Err(KitError::User(format!(
+            "{} does not exist. Pass the folder that holds the transcripts (one folder per project, for example ~/.claude/projects) with --projects.",
+            root.display()
+        )));
+    }
+    // how many project folders there are; 0 for a missing default folder or an empty one
+    let projects_found = std::fs::read_dir(&root)
+        .map(|d| d.flatten().filter(|e| e.path().is_dir()).count())
+        .unwrap_or(0);
+    let mut idx = if a.no_index {
+        Index {
+            version: kit_usage::index::INDEX_VERSION,
+            ..Default::default()
+        }
+    } else {
+        Index::load(&idx_path)
+    };
+    let stats = idx.refresh(&root).map_err(io)?;
+    if !a.no_index {
+        idx.save(&idx_path).map_err(io)?;
+    }
+    match &a.what {
+        UsageCmd::Sessions => {
+            let now = now_iso();
+            let all = report::sessions(&idx, &now, 120);
+            let total = all.len();
+            let rows: Vec<_> = all
+                .into_iter()
+                .filter(|r| a.include_sandbox || !r.sandbox)
+                .collect();
+            if json_out {
+                let v = json!({ "schema": 1, "projects_path": root.display().to_string(), "projects_found": projects_found, "shown": rows.len(), "total": total, "hidden_sandbox": total - rows.len(), "orphan_subagents": report::orphan_subagents(&idx), "unreadable_files": stats.files_unreadable, "refresh": {"files": stats.files_seen, "bytes_read": stats.bytes_read}, "sessions": rows });
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else {
+                println!(
+                    "{} of {} sessions ({} sandbox hidden)",
+                    rows.len(),
+                    total,
+                    total - rows.len()
+                );
+                if stats.files_unreadable > 0 {
+                    println!(
+                        "{} transcript file(s) could not be read and are not counted",
+                        stats.files_unreadable
+                    );
+                }
+                for r in rows.iter().take(50) {
+                    let cost = match (r.cost.usd, r.cost.source) {
+                        (Some(u), "estimate") => format!("est. ${u:.2}"),
+                        (Some(u), _) => format!("${u:.2}"),
+                        (None, "pending") => "pending".into(),
+                        (None, "unknown") => kit_usage::NOT_PRICED.into(),
+                        _ => "not recorded".into(),
+                    };
+                    println!(
+                        "{}  {:>12} tokens  {:>12}  {}",
+                        r.session_id,
+                        r.tokens.total(),
+                        cost,
+                        r.models.join(",")
+                    );
+                }
+            }
+        }
+        UsageCmd::Loaded => {
+            let items = crate::cli::engine(cli)?.items(cli.scope())?;
+            let rows = kit_usage::loaded::loaded_vs_used(&items, &idx);
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&json!({ "schema": 1, "loaded": rows.len(), "unused": rows.iter().filter(|r| r.used == 0).count(), "items": rows })).unwrap());
+            } else {
+                for r in &rows {
+                    println!(
+                        "{:<8} {:<40} loaded ~{:>6} tokens, called {}",
+                        r.kind, r.name, r.est_tokens, r.used
+                    );
+                }
+            }
+        }
+        UsageCmd::Insights => {
+            let i = kit_usage::insights::compute(&idx, a.include_sandbox);
+            if json_out {
+                let ai_state = if ai_enabled(&home) {
+                    "no_labels"
+                } else {
+                    "ai_off"
+                };
+                let mut v = serde_json::to_value(&i).unwrap();
+                v["schema"] = json!(1);
+                v["satisfaction"] = serde_json::Value::Null;
+                v["outcome"] = serde_json::Value::Null;
+                v["ai"] = json!(ai_state);
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else {
+                let f =
+                    |v: Option<f64>| v.map_or("not recorded".to_string(), |x| format!("{x:.1}"));
+                println!("automation: {} tool calls per prompt", f(i.automation));
+                println!(
+                    "friction: {} errors and failed hooks per 100 tool calls",
+                    f(i.friction_per_100)
+                );
+                println!("hooks: {} ok, {} failed", i.hooks_ok, i.hooks_failed);
+            }
+        }
+        UsageCmd::Context {
+            save,
+            compare,
+            limit,
+        } => {
+            let path = home.join(".claude/kanban-kit/start-context-runs.json");
+            let mut store = kit_usage::runs::RunStore::load(&path);
+            if let Some(l) = limit {
+                store.set_limit(*l).map_err(KitError::User)?;
+            }
+            if let Some(label) = save {
+                let r =
+                    kit_core::context::report(&crate::cli::engine(cli)?, cli.scope(), &[], None)?;
+                let pieces = r
+                    .pieces
+                    .iter()
+                    .filter(|p| p.enabled)
+                    .map(|p| kit_usage::runs::Piece {
+                        kind: p.kind.clone(),
+                        name: p.name.clone(),
+                        tokens: p.tokens,
+                    })
+                    .collect();
+                let id = store.add(&now_iso(), label, r.now.tokens, &r.method, pieces);
+                println!("saved run {id}");
+            }
+            if save.is_some() || limit.is_some() {
+                store.save(&path).map_err(io)?;
+            }
+            let out = match compare {
+                Some(ab) => {
+                    json!({ "schema": 1, "limit": store.limit, "comparison": store.compare(ab[0], ab[1]).ok_or_else(|| KitError::User(format!("no run {} or {}: list them with `usage context`", ab[0], ab[1])))? })
+                }
+                None => {
+                    json!({ "limit": store.limit, "runs": store.runs.iter().map(|r| json!({"id": r.id, "at": r.at, "label": r.label, "tokens": r.tokens, "over_limit": store.limit_state(r.tokens).over})).collect::<Vec<_>>() })
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&out).unwrap());
+        }
+        UsageCmd::Ai { what } => ai(&home, &root, &idx, what)?,
+        UsageCmd::Report { by } => {
+            let t = report::totals(&idx, a.include_sandbox);
+            let c = report::cost_totals(&idx, &now_iso(), 120, a.include_sandbox);
+            let (name, m, cm) = match by {
+                By::Project => ("project", &t.by_project, &c.by_project),
+                By::Model => ("model", &t.by_model, &c.by_model),
+                By::Day => ("day", &t.by_day, &c.by_day),
+                By::Agent => ("agent", &t.by_agent, &c.by_agent),
+            };
+            if json_out {
+                // every group of the cost split also has tokens, and the other way round
+                let mut groups = serde_json::Map::new();
+                for (k, v) in m {
+                    let mut g = serde_json::to_value(v).unwrap();
+                    if let Some(cost) = cm.get(k) {
+                        g["cost_usd"] = json!(cost.cost_usd);
+                        g["cost_source"] = json!(cost.cost_source);
+                    } else {
+                        g["cost_usd"] = json!(null);
+                        g["cost_source"] = json!("unknown");
+                    }
+                    groups.insert(k.clone(), g);
+                }
+                for (k, cost) in cm.iter().filter(|(k, _)| !m.contains_key(*k)) {
+                    let mut g = serde_json::to_value(kit_usage::ModelTotals::default()).unwrap();
+                    g["cost_usd"] = json!(cost.cost_usd);
+                    g["cost_source"] = json!(cost.cost_source);
+                    groups.insert(k.clone(), g);
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({ "schema": 1, "by": name, "groups": groups })
+                    )
+                    .unwrap()
+                );
+            } else {
+                for (k, v) in m {
+                    let cost = match cm.get(k).and_then(|c| c.cost_usd) {
+                        Some(u) => format!("${u:.2}"),
+                        None => kit_usage::NOT_PRICED.to_string(),
+                    };
+                    println!(
+                        "{k}: {} tokens, {cost} (in {} out {} cache read {} cache write {})",
+                        v.total(),
+                        v.input,
+                        v.output,
+                        v.cache_read,
+                        v.cache_write()
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn now_iso() -> String {
+    let s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
+    // civil from days (Howard Hinnant)
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// File name of the monitor window binary.
+pub const APP_BIN: &str = if cfg!(windows) {
+    "kanban-kit-app.exe"
+} else {
+    "kanban-kit-app"
+};
+
+/// Where the window binary is: next to this program, else on PATH.
+pub fn find_app() -> Option<PathBuf> {
+    // the real file, so a symlinked `kanban-kit` still finds the app that sits next to the real one
+    let beside = std::env::current_exe()
+        .ok()
+        .map(|e| e.canonicalize().unwrap_or(e))
+        .and_then(|e| e.parent().map(|d| d.join(APP_BIN)))
+        .filter(|p| p.is_file());
+    beside.or_else(|| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|d| d.join(APP_BIN))
+                .find(|p| p.is_file())
+        })
+    })
+}
+
+/// Start the monitor window and return at once. `extra` is passed on (for example `--sample`).
+pub fn open_app(extra: &[String]) -> Result<u32, KitError> {
+    let bin = find_app().ok_or_else(|| {
+        KitError::User(format!("{APP_BIN} was not found next to kanban-kit or on PATH. It is a separate program: install it, or put it in the folder where kanban-kit is."))
+    })?;
+    let child = std::process::Command::new(&bin)
+        .args(extra)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| KitError::Io(format!("could not start {}: {e}", bin.display())))?;
+    Ok(child.id())
+}
+
+#[derive(clap::Args)]
+pub struct AppArgs {
+    /// Passed on to the window, for example `--sample` or `--projects DIR`
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    pub args: Vec<String>,
+}
+
+pub fn run_app(a: &AppArgs, json_out: bool) -> Result<(), KitError> {
+    let pid = open_app(&a.args)?;
+    if json_out {
+        println!("{}", serde_json::json!({ "started": true, "pid": pid }));
+    } else {
+        println!("started the usage monitor (pid {pid})");
+    }
+    Ok(())
+}
+
+fn ai_enabled(home: &std::path::Path) -> bool {
+    std::fs::read(home.join(".claude/kanban-kit/usage-settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v.get("ai_enabled").and_then(|x| x.as_bool()))
+        .unwrap_or(false)
+}
+
+fn ai(
+    home: &std::path::Path,
+    root: &std::path::Path,
+    idx: &Index,
+    what: &AiCmd,
+) -> Result<(), KitError> {
+    use kit_usage::ai::{self, Labels};
+    let labels_path = home.join(".claude/kanban-kit/ai-labels.json");
+    let mut labels: Labels = std::fs::read(&labels_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let today = &now_iso()[..10];
+    let todo = |n: usize| -> Vec<(String, std::path::PathBuf)> {
+        idx.files
+            .iter()
+            .filter(|(_, e)| {
+                !e.agg.is_subagent
+                    && !e.deleted
+                    && !e.agg.session_id.is_empty()
+                    && !labels.by_session.contains_key(&e.agg.session_id)
+                    && !report::is_sandbox(e.agg.cwd.as_deref())
+            })
+            .take(n)
+            .map(|(k, e)| (e.agg.session_id.clone(), root.join(k)))
+            .collect()
+    };
+    match what {
+        AiCmd::Quote { n, model } => {
+            let t = todo(*n);
+            let full = if model == "haiku" {
+                "claude-haiku-5-5"
+            } else {
+                model.as_str()
+            };
+            let q = ai::quote(t.len(), ai::TOKENS_PER_SESSION, full, today);
+            println!("{}", serde_json::to_string_pretty(&json!({ "opt_in": ai_enabled(home), "model": full, "quote": q, "sends": ai::WHAT_IS_SENT, "note": "estimate; nothing was run" })).unwrap());
+        }
+        AiCmd::Run { n, model, yes } => {
+            ai::require_opt_in(&ai::AiSettings {
+                enabled: ai_enabled(home),
+            })
+            .map_err(KitError::User)?;
+            if !yes {
+                return Err(KitError::User(
+                    "This spends money. Run `usage ai quote` first, then add --yes.".into(),
+                ));
+            }
+            let backend = |prompt: &str| -> Result<String, String> {
+                let out = std::process::Command::new("claude")
+                    .args(["-p", "--model", model, prompt])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .map_err(|e| format!("could not start `claude`: {e}"))?;
+                if out.status.success() {
+                    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+                } else {
+                    Err(format!(
+                        "`claude -p` failed (billing or login?): {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ))
+                }
+            };
+            let (mut done, mut failed) = (0, 0);
+            for (sid, path) in todo(*n) {
+                let bytes = std::fs::read(&path).map_err(io)?;
+                match ai::label_one(&backend, &bytes, model, today) {
+                    Ok(l) => {
+                        labels.by_session.insert(sid, l);
+                        done += 1;
+                    }
+                    Err(e) if e.contains("failed (billing or login") => {
+                        return Err(KitError::Io(e))
+                    }
+                    Err(_) => failed += 1,
+                }
+            }
+            kit_usage::write_keeping_backup(
+                &labels_path,
+                &serde_json::to_vec_pretty(&labels).unwrap(),
+            )
+            .map_err(io)?;
+            println!(
+                "{}",
+                json!({ "labelled": done, "unreadable_answers": failed })
+            );
+        }
+        AiCmd::Agree { hand } => {
+            let h: Labels = serde_json::from_slice(&std::fs::read(hand).map_err(io)?)
+                .map_err(|e| KitError::User(format!("{}: {e}", hand.display())))?;
+            let r = ai::agreement(&labels, &h);
+            println!(
+                "{}",
+                json!({ "agreement": r.map(|x| x.0), "sessions_compared": r.map(|x| x.1) })
+            );
+        }
+    }
+    Ok(())
+}

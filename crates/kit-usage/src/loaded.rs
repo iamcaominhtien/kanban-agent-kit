@@ -1,0 +1,168 @@
+//! Loaded versus used: what the start context carries, against what the transcripts actually called.
+
+use crate::index::Index;
+use kit_core::{Item, Kind};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Row {
+    pub kind: &'static str,
+    pub name: String,
+    pub scope: String,
+    pub est_tokens: u64,
+    /// Times called in the sessions read. 0 here is a real zero: the item was loaded and never called.
+    pub used: u64,
+    /// Another loaded item spells the same in tool names (`my-server` and `my_server`): the count is shared, not exact.
+    pub ambiguous: bool,
+    pub controllable: String,
+}
+
+/// How a tool name spells an MCP server: `mcp__<server>__<tool>`, non-alphanumerics become `_`.
+fn mcp_key(server: &str) -> String {
+    server
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
+
+/// Calls per tool name, skill name and agent type over every transcript in the index.
+fn counts(
+    idx: &Index,
+) -> (
+    BTreeMap<String, u64>,
+    BTreeMap<String, u64>,
+    BTreeMap<String, u64>,
+) {
+    let (mut tools, mut skills, mut agents) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    for e in idx.files.values() {
+        for (k, v) in &e.agg.tools {
+            *tools.entry(k.clone()).or_default() += v;
+        }
+        for (k, v) in &e.agg.skills_used {
+            *skills.entry(k.clone()).or_default() += v;
+        }
+        for (k, v) in &e.agg.agent_types_used {
+            *agents.entry(k.clone()).or_default() += v;
+        }
+    }
+    (tools, skills, agents)
+}
+
+pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
+    let (tools, skills, agents) = counts(idx);
+    items
+        .iter()
+        .filter(|i| i.enabled)
+        .map(|i| {
+            let used = match i.kind {
+                // Exact name only: a plugin skill `plug:review` is not the local skill `review`.
+                Kind::Skill => skills.get(&i.name).copied().unwrap_or(0),
+                Kind::Mcp | Kind::Connector | Kind::Desktop => {
+                    let p = format!("mcp__{}__", mcp_key(&i.name));
+                    tools
+                        .iter()
+                        .filter(|(k, _)| k.starts_with(&p))
+                        .map(|(_, v)| v)
+                        .sum()
+                }
+                Kind::Plugin => {
+                    let sk: u64 = skills
+                        .iter()
+                        .filter(|(k, _)| k.starts_with(&format!("{}:", i.name)))
+                        .map(|(_, v)| v)
+                        .sum();
+                    let p = format!("mcp__plugin_{}_", mcp_key(&i.name));
+                    sk + tools
+                        .iter()
+                        .filter(|(k, _)| k.starts_with(&p))
+                        .map(|(_, v)| v)
+                        .sum::<u64>()
+                }
+                Kind::Agent => agents.get(&i.name).copied().unwrap_or(0),
+                Kind::Tool => tools.get(&i.name).copied().unwrap_or(0),
+            };
+            let key = mcp_key(&i.name);
+            let ambiguous = matches!(
+                i.kind,
+                Kind::Mcp | Kind::Connector | Kind::Desktop | Kind::Plugin
+            ) && items
+                .iter()
+                .filter(|o| {
+                    o.enabled && o.kind == i.kind && mcp_key(&o.name) == key && o.name != i.name
+                })
+                .count()
+                > 0;
+            Row {
+                ambiguous,
+                kind: i.kind.as_str(),
+                name: i.name.clone(),
+                scope: i.scope.clone(),
+                est_tokens: i.est_tokens,
+                used,
+                controllable: i.controllable.clone(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::Entry;
+
+    fn item(kind: Kind, name: &str) -> Item {
+        Item {
+            kind,
+            name: name.into(),
+            source: String::new(),
+            scope: "user".into(),
+            enabled: true,
+            est_tokens: 100,
+            est_source: String::new(),
+            controllable: "yes".into(),
+            note: None,
+        }
+    }
+
+    #[test]
+    fn loaded_items_that_were_never_called_show_a_real_zero() {
+        let mut idx = Index::default();
+        let mut e = Entry::default();
+        e.agg.tools.insert("mcp__kanban__ticket".into(), 4);
+        e.agg.skills_used.insert("kk-ship".into(), 2);
+        e.agg.skills_used.insert("engineering:debug".into(), 1);
+        idx.files.insert("p/a.jsonl".into(), e);
+        let rows = loaded_vs_used(
+            &[
+                item(Kind::Mcp, "kanban"),
+                item(Kind::Mcp, "computer-use"),
+                item(Kind::Skill, "kk-ship"),
+                item(Kind::Skill, "engineering:debug"),
+                item(Kind::Skill, "debug"),
+                item(Kind::Skill, "idle"),
+            ],
+            &idx,
+        );
+        let used: Vec<u64> = rows.iter().map(|r| r.used).collect();
+        // names match exactly: the local skill `debug` is not `engineering:debug`
+        assert_eq!(used, vec![4, 0, 2, 1, 0, 0]);
+        // a plugin skill is not the local skill with the same last word, and look-alike server names are flagged
+        let mut e2 = Entry::default();
+        e2.agg.skills_used.insert("plug:review".into(), 2);
+        e2.agg.skills_used.insert("review".into(), 1);
+        e2.agg.tools.insert("mcp__my_server__t".into(), 5);
+        let mut i2 = Index::default();
+        i2.files.insert("p/b.jsonl".into(), e2);
+        let r = loaded_vs_used(
+            &[
+                item(Kind::Skill, "review"),
+                item(Kind::Mcp, "my-server"),
+                item(Kind::Mcp, "my_server"),
+            ],
+            &i2,
+        );
+        assert_eq!(r[0].used, 1);
+        assert!(r[1].ambiguous && r[2].ambiguous);
+    }
+}

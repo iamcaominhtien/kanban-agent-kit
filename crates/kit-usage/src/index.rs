@@ -1,0 +1,292 @@
+//! The local index: one aggregate per transcript file, updated by byte offset.
+//! It holds no prompt text. A transcript Claude Code deletes stays in the index, marked `deleted`.
+
+use crate::transcript::SessionAgg;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+pub const INDEX_VERSION: u32 = 5;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Entry {
+    pub agg: SessionAgg,
+    pub size: u64,
+    pub deleted: bool,
+    /// For a subagent file: the agent type from `meta.json` (never its description).
+    pub agent_type: Option<String>,
+    /// For a subagent file: the main session it belongs to (the folder name).
+    pub parent_session: Option<String>,
+    /// Folder under `projects/` (an encoded path).
+    pub project_dir: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Index {
+    pub version: u32,
+    /// The projects folder this index was read from; another folder starts a new index.
+    #[serde(default)]
+    pub root: String,
+    /// The time zone the day buckets were cut in (`TZ` and the UTC offset): another one rebuilds.
+    #[serde(default)]
+    pub tz: String,
+    /// Key: path relative to the projects folder.
+    pub files: BTreeMap<String, Entry>,
+}
+
+/// What a refresh did, so a test can check that a second scan reads only new bytes.
+#[derive(Debug, Default, PartialEq)]
+pub struct RefreshStats {
+    pub files_seen: usize,
+    pub files_changed: usize,
+    pub bytes_read: u64,
+    pub files_deleted: usize,
+    /// Transcripts that exist but could not be read this time (permissions, a vanished file).
+    pub files_unreadable: usize,
+}
+
+impl Index {
+    pub fn load(path: &Path) -> Index {
+        match std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Index>(&b).ok())
+        {
+            Some(i) if i.version == INDEX_VERSION => i,
+            _ => Index {
+                version: INDEX_VERSION,
+                root: String::new(),
+                tz: String::new(),
+                files: BTreeMap::new(),
+            }, // missing or corrupt: rebuild
+        }
+    }
+
+    /// Atomic write: a temp file in the same folder, then a rename.
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec(self).map_err(std::io::Error::other)?,
+        )?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// Read what is new under `projects_root`. Never writes into it.
+    pub fn refresh(&mut self, projects_root: &Path) -> std::io::Result<RefreshStats> {
+        let mut st = RefreshStats::default();
+        // An index belongs to one projects folder: files of another one are not history of this one.
+        let root_key = projects_root.display().to_string();
+        let tz_key = format!(
+            "{}|{}",
+            std::env::var("TZ").unwrap_or_default(),
+            chrono::Local::now().offset().local_minus_utc()
+        );
+        if self.root != root_key || self.tz != tz_key {
+            self.files.clear();
+            self.root = root_key;
+            self.tz = tz_key;
+        }
+        let mut present = std::collections::BTreeSet::new();
+        let mut files = Vec::new();
+        collect(projects_root, projects_root, 0, &mut files);
+        for (rel, abs) in files {
+            st.files_seen += 1;
+            present.insert(rel.clone());
+            let size = match std::fs::metadata(&abs) {
+                Ok(m) => m.len(),
+                Err(_) => {
+                    st.files_unreadable += 1;
+                    continue;
+                }
+            };
+            let e = self
+                .files
+                .entry(rel.clone())
+                .or_insert_with(|| new_entry(&rel, &abs));
+            e.deleted = false;
+            if size < e.agg.offset {
+                *e = new_entry(&rel, &abs); // the file shrank or was replaced: read it again
+            }
+            if size > e.agg.offset {
+                let before = e.agg.offset;
+                if read_new(&abs, &mut e.agg).is_ok() {
+                    st.bytes_read += e.agg.offset - before;
+                    st.files_changed += 1;
+                } else {
+                    st.files_unreadable += 1;
+                }
+            }
+            e.size = size;
+        }
+        for (k, e) in self.files.iter_mut() {
+            if !present.contains(k) && !e.deleted {
+                e.deleted = true;
+                st.files_deleted += 1;
+            }
+        }
+        Ok(st)
+    }
+}
+
+fn new_entry(rel: &str, abs: &Path) -> Entry {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let mut e = Entry {
+        project_dir: parts.first().copied().unwrap_or("").to_string(),
+        ..Default::default()
+    };
+    if parts.len() < 4 || parts[2] != "subagents" {
+        // A main transcript is named after its own session. Its records may start with the
+        // parent's (a fork or a resume copies the history), so the name decides, not the first record.
+        e.agg.session_id = Path::new(parts.last().copied().unwrap_or(""))
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+    }
+    if parts.len() >= 4 && parts[2] == "subagents" {
+        e.agg.is_subagent = true;
+        e.parent_session = Some(parts[1].to_string());
+        // meta.json sits next to the transcript: keep the agent type only.
+        let meta = abs.with_extension("meta.json");
+        if let Ok(b) = std::fs::read(meta) {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) {
+                e.agent_type = v
+                    .get("agentType")
+                    .and_then(|x| x.as_str())
+                    .map(crate::transcript::clean_name);
+            }
+        }
+    }
+    e
+}
+
+pub(crate) fn read_new(abs: &Path, agg: &mut SessionAgg) -> std::io::Result<()> {
+    let mut f = File::open(abs)?;
+    f.seek(SeekFrom::Start(agg.offset))?;
+    let mut buf = Vec::new();
+    let mut chunk = vec![0u8; 8 << 20];
+    loop {
+        let n = f.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        let used = agg.feed(&buf);
+        buf.drain(..used);
+    }
+    Ok(())
+}
+
+/// Transcripts: `<dir>/<id>.jsonl` and `<dir>/<id>/subagents/agent-*.jsonl`. Symlinks are not followed.
+fn collect(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+    if depth > 4 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for ent in rd.flatten() {
+        let Ok(ft) = ent.file_type() else { continue };
+        let p = ent.path();
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            collect(root, &p, depth + 1, out);
+        } else if p.extension().is_some_and(|e| e == "jsonl") {
+            if let Ok(rel) = p.strip_prefix(root) {
+                out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn line(id: &str, out: u64) -> String {
+        format!(
+            r#"{{"type":"assistant","sessionId":"s1","timestamp":"2026-12-13T10:00:00Z","message":{{"id":"{id}","model":"m","content":[],"usage":{{"output_tokens":{out}}}}}}}"#
+        ) + "\n"
+    }
+
+    #[test]
+    fn a_second_scan_reads_only_the_new_bytes_and_deleted_history_stays() {
+        let d = tempfile::tempdir().unwrap();
+        let proj = d.path().join("projects/-p");
+        std::fs::create_dir_all(&proj).unwrap();
+        let f = proj.join("s1.jsonl");
+        std::fs::write(&f, line("a", 5)).unwrap();
+        let root = d.path().join("projects");
+        let mut idx = Index {
+            version: INDEX_VERSION,
+            ..Default::default()
+        };
+        let s1 = idx.refresh(&root).unwrap();
+        assert_eq!(s1.bytes_read, line("a", 5).len() as u64);
+        let s2 = idx.refresh(&root).unwrap();
+        assert_eq!((s2.bytes_read, s2.files_changed), (0, 0));
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&f)
+            .unwrap()
+            .write_all(line("b", 7).as_bytes())
+            .unwrap();
+        let s3 = idx.refresh(&root).unwrap();
+        assert_eq!(s3.bytes_read, line("b", 7).len() as u64);
+        std::fs::remove_file(&f).unwrap();
+        let s4 = idx.refresh(&root).unwrap();
+        assert_eq!(s4.files_deleted, 1);
+        let e = &idx.files["-p/s1.jsonl"];
+        assert!(e.deleted);
+        assert_eq!(e.agg.models["m"].output, 12);
+    }
+
+    #[test]
+    fn the_index_file_holds_no_prompt_text() {
+        let d = tempfile::tempdir().unwrap();
+        let proj = d.path().join("projects/-p");
+        std::fs::create_dir_all(&proj).unwrap();
+        let secret = "CANARY-prompt-text-9f3a";
+        let l = format!(r#"{{"type":"user","sessionId":"s1","message":{{"content":"{secret}"}}}}"#)
+            + "\n"
+            + &format!(
+                r#"{{"type":"assistant","sessionId":"s1","message":{{"id":"x","model":"m","content":[{{"type":"text","text":"{secret}"}}],"usage":{{"output_tokens":1}}}}}}"#
+            )
+            + "\n";
+        std::fs::write(proj.join("s1.jsonl"), l).unwrap();
+        let mut idx = Index {
+            version: INDEX_VERSION,
+            ..Default::default()
+        };
+        idx.refresh(&d.path().join("projects")).unwrap();
+        let out = d.path().join("idx.json");
+        idx.save(&out).unwrap();
+        assert!(!String::from_utf8_lossy(&std::fs::read(out).unwrap()).contains(secret));
+    }
+
+    #[test]
+    fn a_file_that_shrinks_is_read_again_from_zero() {
+        let d = tempfile::tempdir().unwrap();
+        let proj = d.path().join("projects/-p");
+        std::fs::create_dir_all(&proj).unwrap();
+        let f = proj.join("s1.jsonl");
+        std::fs::write(&f, line("a", 5) + &line("b", 6)).unwrap();
+        let root = d.path().join("projects");
+        let mut idx = Index {
+            version: INDEX_VERSION,
+            ..Default::default()
+        };
+        idx.refresh(&root).unwrap();
+        std::fs::write(&f, line("c", 9)).unwrap();
+        idx.refresh(&root).unwrap();
+        assert_eq!(idx.files["-p/s1.jsonl"].agg.models["m"].output, 9);
+    }
+}

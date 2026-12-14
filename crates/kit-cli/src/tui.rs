@@ -690,6 +690,14 @@ impl App {
         }
     }
 
+    /// `A`: open the usage monitor window. The TUI stays as it is.
+    fn open_usage_app(&mut self) {
+        self.mode = Mode::Message(match crate::usage::open_app(&[]) {
+            Ok(pid) => format!("started the usage monitor window (pid {pid})"),
+            Err(e) => e.to_string(),
+        });
+    }
+
     /// `K`: step through the three ways to work the board: both the MCP server and the skill on,
     /// the skill only (the typed schemas are not loaded), the MCP server only.
     fn kanban_switch(&mut self) {
@@ -1082,6 +1090,7 @@ impl App {
                     KeyCode::End => self.sel[tab] = n.saturating_sub(1),
                     KeyCode::Char(' ') if tab != 6 => self.toggle(),
                     KeyCode::Char('K') => self.kanban_switch(),
+                    KeyCode::Char('A') => self.open_usage_app(),
                     KeyCode::Char('U') if tab == 7 => self.toggle_bundle(true),
                     KeyCode::Char('I') if tab == 7 => self.mode = Mode::SetupFile(String::new()),
                     KeyCode::Char('m') if tab == 3 => self.cycle_agent_model(),
@@ -2229,6 +2238,7 @@ impl App {
         let changing = vec![
             k("space", "toggle the row (Bundles: install or remove)"),
             k("K", "Kanban: both, skill only, MCP only"),
+            k("A", "Open the usage monitor window"),
             k("u / p,  s", "user / project scope;  sort tokens / name"),
             k("/", "filter (Enter keep, Esc clear)"),
             k(
