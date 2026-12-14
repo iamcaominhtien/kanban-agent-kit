@@ -474,7 +474,8 @@ pub(crate) fn remove_region(
 
 pub(crate) fn manifest_value<'a, 'b>(docs: &'b mut Docs<'a>) -> Result<&'b mut Value> {
     let mp = docs.env.manifest();
-    let d = docs.get(&mp, false)?;
+    // backed up like any file the kit changes: the error messages send the user there
+    let d = docs.get(&mp, true)?;
     Ok(&mut d.value)
 }
 
@@ -619,7 +620,7 @@ pub fn stray_regions(env: &Env) -> Vec<String> {
             };
             if !owned {
                 out.push(format!(
-                    "{} has a kanban-kit region of setup {id} that no record owns (the manifest was deleted or lost the record): remove the region by hand, or restore the manifest from {}",
+                    "{} has a kanban-kit region of setup {id} that no record owns (the manifest was deleted or lost the record, or you edited the region and the setup was removed, which keeps it): remove the region by hand, or restore the manifest from {}",
                     f.display(),
                     env.backup_dir().display()
                 ));
@@ -632,10 +633,15 @@ pub fn stray_regions(env: &Env) -> Vec<String> {
 
 /// Installs that were started and not finished: (setup id, when it started).
 pub fn unfinished(env: &Env) -> Vec<(String, String)> {
-    let recorded: Vec<String> = read_records(env)
+    let recorded: Vec<(String, String)> = read_records(env)
         .unwrap_or_default()
         .iter()
-        .filter_map(|r| r["id"].as_str().map(str::to_string))
+        .filter_map(|r| {
+            Some((
+                r["id"].as_str()?.to_string(),
+                r["version"].as_str().unwrap_or("").to_string(),
+            ))
+        })
         .collect();
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(journal_dir(env)) {
@@ -648,10 +654,15 @@ pub fn unfinished(env: &Env) -> Vec<(String, String)> {
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if recorded.contains(&id) {
-                continue;
+            let journal = read_journal(env, &id);
+            // a record with the same version is a finished install whose journal was left
+            // behind; another version is an update that did not finish
+            if let Some((_, v)) = recorded.iter().find(|(i, _)| *i == id) {
+                if journal.as_ref().is_none_or(|j| j["version"] == v.as_str()) {
+                    continue;
+                }
             }
-            let started = read_journal(env, &id)
+            let started = journal
                 .and_then(|j| j["started"].as_str().map(str::to_string))
                 .unwrap_or_default();
             out.push((id, started));
@@ -717,7 +728,7 @@ fn rel_ok(rel: &str) -> bool {
 }
 
 /// Blocks and hook regions of an installed setup that the user changed.
-fn edited_regions(docs: &mut Docs, rec: &Value) -> Vec<String> {
+fn edited_regions(docs: &mut Docs, rec: &Value, journal: Option<&Value>) -> Vec<String> {
     let id = rec["id"].as_str().unwrap_or("");
     let mut out = Vec::new();
     for a in rec["artifacts"].as_array().cloned().unwrap_or_default() {
@@ -734,7 +745,20 @@ fn edited_regions(docs: &mut Docs, rec: &Value) -> Vec<String> {
         let end = marker(style, "end", id, what, bid);
         if let Look::One(f) = find_region(&cur, &begin, &end) {
             let body = norm(&cur[f.body.clone()]);
-            if sha_hex(body.trim_end_matches('\n')) != a["sha"].as_str().unwrap_or("") {
+            let have = sha_hex(body.trim_end_matches('\n'));
+            // text the interrupted update itself had already written is not an edit of yours
+            let from_journal =
+                journal
+                    .and_then(|j| j["artifacts"].as_array())
+                    .is_some_and(|arts| {
+                        arts.iter().any(|x| {
+                            x["kind"] == kind
+                                && x["file"] == a["file"]
+                                && x["sha"].as_str() == Some(have.as_str())
+                                && (x["block"] == a["block"] || x["event"] == a["event"])
+                        })
+                    });
+            if have != a["sha"].as_str().unwrap_or("") && !from_journal {
                 out.push(format!("{kind} {bid} in {}", file.display()));
             }
         }
@@ -774,7 +798,7 @@ pub fn install(
         }
         let old = recs[pos].clone();
         old_rec = Some(old.clone());
-        let edited = edited_regions(docs, &old);
+        let edited = edited_regions(docs, &old, read_journal(env, &def.id).as_ref());
         if !edited.is_empty() {
             return Err(KitError::Conflict(format!(
                 "update refused: you changed {} since it was installed, and an update would overwrite it. Nothing was written. Put the old text back, or remove the setup first (your edits are kept then)",
@@ -784,7 +808,7 @@ pub fn install(
         // the old artifacts are taken out of the plan and the new ones written over them: the
         // "removes ..." lines would promise a removal that does not happen
         let mut scratch = Vec::new();
-        remove_one(docs, &mut recs, &def.id, &mut scratch, kept)?;
+        remove_one(docs, &mut recs, &def.id, &mut scratch, kept, true)?;
         notes.push(format!(
             "updates setup {} from version {} to {}: its artifacts are written again",
             def.id,
@@ -849,6 +873,9 @@ pub fn install(
                 let td = docs.text(&file)?;
                 let cur = td.new.clone().unwrap_or_default();
                 let existed = td.orig.is_some() && !only_kit_regions(&cur, false);
+                if old_rec.is_none() && prior.is_none() {
+                    refuse_left_region(&cur, Style::Html, &def.id, "block", id, &file)?;
+                }
                 let added = add_region(&cur, Style::Html, &def.id, "block", id, text, true, false)?;
                 td.new = Some(added.text);
                 art_recs.push(json!({
@@ -987,6 +1014,9 @@ pub fn install(
                 } else {
                     (cur.clone(), false)
                 };
+                if old_rec.is_none() && prior.is_none() {
+                    refuse_left_region(&cur, Style::Hash, &def.id, "hook", event, &file)?;
+                }
                 let added = add_region(
                     &base,
                     Style::Hash,
@@ -1087,6 +1117,7 @@ pub fn install(
     }
     if let Some(o) = &old_rec {
         inherit_old(o, &mut art_recs);
+        keep_old_excludes(docs, o, &mut recs, &mut art_recs, notes, kept)?;
     }
     if let Some(p) = &prior {
         inherit_flags(p, &mut art_recs);
@@ -1196,6 +1227,69 @@ fn leftovers_of(docs: &mut Docs, rec: &Value, dirs: bool, notes: &mut Vec<String
                 .join(", ")
         ));
     }
+}
+
+/// A region of this setup that is still in the file (it was kept when the setup was removed,
+/// because you had edited it): installing again would write over your edit, so it is refused.
+fn refuse_left_region(
+    cur: &str,
+    style: Style,
+    id: &str,
+    what: &str,
+    bid: &str,
+    file: &Path,
+) -> Result<()> {
+    let begin = marker(style, "begin", id, what, bid);
+    let end = marker(style, "end", id, what, bid);
+    if matches!(find_region(cur, &begin, &end), Look::One(_)) {
+        return Err(KitError::Conflict(format!(
+            "{} still has the {what} {bid} of setup {id}: it was kept when the setup was removed because you had edited it. Installing again would write over your edit. Delete the region (from its begin to its end line) by hand, or copy your edit somewhere first, then install again. Nothing was written",
+            file.display()
+        )));
+    }
+    Ok(())
+}
+
+/// An update leaves the exclude lines of the old record in place. The new record owns each line
+/// it still needs (it declares it, or writes into what it hides); the others go.
+fn keep_old_excludes(
+    docs: &mut Docs,
+    old: &Value,
+    recs: &mut [Value],
+    art_recs: &mut Vec<Value>,
+    notes: &mut Vec<String>,
+    kept: &[Kept],
+) -> Result<()> {
+    for o in old["artifacts"].as_array().cloned().unwrap_or_default() {
+        if o["kind"] != "exclude" || o["already_present"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let same =
+            |x: &Value| x["kind"] == "exclude" && x["file"] == o["file"] && x["line"] == o["line"];
+        if let Some(pos) = art_recs.iter().position(same) {
+            art_recs[pos] = o.clone();
+            continue;
+        }
+        let line = o["line"].as_str().unwrap_or("");
+        let file = o["file"].as_str().unwrap_or("");
+        let needed = art_recs.iter().any(|x| {
+            (x["kind"] == "block" || x["kind"] == "file")
+                && x["file"]
+                    .as_str()
+                    .is_some_and(|p| line_hides(line, file, p))
+        });
+        if needed {
+            art_recs.push(o.clone());
+        } else {
+            let mut lessons = crate::lesson::records(docs)?;
+            let (others, _, lessons_changed) = exclude_handover(&o, recs, &mut lessons);
+            if lessons_changed {
+                crate::lesson::set_records(docs, lessons)?;
+            }
+            drop_exclude(docs, &o, others, notes, kept);
+        }
+    }
+    Ok(())
 }
 
 /// An update removes the old artifacts in the plan and writes the new ones over them, so the
@@ -1332,7 +1426,14 @@ pub fn uninstall(
                 .collect()
         })
         .unwrap_or_default();
-    remove_one(docs, &mut recs, &r.id, notes, kept)?;
+    for id in &job_ids {
+        if let Some((pid, since)) = crate::jobexec::running(env, id) {
+            return Err(KitError::User(format!(
+                "job {id} is running now (process {pid} since {since}): wait for it to finish, then remove the setup. Nothing was written"
+            )));
+        }
+    }
+    remove_one(docs, &mut recs, &r.id, notes, kept, false)?;
     for id in job_ids {
         drop_job_state(docs, &id, notes);
     }
@@ -1371,6 +1472,20 @@ fn keep(kept: &mut Vec<Kept>, path: &str, why: String) {
         path: PathBuf::from(path),
         reason: why,
     });
+}
+
+/// Would the exclude `line` of `exclude_file` hide `path`? Only the simple forms the kit writes:
+/// `/name`, `/dir/` (anchored at the repository root).
+fn line_hides(line: &str, exclude_file: &str, path: &str) -> bool {
+    let rel = line.trim_start_matches('/');
+    let root = exclude_file.strip_suffix("/.git/info/exclude");
+    !rel.is_empty()
+        && root.is_none_or(|r| path.starts_with(r))
+        && if rel.ends_with('/') {
+            path.contains(&format!("/{rel}"))
+        } else {
+            path.ends_with(&format!("/{rel}"))
+        }
 }
 
 /// Does another record (a setup or an approved lesson) still need the exclude line `a`, which
@@ -1422,19 +1537,12 @@ pub(crate) fn exclude_handover(
     }
     // A record that wrote into the file this line hides depends on it even though the router
     // found the line already there and recorded none: it takes the line over.
-    let root = a["file"]
-        .as_str()
-        .and_then(|f| f.strip_suffix("/.git/info/exclude"))
-        .map(str::to_owned);
-    let rel = a["line"].as_str().unwrap_or("").trim_start_matches('/');
     let hides = |p: &str| {
-        !rel.is_empty()
-            && root.as_ref().is_none_or(|r| p.starts_with(r.as_str()))
-            && if rel.ends_with('/') {
-                p.contains(&format!("/{rel}"))
-            } else {
-                p.ends_with(&format!("/{rel}"))
-            }
+        line_hides(
+            a["line"].as_str().unwrap_or(""),
+            a["file"].as_str().unwrap_or(""),
+            p,
+        )
     };
     let taken = || {
         json!({"kind": "exclude", "file": a["file"], "line": a["line"], "prefix": "",
@@ -1481,6 +1589,11 @@ fn files_left(docs: &Docs, dir: &Path, depth: usize) -> bool {
             if files_left(docs, &p, depth + 1) {
                 return true;
             }
+        } else if docs.leftovers.contains(&p)
+            || e.file_name().to_string_lossy().starts_with(".kanban-kit-")
+        {
+            // the temp or probe file of an interrupted install: it goes in this plan
+            continue;
         } else if docs.texts.get(&p).is_none_or(|t| t.new.is_some()) {
             return true;
         }
@@ -1576,6 +1689,7 @@ fn remove_one(
     id: &str,
     notes: &mut Vec<String>,
     kept: &mut Vec<Kept>,
+    keep_excludes: bool,
 ) -> Result<()> {
     let pos = recs
         .iter()
@@ -1661,6 +1775,11 @@ fn remove_one(
                 }
             }
             "exclude" => {
+                // an update writes the artifacts again over the old ones: the lines stay
+                // where they are and the new record takes them over
+                if keep_excludes {
+                    continue;
+                }
                 let mut lessons = crate::lesson::records(docs)?;
                 let (others, _, lessons_changed) =
                     exclude_handover(a, recs.as_mut_slice(), &mut lessons);
@@ -1722,7 +1841,10 @@ fn remove_one(
                     }
                 }
             }
-            _ => {}
+            "schedule-record" => {}
+            other => notes.push(format!(
+                "the record of setup {id} lists an artifact of kind {other:?} that this kanban-kit does not know: nothing was removed for it"
+            )),
         }
     }
     for a in &arts {

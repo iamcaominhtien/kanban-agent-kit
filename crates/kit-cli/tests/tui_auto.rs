@@ -756,16 +756,18 @@ fn a_proposal_the_cli_applied_meanwhile_is_not_written_a_second_time() {
     assert_eq!(body.matches("kanban-kit:begin").count(), 1, "{body}");
 }
 
-/// Every line of a box that starts with a border ends with one: a wide character, a long id or a
-/// long quote never pushes the right border out or leaves half a cell.
-fn borders_intact(s: &str, what: &str) {
-    for l in s.lines() {
-        let first = l.chars().next().unwrap_or(' ');
-        if matches!(first, '│' | '├' | '╭' | '╰') {
-            let last = l.chars().last().unwrap();
+/// Every row of the screen that starts with a box border ends with one, read from the cells
+/// themselves: a wide character, a long id or a long quote never pushes the right border out
+/// or leaves half a cell.
+fn borders_intact(b: &Buffer, what: &str) {
+    let w = b.area.width;
+    for y in 0..b.area.height {
+        let left = b[(0, y)].symbol().to_string();
+        if matches!(left.as_str(), "│" | "├" | "╭" | "╰") {
+            let right = b[(w - 1, y)].symbol().to_string();
             assert!(
-                matches!(last, '│' | '┤' | '╮' | '╯'),
-                "{what}: a box line without its right border: {l:?}"
+                matches!(right.as_str(), "│" | "┤" | "╮" | "╯"),
+                "{what}: row {y} starts with a border {left:?} and ends with {right:?}"
             );
         }
     }
@@ -777,6 +779,15 @@ fn history_preview_message_and_help_fit_with_none_one_and_forty_rows() {
         let t = t();
         if rows > 0 {
             t.job_setup();
+            for i in 0..3 {
+                let mut r = RunRecord::begin("daily-learn", "manual");
+                r.cost_usd = 0.001 * (i + 1) as f64;
+                r.finish(
+                    "ok",
+                    format!("{} 日本語 😀 Tiếng Việt", "read sessions ".repeat(20)),
+                );
+                jobrun::append_run(&t.env, &r).unwrap();
+            }
         }
         for i in 0..rows {
             t.item(
@@ -791,13 +802,9 @@ fn history_preview_message_and_help_fit_with_none_one_and_forty_rows() {
         for (w, h) in [(80u16, 24u16), (110, 30), (20, 5), (1, 1)] {
             let mut app = t.app();
             let check = |app: &mut App, what: &str| {
-                let s = text(&render(app, w, h));
-                assert!(
-                    s.lines().count() <= h as usize,
-                    "{rows} rows {w}x{h} {what}"
-                );
+                let b = render(app, w, h);
                 if w >= 80 {
-                    borders_intact(&s, &format!("{rows} rows {w}x{h} {what}"));
+                    borders_intact(&b, &format!("{rows} rows {w}x{h} {what}"));
                 }
             };
             // the help
@@ -871,4 +878,50 @@ fn a_removal_proposal_has_a_headline_in_the_list() {
     tab_to(&mut app, 9);
     let s = text(&render(&mut app, 110, 30));
     assert!(s.contains("remove block item-3"), "{s}");
+}
+
+#[test]
+fn long_lines_wrap_instead_of_being_cut_at_the_box_edge() {
+    let t = t();
+    t.job_setup();
+    let long = format!("{} ZETA-TAIL", "word ".repeat(80));
+    t.item(&long, "personal-project");
+    let mut r = RunRecord::begin("daily-learn", "manual");
+    r.finish("failed", format!("{} OMEGA-TAIL", "reason ".repeat(60)));
+    jobrun::append_run(&t.env, &r).unwrap();
+    for (w, h) in [(80u16, 24u16), (110, 30)] {
+        let mut app = t.app();
+        // the history of the job: the end of the long message is on the screen
+        tab_to(&mut app, 8);
+        app.on_key(key(KeyCode::Enter));
+        let s = text(&render(&mut app, w, h));
+        assert!(s.contains("OMEGA-TAIL"), "history {w}x{h}: {s}");
+        app.on_key(key(KeyCode::Esc));
+        // the diff of an approval: the end of the long line is on the screen
+        tab_to(&mut app, 9);
+        press(&mut app, " w");
+        let mut b = render(&mut app, w, h);
+        let mut seen = String::new();
+        for _ in 0..12 {
+            seen.push_str(&text(&b));
+            if seen.replace(['│', ' ', '\n'], "").contains("ZETA-TAIL") {
+                break;
+            }
+            app.on_key(key(KeyCode::PageDown));
+            b = render(&mut app, w, h);
+        }
+        assert!(
+            seen.replace(['│', ' ', '\n'], "").contains("ZETA-TAIL"),
+            "preview {w}x{h}: the end of the long line never appears: {seen}"
+        );
+        borders_intact(&b, "preview");
+        app.on_key(key(KeyCode::Esc));
+        // a long message in a popup
+        app.mode = Mode::Message(format!("{} END-OF-POPUP", "long sentence ".repeat(40)));
+        let s = text(&render(&mut app, w, h));
+        assert!(
+            s.replace(['│', ' ', '\n'], "").contains("END-OF-POPUP"),
+            "popup {w}x{h}: {s}"
+        );
+    }
 }

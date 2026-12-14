@@ -91,8 +91,11 @@ fn job_problems(env: &Env) -> Vec<String> {
         }
     }
     // a state folder the kit cannot write to makes every run vanish without a trace
-    let state = jobs::state_root(env);
-    if state.exists() {
+    let root = jobs::state_root(env);
+    for state in [root.clone(), root.join("state")] {
+        if !state.exists() {
+            continue;
+        }
         let probe = state.join(format!(".probe-{}", std::process::id()));
         match std::fs::write(&probe, b"") {
             Ok(()) => {

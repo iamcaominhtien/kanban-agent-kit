@@ -1587,7 +1587,7 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
         }
         for (id, at) in &r.unfinished {
             println!(
-                "Unfinished install of setup {id} (started {at}): `kanban-kit setups install FILE --yes` finishes it, `kanban-kit setups remove {id} --yes` takes back what it wrote."
+                "Unfinished install or update of setup {id} (started {at}): `kanban-kit setups install FILE --yes` (`setups update FILE --yes` for an update) finishes it, `kanban-kit setups remove {id} --yes` takes back what it wrote."
             );
         }
         for p in &r.job_problems {

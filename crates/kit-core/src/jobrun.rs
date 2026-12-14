@@ -84,7 +84,8 @@ pub fn pending_path(env: &Env, job: &str) -> PathBuf {
 pub fn load_state(env: &Env, job: &str) -> Value {
     fs::read_to_string(state_path(env, job))
         .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(Value::is_object)
         .unwrap_or_else(|| json!({}))
 }
 
@@ -164,6 +165,32 @@ pub fn unreadable_lines(env: &Env) -> usize {
     t.lines()
         .filter(|l| !l.trim().is_empty() && serde_json::from_str::<RunRecord>(l).is_err())
         .count()
+}
+
+/// Is the history too damaged to count today's spending? A file with lines but none that can be
+/// read, or a damaged line that mentions today, hides money already spent: a model run must not
+/// start on top of it. Damaged lines from other days do not matter.
+pub fn history_trouble(env: &Env, today: &str) -> Option<String> {
+    let bytes = fs::read(jobs::runs_path(env)).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = 0usize;
+    let mut good = 0usize;
+    let mut bad_today = false;
+    for l in text.lines().filter(|l| !l.trim().is_empty()) {
+        lines += 1;
+        if serde_json::from_str::<RunRecord>(l).is_ok() {
+            good += 1;
+        } else if l.contains(today) {
+            bad_today = true;
+        }
+    }
+    if lines > 0 && good == 0 {
+        Some("no line of it can be read".into())
+    } else if bad_today {
+        Some("a damaged line of it is from today".into())
+    } else {
+        None
+    }
 }
 
 /// Money spent by runs that started on the UTC day `day` (all jobs).

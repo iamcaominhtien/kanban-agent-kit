@@ -128,14 +128,26 @@ fn state_readable(env: &Env, spec: &JobSpec) -> Result<()> {
     // the learner's list of sessions it has read lives in the state file: unreadable, it would
     // read them all again, and that costs money
     if matches!(spec.work, Work::Learner(_)) {
+        let today = crate::timeutil::day(crate::timeutil::now_secs());
+        if let Some(why) = jobrun::history_trouble(env, &today) {
+            return Err(KitError::User(format!(
+                "{} is damaged ({why}), so what was spent today cannot be counted and the budget would be blind. Fix or delete the bad lines (the file is not touched), then run again",
+                p.display()
+            )));
+        }
         let sp = jobrun::state_path(env, &spec.id);
-        if let Ok(t) = std::fs::read_to_string(&sp) {
-            if serde_json::from_str::<Value>(&t).is_err() {
-                return Err(KitError::User(format!(
-                    "{} is damaged, so the job would read every session again and spend money on it. Restore it from a copy, or delete it to start over",
-                    sp.display()
-                )));
+        match std::fs::read(&sp) {
+            Ok(b) => {
+                let ok = serde_json::from_slice::<Value>(&b).is_ok_and(|v| v.is_object());
+                if !ok {
+                    return Err(KitError::User(format!(
+                        "{} is damaged, so the job would read every session again and spend money on it. Restore it from a copy, or delete it to start over",
+                        sp.display()
+                    )));
+                }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(KitError::io(&sp, e)),
         }
     }
     Ok(())

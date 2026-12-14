@@ -847,6 +847,7 @@ impl App {
             Ok(plan) => {
                 let text = Self::plan_text(&plan) + &self.extra_text_auto();
                 self.previewed = text.clone();
+                self.auto.preview_scroll = 0;
                 self.mode = Mode::Preview(text);
             }
             Err(e) => {
@@ -870,6 +871,7 @@ impl App {
         let text = Self::plan_text(&plan) + &self.extra_text_auto();
         if text != self.previewed {
             self.previewed = text.clone();
+            self.auto.preview_scroll = 0;
             self.mode = Mode::Preview(format!(
                 "The files changed since the last preview. Review this diff and press y again.\n\n{text}"
             ));
@@ -950,6 +952,16 @@ impl App {
             Mode::Preview(_) => match k.code {
                 KeyCode::Char('y') => self.confirm(),
                 KeyCode::Char('n') | KeyCode::Esc => self.mode = Mode::List,
+                // a long diff scrolls: you see all of it before you write
+                KeyCode::Down | KeyCode::Char('j') => self.auto.preview_scroll += 1,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.auto.preview_scroll = self.auto.preview_scroll.saturating_sub(1)
+                }
+                KeyCode::PageDown => self.auto.preview_scroll += 10,
+                KeyCode::PageUp => {
+                    self.auto.preview_scroll = self.auto.preview_scroll.saturating_sub(10)
+                }
+                KeyCode::Home => self.auto.preview_scroll = 0,
                 _ => {}
             },
             Mode::ConfirmQuit => match k.code {
@@ -1189,7 +1201,7 @@ impl App {
             }
             Mode::Preview(text) => {
                 f.render_widget(Clear, rows[2]);
-                draw_preview(f, rows[2], &text);
+                draw_preview(f, rows[2], &text, self.auto.preview_scroll);
             }
             Mode::Message(m) => {
                 self.draw_body(f, rows[2]);
@@ -2216,7 +2228,7 @@ impl App {
             k("Ctrl+C", "quit at once and never write"),
         ];
         let per_tab = vec![
-            Line::from("  Agents: m model, d deny, F force.  Limits: + - x r.  Bundles: U upgrade"),
+            Line::from("  Agents: m model, d deny, F force.  Limits: + - x r X (drop project's).  Bundles: U upgrade"),
             Line::from("  Bundles: I install a setup file; setup row: space removes, U updates"),
             Line::from("  Jobs: space on/off, r run now, b budget, Enter history"),
             Line::from("  Inbox: space or a approve, x reject, e edit, D done by hand, f forget"),
@@ -2270,7 +2282,14 @@ impl App {
     fn hints(&self) -> (Hints, Hints) {
         let tail = vec![("?", "help"), ("q", "quit")];
         match &self.mode {
-            Mode::Preview(_) => (vec![("y", "write"), ("n/Esc", "back")], vec![]),
+            Mode::Preview(_) => (
+                vec![
+                    ("y", "write"),
+                    ("n/Esc", "back"),
+                    ("Up/Down/PageUp/PageDown", "scroll"),
+                ],
+                vec![],
+            ),
             Mode::Message(_) => (vec![("any key", "close")], vec![]),
             Mode::ConfirmQuit => (
                 vec![("y", "discard and quit"), ("any other key", "keep editing")],
@@ -2286,7 +2305,10 @@ impl App {
                 vec![],
             ),
             Mode::Help => (vec![], vec![]),
-            Mode::JobHistory(_) => (vec![("Up/Down", "scroll"), ("Esc", "close")], vec![]),
+            Mode::JobHistory(_) => (
+                vec![("Up/Down/PageUp/PageDown", "scroll"), ("Esc", "close")],
+                vec![],
+            ),
             Mode::SetupFile(_) | Mode::JobBudget(_) => {
                 (vec![("Enter", "stage"), ("Esc", "cancel")], vec![])
             }
@@ -2598,7 +2620,7 @@ fn popup(f: &mut Frame, body: Rect, title: &str, color: Color, text: &str) {
     );
 }
 
-fn draw_preview(f: &mut Frame, area: Rect, text: &str) {
+fn draw_preview(f: &mut Frame, area: Rect, text: &str, scroll: u16) {
     let added = text
         .lines()
         .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
@@ -2613,9 +2635,12 @@ fn draw_preview(f: &mut Frame, area: Rect, text: &str) {
         Span::raw(" "),
         Span::styled(format!("-{removed} "), st_err()),
     ]);
+    let lines = diff_lines(text, (area.width as usize).saturating_sub(4));
+    let scroll = scroll.min(lines.len().saturating_sub(1) as u16);
     f.render_widget(
-        Paragraph::new(diff_lines(text, (area.width as usize).saturating_sub(4)))
+        Paragraph::new(lines)
             .wrap(Wrap { trim: false })
+            .scroll((scroll, 0))
             .block(panel(title).padding(Padding::horizontal(1))),
         area,
     );

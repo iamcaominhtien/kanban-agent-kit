@@ -797,7 +797,10 @@ fn doctor_reports_setup_drift_a_missing_converter_and_an_unfinished_install() {
     )
     .unwrap();
     let d = w.ok(&["doctor"]);
-    assert!(d.contains("Unfinished install of setup half"), "{d}");
+    assert!(
+        d.contains("Unfinished install or update of setup half"),
+        "{d}"
+    );
     assert!(w.ok(&["setups", "list"]).contains("UNFINISHED"));
 }
 
@@ -1018,7 +1021,31 @@ fn an_update_then_a_removal_takes_away_what_the_kit_created() {
     assert!(fs::read_to_string(w.sb.proj().join("CLAUDE.local.md"))
         .unwrap()
         .contains("Rule v2."));
+    let ex = w.sb.proj().join(".git/info/exclude");
+    let after_update = fs::read_to_string(&ex).unwrap();
+    assert!(
+        after_update.lines().any(|l| l == "/CLAUDE.local.md"),
+        "an update must not make the personal file visible to git: {after_update}"
+    );
+    // a second update does not change that either
+    let f3 = note_setup(&w, "note", "3", "Rule v3.\n", true);
+    w.ok(&[
+        "setups",
+        "update",
+        f3.to_str().unwrap(),
+        "--hook-command",
+        w.bin.to_str().unwrap(),
+        "--yes",
+    ]);
+    assert_eq!(fs::read_to_string(&ex).unwrap(), after_update);
     w.ok(&["setups", "remove", "note", "--yes"]);
+    assert!(
+        !fs::read_to_string(&ex)
+            .unwrap_or_default()
+            .lines()
+            .any(|l| l == "/CLAUDE.local.md" || l == "/.kk/"),
+        "the lines the kit added go with the setup"
+    );
     assert!(
         !w.sb.proj().join("CLAUDE.local.md").exists(),
         "the kit created the file, so it goes with the last block"
@@ -1222,4 +1249,172 @@ fn the_mark_of_a_killed_run_is_recorded_as_interrupted_by_the_next_run() {
         runs.iter().any(|r| r["status"] == "interrupted"),
         "{runs:?}"
     );
+}
+
+#[test]
+fn installing_again_over_a_kept_edited_region_is_refused_not_written_over() {
+    let w = W::new();
+    let f = note_setup(&w, "note", "1", "Rule one.\n", false);
+    w.install(&f);
+    let file = w.sb.proj().join("CLAUDE.local.md");
+    let edited = fs::read_to_string(&file)
+        .unwrap()
+        .replace("Rule one.", "Rule one, my words.");
+    fs::write(&file, &edited).unwrap();
+    w.ok(&["setups", "remove", "note", "--yes"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), edited, "kept");
+    let o = w.kk(&[
+        "setups",
+        "install",
+        f.to_str().unwrap(),
+        "--yes",
+        "--hook-command",
+        w.bin.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(3), "{} {}", so(&o), se(&o));
+    assert!(se(&o).contains("write over your edit"), "{}", se(&o));
+    assert_eq!(fs::read_to_string(&file).unwrap(), edited, "untouched");
+}
+
+#[test]
+fn remove_waits_for_a_running_job_and_the_manifest_is_backed_up() {
+    let w = W::new();
+    w.install(&w.docs_setup());
+    let marker =
+        w.sb.home()
+            .join(".claude/kanban-kit/state/docs-sync.running");
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    fs::write(
+        &marker,
+        json!({"pid": std::process::id(), "started": "2026-12-14T08:00:00Z"}).to_string(),
+    )
+    .unwrap();
+    let o = w.kk(&["setups", "remove", "docs-sync", "--yes"]);
+    assert_eq!(o.status.code(), Some(2), "{} {}", so(&o), se(&o));
+    assert!(se(&o).contains("is running now"), "{}", se(&o));
+    fs::remove_file(&marker).unwrap();
+    w.ok(&["setups", "remove", "docs-sync", "--yes"]);
+    let backups = w.sb.home().join(".claude/backups/kanban-kit");
+    let names: Vec<String> = fs::read_dir(&backups)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().any(|n| n.contains("manifest")),
+        "the manifest has a backup to restore from: {names:?}"
+    );
+}
+
+#[test]
+fn a_history_the_budget_cannot_trust_stops_the_learner() {
+    for damaged in [
+        "null\n",
+        "{\"job\":\"daily-learn\",\"started\":\"TODAY\",\"sta",
+    ] {
+        let w = W::new();
+        w.install(&learner_setup(&w));
+        session(&w, "s1", 30, &[("user", "hello there")]);
+        fs::write(w.root().join("claude.out"), envelope(json!({"records":[]}))).unwrap();
+        let today = {
+            let o = Command::new("date")
+                .args(["-u", "+%Y-%m-%d"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        let runs = w.sb.home().join(".claude/kanban-kit/runs.jsonl");
+        fs::create_dir_all(runs.parent().unwrap()).unwrap();
+        let body = damaged.replace("TODAY", &today);
+        fs::write(&runs, &body).unwrap();
+        let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+        assert!(!o.status.success(), "{damaged}: {} {}", so(&o), se(&o));
+        assert!(!w.root().join("claude.count").exists(), "no model call");
+        assert!(
+            fs::read_to_string(&runs).unwrap().starts_with(&body),
+            "the damaged lines stay as they were; only the failed run is added after them"
+        );
+    }
+    // a state file that is not a JSON object is damaged too, whatever it holds
+    for junk in [
+        &b"null"[..],
+        b"42",
+        b"[1,2]",
+        b"\"x\"",
+        &[0xff, 0xfe, 0x00, 0x9f][..],
+    ] {
+        let w = W::new();
+        w.install(&learner_setup(&w));
+        session(&w, "s1", 30, &[("user", "hello there")]);
+        let state =
+            w.sb.home()
+                .join(".claude/kanban-kit/state/daily-learn.json");
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        fs::write(&state, junk).unwrap();
+        let o = w.kk(&["jobs", "run", "daily-learn", "--yes"]);
+        assert_eq!(o.status.code(), Some(1), "{junk:?}: {} {}", so(&o), se(&o));
+        assert!(
+            !w.root().join("claude.count").exists(),
+            "{junk:?}: no model call"
+        );
+    }
+    // a documents job whose checkpoint file is junk starts over instead of crashing
+    let w = W::new();
+    w.install(&w.docs_setup());
+    add_doc(&w, "docs/a.pdf", "A1");
+    git(&w.sb.proj(), &["add", "-A"]);
+    commit_without_hooks(&w, "A");
+    let state = w.sb.home().join(".claude/kanban-kit/state/docs-sync.json");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    fs::write(&state, "42").unwrap();
+    let o = w.kk(&["jobs", "run", "docs-sync", "--yes"]);
+    assert_ne!(o.status.code(), Some(101), "no panic: {}", se(&o));
+    assert!(o.status.success(), "{} {}", so(&o), se(&o));
+}
+
+#[test]
+fn an_update_that_was_cut_off_is_named_by_doctor_and_finished_by_the_same_command() {
+    let w = W::new();
+    w.install(&note_setup(&w, "note", "1", "Rule v1.\n", true));
+    let manifest = w.sb.home().join(".claude/kanban-kit/manifest.json");
+    let v1_manifest = fs::read_to_string(&manifest).unwrap();
+    let f2 = note_setup(&w, "note", "2", "Rule v2.\n", true);
+    let update = || {
+        w.kk(&[
+            "setups",
+            "update",
+            f2.to_str().unwrap(),
+            "--hook-command",
+            w.bin.to_str().unwrap(),
+            "--yes",
+        ])
+    };
+    let o = update();
+    assert!(o.status.success(), "{} {}", so(&o), se(&o));
+    // put it back as a kill after the files and before the manifest would have left it: the
+    // files say version 2, the manifest still says version 1, and the journal of version 2 is there
+    let v2: Value = serde_json::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
+    let mut journal = v2["setups"][0].clone();
+    journal["started"] = json!("2026-12-14T08:00:00Z");
+    journal["pid"] = json!(1);
+    let jp = w.sb.home().join(".claude/kanban-kit/journal/note.json");
+    fs::create_dir_all(jp.parent().unwrap()).unwrap();
+    fs::write(&jp, serde_json::to_string_pretty(&journal).unwrap()).unwrap();
+    fs::write(&manifest, v1_manifest).unwrap();
+    let d = w.ok(&["doctor"]);
+    assert!(
+        d.contains("Unfinished install or update of setup note"),
+        "{d}"
+    );
+    let o = update();
+    assert!(
+        o.status.success(),
+        "the same command finishes it: {} {}",
+        so(&o),
+        se(&o)
+    );
+    assert!(w.ok(&["setups", "list"]).contains("2"));
+    w.ok(&["setups", "remove", "note", "--yes"]);
+    assert!(!w.sb.proj().join("CLAUDE.local.md").exists());
+    assert!(!w.sb.proj().join(".kk").exists());
 }

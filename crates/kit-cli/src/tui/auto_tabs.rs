@@ -54,6 +54,8 @@ pub struct AutoState {
     pub spawn: Spawner,
     /// How many lines the open history view is scrolled.
     pub history_scroll: u16,
+    /// How many lines the open diff preview is scrolled.
+    pub preview_scroll: u16,
 }
 
 impl AutoState {
@@ -74,6 +76,7 @@ impl AutoState {
             inbox_at: BTreeMap::new(),
             setup_acts: BTreeMap::new(),
             editor: None,
+            preview_scroll: 0,
             history_scroll: 0,
             spawn: Box::new(|args: &[String]| {
                 let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -428,14 +431,38 @@ impl App {
         self.engine.env.clone()
     }
 
+    /// The id of the proposal under the Inbox cursor.
+    fn inbox_cursor_id(&self) -> Option<u64> {
+        self.auto.visible_items().get(self.sel[9]).map(|i| i.id)
+    }
+
+    /// The Inbox list reorders when a proposal changes state: the cursor follows its proposal.
+    fn inbox_cursor_to(&mut self, id: Option<u64>) {
+        if let Some(id) = id {
+            if let Some(pos) = self.auto.visible_items().iter().position(|i| i.id == id) {
+                self.sel[9] = pos;
+            }
+        }
+    }
+
     pub(super) fn auto_load(&mut self) {
         let env = self.auto_env();
+        if self.auto.loaded {
+            return;
+        }
+        let keep = self.inbox_cursor_id();
         self.auto.ensure(&env);
+        self.inbox_cursor_to(keep);
     }
 
     pub fn auto_tick(&mut self) -> bool {
         let env = self.auto_env();
-        self.auto.tick(&env)
+        let keep = self.inbox_cursor_id();
+        let changed = self.auto.tick(&env);
+        if changed {
+            self.inbox_cursor_to(keep);
+        }
+        changed
     }
 
     pub(super) fn jobs_rows(&mut self) -> usize {
@@ -810,11 +837,14 @@ impl App {
                 } else {
                     st_dim()
                 };
+                let live = kit_core::jobexec::running(&env, &j.id).is_some();
                 let last = self
                     .auto
                     .last_run(&j.id)
                     .map(|r| {
-                        let s = if r.status == "running" {
+                        let s = if live || r.status == "running" {
+                            "running now".to_string()
+                        } else if r.status == "running" {
                             "running".to_string()
                         } else {
                             let full =
@@ -828,14 +858,16 @@ impl App {
                         };
                         (s, r.status.clone())
                     })
-                    .unwrap_or(("never run".into(), String::new()));
+                    .unwrap_or((
+                        if live { "running now" } else { "never run" }.into(),
+                        String::new(),
+                    ));
                 let last_style = match last.1.as_str() {
                     "ok" => st_on(),
                     "failed" => st_err(),
                     "stopped" | "skipped" => st_warn(),
                     _ => st_dim(),
                 };
-                let live = kit_core::jobexec::running(&env, &j.id).is_some();
                 let next = if live {
                     "running now".to_string()
                 } else {
@@ -1320,13 +1352,14 @@ impl App {
         let mut runs: Vec<&jobrun::RunRecord> =
             self.auto.runs.iter().filter(|r| r.job == id).collect();
         runs.reverse();
-        let total: f64 = runs.iter().map(|r| r.cost_usd).sum();
+        let total: f64 = runs.iter().map(|r| r.cost_usd).sum::<f64>() + 0.0;
         let today = kit_core::timeutil::day(kit_core::timeutil::now_secs());
         let today_total: f64 = runs
             .iter()
             .filter(|r| r.started.starts_with(&today))
             .map(|r| r.cost_usd)
-            .sum();
+            .sum::<f64>()
+            + 0.0;
         let title = Line::from(vec![
             Span::styled(format!(" History: {id} "), st_bold()),
             Span::styled(
@@ -1341,7 +1374,7 @@ impl App {
         let mut lines: Vec<Line> = Vec::new();
         if runs.is_empty() {
             lines.push(Line::styled(
-                "no runs yet. In the Jobs tab, r stages one and w starts it.",
+                "no runs yet. In the Jobs tab, r stages one, w shows what it reads, y starts it.",
                 st_dim(),
             ));
         }
