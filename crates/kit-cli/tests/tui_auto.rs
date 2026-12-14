@@ -395,7 +395,9 @@ fn setups_are_rows_of_the_bundles_tab_and_removal_is_staged_then_previewed() {
         "staging writes nothing"
     );
     press(&mut app, "w");
-    let prev = text(&render(&mut app, 110, 30));
+    // tall enough for the whole diff: the job files come before the hook in the preview, and how
+    // many lines they take depends on the length of the temp paths
+    let prev = text(&render(&mut app, 110, 120));
     assert!(
         prev.contains("-# kanban-kit:begin setup=docs-sync hook=post-commit")
             || prev.contains("kanban-kit:begin setup=docs-sync"),

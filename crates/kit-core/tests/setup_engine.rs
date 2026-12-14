@@ -53,7 +53,7 @@ fn snap(root: &Path) -> BTreeMap<String, String> {
                 .strip_prefix(base)
                 .unwrap()
                 .to_string_lossy()
-                .into_owned();
+                .replace('\\', "/");
             if rel.starts_with("proj/.git/objects")
                 || rel.starts_with("proj/.git/logs")
                 || rel.starts_with("proj/.git/refs")

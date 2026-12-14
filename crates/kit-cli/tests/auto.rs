@@ -1189,6 +1189,8 @@ fn removing_a_setup_keeps_hiding_the_converted_files_that_stay() {
     assert!(w.commit("A").status.success());
     let out = w.sb.proj().join(".kk/converted/docs/a.pdf.md");
     w.wait_for("conversion", || out.exists());
+    // the job still holds its lock until it has written its record
+    w.wait_for("the run to finish", || !w.runs().is_empty());
     w.ok(&["setups", "remove", "docs-sync", "--yes"]);
     assert!(out.exists(), "converted files stay");
     let ex = fs::read_to_string(w.sb.proj().join(".git/info/exclude")).unwrap();
