@@ -90,7 +90,7 @@ what was wrong, including your own mistakes.
 - A PR that releases (`feat`, `fix`, `perf`, breaking) carries its version: after opening it,
   run `python3 tools/release.py bump --pr <number>`, commit it as `chore(release): vX.Y.Z` and
   push. Run it again after changing the title or the **Release notes** section of the
-  description. `bump` writes `Cargo.toml`, the two workspace entries of `Cargo.lock` and the
+  description. `bump` writes `Cargo.toml`, the workspace entries of `Cargo.lock` and the
   `CHANGELOG.md` section; `pr.yml` fails until they match the title.
 - The description follows `.github/pull_request_template.md`: Summary, **Release notes** (for
   users; it becomes the changelog and the GitHub release), Testing.

@@ -4,6 +4,16 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.12.0] - 2026-12-15
+
+### Added
+
+- Add the usage data layer and the usage CLI ([#19](https://github.com/iamcaominhtien/kanban-agent-kit/pull/19))
+
+  New: `kanban-kit usage` shows the tokens and cost of your Claude Code sessions, per project, model, day and agent (`--json` for scripts), and which loaded items were never used. A project is the repository folder a session ran in, with its Claude worktrees folded in. `kanban-kit app` and the `A` key in the TUI are a launcher: the monitor window arrives with the next change, until then they say it is not found.
+
+  The `--json` output carries, besides tokens and cost: `cost.source` (`cost-state`, `estimate`, `pending`, `unknown`, `no-usage`) with `cost.note`, `cost.price_table` and `cost.price_table_date` where they apply; per session `ended_cleanly`, `orphan`, `skipped_lines`, `date_suspect`, `started_at`, `has_unknown_model_cost` and `unpriced_models`; on `usage sessions` `unreadable_files`, `unreadable_paths`, `skipped_lines`, `warnings` (each with the file, the count and `first_line`) and `orphan_subagents`; on `usage report` `timezone`, `running_excluded` and, per group, `unpriced` (running sessions are left out of the totals); on `usage insights` `ended_cleanly_rate`, `ended_cleanly` and `finished_sessions`; per row of `usage loaded` `sessions_read` and `used_in_sessions`. Cache write splits that a Claude Code version did not record are `null`, never 0.
+
 ## [0.11.0] - 2026-12-14
 
 ### Added

@@ -1,0 +1,15 @@
+[package]
+name = "kit-usage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Usage and cost data layer for kanban-kit: reads Claude Code transcripts, keeps an aggregate-only index"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+kit-core = { path = "../kit-core" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+tempfile = "3"

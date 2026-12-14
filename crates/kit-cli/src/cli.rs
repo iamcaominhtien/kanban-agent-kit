@@ -86,6 +86,10 @@ pub enum Cmd {
     /// Work the Kanban board with short commands (needs the board running): `kanban-kit kb help`
     #[command(disable_help_flag = true)]
     Kb(KbArgs),
+    /// Tokens and cost from your Claude Code transcripts: `usage sessions`, `usage report --by model|day|project|agent`
+    Usage(crate::usage::UsageArgs),
+    /// Open the usage monitor window (the `kanban-kit-app` binary)
+    App(crate::usage::AppArgs),
 }
 
 #[derive(Args)]
