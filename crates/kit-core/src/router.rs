@@ -386,6 +386,7 @@ mod tests {
         assert!(guard_write(&env, &env.project_main.join("CLAUDE.local.md")).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_area_behind_a_symbolic_link_is_refused() {
         let (_d, env) = repo();

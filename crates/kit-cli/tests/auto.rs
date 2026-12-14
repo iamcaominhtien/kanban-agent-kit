@@ -1,5 +1,7 @@
 //! Setups, jobs and the inbox through the real binary, in a sandbox HOME and project, with a
 //! stub `claude` and a stub `kakemono`. Nothing here touches the real ~/.claude.
+// the stubs are shell scripts: these tests run where there is a shell
+#![cfg(unix)]
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -577,11 +579,25 @@ fn stdout_json(o: &Output) -> Value {
 fn a_write_needs_yes_and_a_dry_run_writes_nothing() {
     let w = W::new();
     let f = w.docs_setup();
-    let o = w.kk(&["setups", "install", f.to_str().unwrap()]);
+    let hook = w.bin.to_str().unwrap();
+    let o = w.kk(&[
+        "setups",
+        "install",
+        f.to_str().unwrap(),
+        "--hook-command",
+        hook,
+    ]);
     assert_eq!(o.status.code(), Some(2), "{}", se(&o));
     assert!(se(&o).contains("--yes"), "{}", se(&o));
     assert!(!w.sb.home().join(".claude/kanban-kit").exists());
-    let d = w.kk(&["setups", "install", f.to_str().unwrap(), "--dry-run"]);
+    let d = w.kk(&[
+        "setups",
+        "install",
+        f.to_str().unwrap(),
+        "--dry-run",
+        "--hook-command",
+        hook,
+    ]);
     assert!(d.status.success(), "{}", se(&d));
     assert!(
         !so(&d).contains("journal"),

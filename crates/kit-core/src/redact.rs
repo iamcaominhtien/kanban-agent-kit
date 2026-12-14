@@ -225,7 +225,12 @@ mod tests {
 
     #[test]
     fn known_token_shapes_are_masked() {
-        let jwt = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "dozjgNryP4J3jVmNHl0w5N"].join(".");
+        let jwt = [
+            "eyJhbGciOiJIUzI1NiJ9",
+            "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+            "dozjgNryP4J3jVmNHl0w5N",
+        ]
+        .join(".");
         let jwt = jwt.as_str();
         for secret in [
             "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",

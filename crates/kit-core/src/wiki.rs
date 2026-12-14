@@ -222,7 +222,7 @@ pub fn scan(env: &Env, root: &Path) -> Result<Catalog> {
             .strip_prefix(root)
             .unwrap_or(p)
             .to_string_lossy()
-            .into_owned();
+            .replace(std::path::MAIN_SEPARATOR, "/");
         let title = headings.first().cloned().unwrap_or_else(|| {
             p.file_stem()
                 .map(|s| s.to_string_lossy().into_owned())

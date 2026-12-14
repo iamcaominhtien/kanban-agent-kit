@@ -338,6 +338,7 @@ fn removing_a_killed_install_also_sweeps_its_leftovers() {
     assert_eq!(b, after, "the tree is as it was before the install");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_refused_install_leaves_no_folder_behind_not_even_the_backup_folder() {
     use std::os::unix::fs::PermissionsExt;
