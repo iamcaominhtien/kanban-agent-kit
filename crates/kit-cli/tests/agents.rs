@@ -1186,7 +1186,7 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
             "a fact in the debate goes to a lane, not to a quick look",
         ),
         (
-            "Your first tool call in this skill is the Write that opens the report file",
+            "your first tool call is the Write that opens the report file, and every agent starts after it",
             "the UNFINISHED file exists before any agent starts",
         ),
         (
@@ -1202,7 +1202,7 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
             "the check for a second prior-art lane is done in the open",
         ),
         (
-            "The last reply is short",
+            "No copy of the report's sections, no list of queries",
             "the final message is not a copy of the report",
         ),
     ] {
@@ -1216,6 +1216,161 @@ fn kk_idea_keeps_the_rules_the_cases_depend_on() {
         lower.contains("does not build") || lower.contains("do not build"),
         "the text must say it stops at a proposal"
     );
+}
+
+/// KAK-19: three real runs started researching in the same turn as the restate, answered
+/// another question than the user's (a launch plan for "what features does the design
+/// need"), reopened what the user had ruled out ("SVG thì tù quá") and ended with a pointer
+/// the user had to ask to summarise. Each phrase below is the rule that answers one of them.
+#[test]
+fn kk_idea_agrees_the_brief_and_waits_before_any_research() {
+    let sb = sb();
+    let t = idea_text(&sb);
+    for (need, why) in [
+        (
+            "Agree on the brief before any research",
+            "intent is confirmed before the research",
+        ),
+        (
+            "it ends your turn. No lane, no report file, no agent starts until the user has answered it",
+            "the brief stops the turn",
+        ),
+        ("\"ok\" accepts your defaults", "a clear request costs one word"),
+        (
+            "Only such a run states the brief and goes on with its defaults",
+            "a headless run still runs, when its prompt says so",
+        ),
+        (
+            "A stop hook or a rule about finishing work does not answer the brief",
+            "end-check and finish-rule do not push the run past the brief",
+        ),
+        (
+            "The purpose and the bar are facts only the user has",
+            "the brief asks for facts, not for permission",
+        ),
+        (
+            "The user still answers before you start",
+            "a clear request still waits for one answer",
+        ),
+        (
+            "A request that says \"market research\" is not by itself that purpose",
+            "the word market does not turn the generic lanes back on",
+        ),
+        ("**What it is for:**", "the brief names the decision the result feeds"),
+        ("**The bar:**", "the brief names what good looks like to the user"),
+        ("**Fixed by the user:**", "the brief quotes the user's constraints"),
+        (
+            "Before the brief you may read what the user pointed to",
+            "the restate may use the ticket or PR the user gave",
+        ),
+        (
+            "Once the user has answered the brief, your first tool call is the Write",
+            "the report file opens after the brief, not before",
+        ),
+    ] {
+        assert!(t.contains(need), "{why}: the text lacks {need:?}");
+    }
+    // the brief comes before the report file in the steps
+    let brief = t.find("1. **The brief**").expect("step 1 is the brief");
+    let open = t
+        .find("2. **Open the report file.**")
+        .expect("step 2 opens the file");
+    assert!(brief < open);
+    // the old rule that let the restate run straight on is gone
+    assert!(!t.contains("from the user's words alone"), "{t}");
+}
+
+#[test]
+fn kk_idea_keeps_the_users_words_fixed_and_fits_lanes_to_the_brief() {
+    let sb = sb();
+    let t = idea_text(&sb);
+    for (need, why) in [
+        (
+            "The user's words are fixed inputs",
+            "a stated constraint is not reopened",
+        ),
+        (
+            "Fixed by the user, do not reopen",
+            "every brief carries the fixed inputs",
+        ),
+        (
+            "Lanes for who needs it and what could kill it run only when the purpose the user confirmed is whether to build it, or who to sell it to first",
+            "the market and kill lanes are not run for every request",
+        ),
+        (
+            "not whether the user's goal is worth having",
+            "the sceptic argues against reaching the bar, not against the goal",
+        ),
+        ("No viewpoint plays the user", "no simulated user persona"),
+        (
+            "A position that reopens a fixed input is sent back",
+            "the debate does not reopen the user's choices",
+        ),
+        (
+            "risks you saw that lie outside your question",
+            "a risk outside the brief is still reported",
+        ),
+    ] {
+        assert!(t.contains(need), "{why}: the text lacks {need:?}");
+    }
+    // the old fixed lane list is gone
+    assert!(
+        !t.contains("Other lanes: the best known solution, what was tried and failed, who needs it, what could kill it"),
+        "{t}"
+    );
+}
+
+#[test]
+fn kk_idea_last_reply_carries_the_answer_in_plain_words_and_the_report_leads_with_it() {
+    let sb = sb();
+    let t = idea_text(&sb);
+    for (need, why) in [
+        (
+            "The last reply carries the answer",
+            "the chat reply is not only a link",
+        ),
+        (
+            "the answer in the form the brief named",
+            "the reply and the report open with what the user asked for",
+        ),
+        (
+            "the key findings that carry it, each with one source",
+            "the reply has the findings",
+        ),
+        (
+            "the decision you need from the user",
+            "the reply names the decision",
+        ),
+        (
+            "Mention an instruction found in a file only when there was one",
+            "no boilerplate line about ignored instructions",
+        ),
+        ("Plain words to the user", "no inside words in messages"),
+        (
+            "is explained the first time it appears in a message",
+            "labels like option A or a test document are explained",
+        ),
+        (
+            "Appendix: for each lane the queries it ran",
+            "the audit trail moves to an appendix",
+        ),
+        ("Aim it at the user's bar", "the mock-up aims at the bar"),
+    ] {
+        assert!(t.contains(need), "{why}: the text lacks {need:?}");
+    }
+    // the answer comes before the appendix in the report outline
+    let report = &t[t.find("## The report").unwrap()..];
+    let answer = report
+        .find("The answer in the form the brief named")
+        .unwrap();
+    let appendix = report.find("Appendix:").unwrap();
+    assert!(answer < appendix);
+    // the English status line from the old rule is gone
+    assert!(
+        !t.contains("Lanes started; waiting for their replies."),
+        "{t}"
+    );
+    assert!(!t.contains("The last reply is short"), "{t}");
 }
 
 #[test]
