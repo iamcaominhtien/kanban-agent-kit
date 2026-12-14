@@ -1454,7 +1454,7 @@ impl App {
                 Cell::from(format!(" {mark}")).style(st(mark_style)),
                 Cell::from(Line::from(fit_spans(
                     vec![(
-                        format!("{id} (setup)"),
+                        id.clone(),
                         st(if act.is_some() {
                             st_pend()
                         } else {
@@ -1470,7 +1470,7 @@ impl App {
                     st_on()
                 })),
                 Cell::from(format!(
-                    "{count} artifact{}",
+                    "setup, {count} artifact{}",
                     if count == 1 { "" } else { "s" }
                 ))
                 .style(st(st_dim())),

@@ -1,0 +1,497 @@
+//! The Jobs and Inbox tabs and the setup rows of the Bundles tab, driven through `App` and a
+//! `TestBackend` in a sandbox HOME. Nothing here touches the real ~/.claude.
+mod common;
+use common::*;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kit_cli::tui::{App, Mode};
+use kit_core::inbox::{self, Evidence, NewItem};
+use kit_core::install::Op;
+use kit_core::jobrun::{self, RunRecord};
+use kit_core::setup::{SetupDef, SetupInstall};
+use kit_core::{Engine, Env, Scope};
+use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
+use ratatui::Terminal;
+use serde_json::json;
+use std::cell::RefCell;
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+fn key(c: KeyCode) -> KeyEvent {
+    KeyEvent::new(c, KeyModifiers::NONE)
+}
+fn press(app: &mut App, keys: &str) {
+    for c in keys.chars() {
+        app.on_key(key(KeyCode::Char(c)));
+    }
+}
+fn render(app: &mut App, w: u16, h: u16) -> Buffer {
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+    t.draw(|f| app.draw(f)).unwrap();
+    t.backend().buffer().clone()
+}
+fn text(b: &Buffer) -> String {
+    let w = b.area.width as usize;
+    b.content()
+        .chunks(w)
+        .map(|r| {
+            r.iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn tab_to(app: &mut App, tab: usize) {
+    while app.tab != tab {
+        app.on_key(key(KeyCode::Tab));
+    }
+}
+
+struct T {
+    sb: Sb,
+    env: Env,
+}
+
+fn t() -> T {
+    let sb = Sb::new();
+    for a in [
+        ["config", "user.email", "t@t"],
+        ["config", "user.name", "t"],
+    ] {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(sb.proj())
+            .args(a)
+            .status()
+            .unwrap();
+    }
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(sb.proj())
+        .args(["commit", "-q", "--allow-empty", "-m", "init"])
+        .status()
+        .unwrap();
+    let env = Env::new(sb.home(), &sb.proj());
+    T { sb, env }
+}
+
+impl T {
+    fn app(&self) -> App {
+        App::new(Engine::new(self.env.clone()), Scope::User)
+    }
+    fn install(&self, v: serde_json::Value) {
+        let def = SetupDef::parse(&v.to_string()).unwrap();
+        Engine::new(self.env.clone())
+            .apply_ops(&[Op::SetupInstall(SetupInstall {
+                def,
+                binary: PathBuf::from("/opt/kit/kanban-kit"),
+                allow_tracked_hook: false,
+                replace: false,
+            })])
+            .unwrap();
+    }
+    fn job_setup(&self) {
+        let repo = self.sb.proj_key();
+        self.install(json!({"id":"docs-sync","version":"1","description":"convert changed docs","artifacts":[
+            {"kind":"exclude","line":"/.kk/"},
+            {"kind":"git-hook","event":"post-commit"},
+            {"kind":"job","job":{"id":"docs-sync","enabled":false,"trigger":{"type":"git","event":"post-commit","repo":repo},
+              "work":{"preset":"docs","repo":repo,"command":"kakemono convert {input} -o {output}","output_dir":".kk/converted"}}},
+            {"kind":"job","job":{"id":"daily-learn","enabled":false,"trigger":{"type":"manual"},
+              "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5}}}
+        ]}));
+    }
+    fn item(&self, text: &str, category: &str) -> u64 {
+        inbox::add(
+            &self.env,
+            vec![NewItem {
+                kind: "add".into(),
+                category: category.into(),
+                text: text.into(),
+                why: "told twice".into(),
+                block: None,
+                evidence: vec![Evidence {
+                    session: "abc-1".into(),
+                    turn: 4,
+                    quote: "Đừng đổi tên file, chỉ sửa nội dung".into(),
+                }],
+                job: "daily-learn".into(),
+            }],
+        )
+        .unwrap()[0]
+    }
+}
+
+#[test]
+fn jobs_tab_lists_jobs_and_a_staged_switch_is_written_only_after_y() {
+    let t = t();
+    t.job_setup();
+    let mut app = t.app();
+    tab_to(&mut app, 8);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("daily-learn") && s.contains("docs-sync") && s.contains("never run"),
+        "{s}"
+    );
+    assert!(s.contains("Jobs") && s.contains("Inbox"), "{s}");
+    let job_file = t.sb.home().join(".claude/kanban-kit/jobs/daily-learn.json");
+    let before = fs::read_to_string(&job_file).unwrap();
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 1);
+    assert_eq!(
+        fs::read_to_string(&job_file).unwrap(),
+        before,
+        "nothing is written when staging"
+    );
+    assert!(text(&render(&mut app, 110, 30)).contains("[+]"));
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 30));
+    assert!(
+        prev.contains("-  \"enabled\": false") && prev.contains("+  \"enabled\": true"),
+        "{prev}"
+    );
+    assert_eq!(
+        fs::read_to_string(&job_file).unwrap(),
+        before,
+        "preview writes nothing"
+    );
+    // Esc cancels
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::List));
+    assert_eq!(fs::read_to_string(&job_file).unwrap(), before);
+    press(&mut app, "wy");
+    assert!(fs::read_to_string(&job_file)
+        .unwrap()
+        .contains("\"enabled\": true"));
+    assert_eq!(app.pending_count(), 0);
+}
+
+#[test]
+fn run_now_shows_what_it_reads_and_starts_a_background_run_only_after_y() {
+    let t = t();
+    t.job_setup();
+    let mut app = t.app();
+    let started: Rc<RefCell<Vec<Vec<String>>>> = Rc::new(RefCell::new(Vec::new()));
+    let sink = started.clone();
+    app.auto.spawn = Box::new(move |a: &[String]| sink.borrow_mut().push(a.to_vec()));
+    tab_to(&mut app, 8);
+    // jobs are sorted by id: daily-learn first
+    press(&mut app, "r");
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 30));
+    assert!(
+        prev.contains("start in the background now: kanban-kit jobs run daily-learn --yes"),
+        "{prev}"
+    );
+    assert!(
+        prev.contains("rough price") && prev.contains("caps"),
+        "{prev}"
+    );
+    assert!(
+        started.borrow().is_empty(),
+        "nothing started by the preview"
+    );
+    press(&mut app, "y");
+    assert_eq!(started.borrow().len(), 1);
+    assert_eq!(started.borrow()[0], ["jobs", "run", "daily-learn", "--yes"]);
+    let m = text(&render(&mut app, 110, 30));
+    assert!(m.contains("Started in the background"), "{m}");
+}
+
+#[test]
+fn enter_opens_the_history_and_the_tab_notices_a_new_run() {
+    let t = t();
+    t.job_setup();
+    let mut r = RunRecord::begin("daily-learn", "manual");
+    r.cost_usd = 0.0123;
+    r.warnings
+        .push("s1: record types the kit does not know were skipped: foo".into());
+    r.finish("ok", "2 session(s) read, 3 proposal(s)");
+    jobrun::append_run(&t.env, &r).unwrap();
+    let mut app = t.app();
+    tab_to(&mut app, 8);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(s.contains("ok just now"), "{s}");
+    app.on_key(key(KeyCode::Enter));
+    let h = text(&render(&mut app, 110, 30));
+    assert!(
+        h.contains("History: daily-learn")
+            && h.contains("$0.0123")
+            && h.contains("2 session(s) read")
+            && h.contains("warning:"),
+        "{h}"
+    );
+    app.on_key(key(KeyCode::Char('x')));
+    assert!(matches!(app.mode, Mode::List));
+    // a run that finishes while the tab is open shows up after a tick
+    let mut r2 = RunRecord::begin("daily-learn", "tick");
+    r2.finish("failed", "billing: credit balance too low");
+    jobrun::append_run(&t.env, &r2).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    assert!(app.auto_tick(), "the tick sees the new run");
+    assert!(text(&render(&mut app, 110, 30)).contains("failed just now"));
+}
+
+#[test]
+fn inbox_shows_quote_and_turn_and_approve_writes_after_the_diff() {
+    let t = t();
+    let id = t.item(
+        "Never rename files; change only their content.",
+        "personal-project",
+    );
+    let mut app = t.app();
+    tab_to(&mut app, 9);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("1 waiting") && s.contains("Never rename files"),
+        "{s}"
+    );
+    assert!(
+        s.contains("session abc-1, turn 4") && s.contains("Đừng đổi tên file"),
+        "{s}"
+    );
+    assert!(s.contains("CLAUDE.local.md"), "destination shown: {s}");
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 1);
+    assert!(!t.sb.proj().join("CLAUDE.local.md").exists());
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 30));
+    assert!(
+        prev.contains("+Never rename files; change only their content."),
+        "{prev}"
+    );
+    assert!(
+        prev.contains("/CLAUDE.local.md"),
+        "the exclude line is part of the diff: {prev}"
+    );
+    assert!(!t.sb.proj().join("CLAUDE.local.md").exists());
+    press(&mut app, "y");
+    let local = fs::read_to_string(t.sb.proj().join("CLAUDE.local.md")).unwrap();
+    assert!(local.contains("Never rename files; change only their content."));
+    assert_eq!(inbox::get(&t.env, id).unwrap().status, "applied");
+    assert!(text(&render(&mut app, 110, 30)).contains("Saved"));
+}
+
+#[test]
+fn inbox_reject_edit_done_and_suggestion_errors() {
+    let t = t();
+    let a = t.item("Use pnpm.", "personal-project");
+    let b = t.item("Team rule for everyone.", "team-wide");
+    let c = t.item("Another.", "personal-project");
+    let mut app = t.app();
+    tab_to(&mut app, 9);
+    render(&mut app, 110, 30);
+    // a suggestion cannot be approved: a message, nothing staged
+    press(&mut app, "j");
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 0);
+    let m = text(&render(&mut app, 110, 30));
+    assert!(
+        m.contains("suggestion") && m.contains("does not write it"),
+        "{m}"
+    );
+    app.on_key(key(KeyCode::Esc));
+    // edit: the main loop takes the request, the edit is applied
+    press(&mut app, "k");
+    press(&mut app, "e");
+    let req = app.auto.editor.take().expect("editor request");
+    assert_eq!(req, (a, "Use pnpm.".to_string()));
+    app.apply_edit(a, "Use pnpm, never npm.");
+    assert_eq!(inbox::get(&t.env, a).unwrap().text, "Use pnpm, never npm.");
+    app.on_key(key(KeyCode::Esc));
+    // reject the third, mark the second done
+    press(&mut app, "jj");
+    press(&mut app, "x");
+    press(&mut app, "k");
+    press(&mut app, "D");
+    assert_eq!(app.pending_count(), 2);
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 30));
+    assert!(
+        prev.contains("reject proposal #3") && prev.contains("mark proposal #2 done"),
+        "{prev}"
+    );
+    assert_eq!(
+        inbox::get(&t.env, c).unwrap().status,
+        "pending",
+        "preview changes nothing"
+    );
+    press(&mut app, "y");
+    assert_eq!(inbox::get(&t.env, c).unwrap().status, "rejected");
+    assert_eq!(inbox::get(&t.env, b).unwrap().status, "done");
+    assert!(!t.sb.proj().join("CLAUDE.local.md").exists());
+}
+
+#[test]
+fn an_outdated_proposal_is_marked_and_the_error_is_shown_in_the_popup() {
+    let t = t();
+    let id = t.item("Be brief.", "personal-project");
+    // approve once through the engine, then propose a replace of a block that is not there
+    inbox::add(
+        &t.env,
+        vec![NewItem {
+            kind: "replace".into(),
+            category: "personal-project".into(),
+            text: "Be very brief.".into(),
+            why: "".into(),
+            block: Some("item-99".into()),
+            evidence: vec![Evidence {
+                session: "s".into(),
+                turn: 1,
+                quote: "q".into(),
+            }],
+            job: "daily-learn".into(),
+        }],
+    )
+    .unwrap();
+    let _ = id;
+    let mut app = t.app();
+    tab_to(&mut app, 9);
+    render(&mut app, 110, 30);
+    press(&mut app, "j");
+    press(&mut app, " ");
+    press(&mut app, "w");
+    let s = text(&render(&mut app, 110, 30));
+    assert!(s.contains("Error") && s.contains("is outdated"), "{s}");
+    assert_eq!(inbox::get(&t.env, 2).unwrap().status, "outdated");
+}
+
+#[test]
+fn setups_are_rows_of_the_bundles_tab_and_removal_is_staged_then_previewed() {
+    let t = t();
+    t.job_setup();
+    let hook = t.sb.proj().join(".git/hooks/post-commit");
+    assert!(fs::read_to_string(&hook)
+        .unwrap()
+        .contains("kanban-kit:begin setup=docs-sync"));
+    let mut app = t.app();
+    tab_to(&mut app, 7);
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("docs-sync") && s.contains("setup, 4 artifacts"),
+        "{s}"
+    );
+    // move to the setup row (after the bundles) and stage the removal
+    for _ in 0..40 {
+        app.on_key(key(KeyCode::Down));
+    }
+    let s = text(&render(&mut app, 110, 30));
+    assert!(
+        s.contains("setup docs-sync") && s.contains("git hook post-commit"),
+        "detail lists the hook line: {s}"
+    );
+    press(&mut app, " ");
+    assert_eq!(app.pending_count(), 1);
+    assert!(text(&render(&mut app, 110, 30)).contains("-> remove"));
+    assert!(
+        fs::read_to_string(&hook)
+            .unwrap()
+            .contains("kanban-kit:begin"),
+        "staging writes nothing"
+    );
+    press(&mut app, "w");
+    let prev = text(&render(&mut app, 110, 30));
+    assert!(
+        prev.contains("-# kanban-kit:begin setup=docs-sync hook=post-commit")
+            || prev.contains("kanban-kit:begin setup=docs-sync"),
+        "{prev}"
+    );
+    press(&mut app, "n");
+    assert!(fs::read_to_string(&hook)
+        .unwrap()
+        .contains("kanban-kit:begin"));
+    press(&mut app, "wy");
+    assert!(!hook.exists(), "the hook file the kit made is gone");
+    assert!(t.env.manifest().exists());
+    assert!(kit_core::setup::read_records(&t.env).unwrap().is_empty());
+}
+
+#[test]
+fn update_prompt_stages_an_update_from_a_file_and_a_bad_path_is_refused() {
+    let t = t();
+    t.job_setup();
+    let mut app = t.app();
+    tab_to(&mut app, 7);
+    for _ in 0..40 {
+        app.on_key(key(KeyCode::Down));
+    }
+    press(&mut app, "U");
+    assert!(matches!(app.mode, Mode::SetupFile(_)));
+    let s = text(&render(&mut app, 110, 30));
+    assert!(s.contains("Path of the setup file"), "{s}");
+    press(&mut app, "/no/such/file.json");
+    app.on_key(key(KeyCode::Enter));
+    let m = text(&render(&mut app, 110, 30));
+    assert!(m.contains("not staged"), "{m}");
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.pending_count(), 0);
+    press(&mut app, "U");
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::List) && app.pending_count() == 0);
+}
+
+#[test]
+fn every_new_screen_fits_80x24_and_110x30_and_the_help_lists_the_keys() {
+    let t = t();
+    t.job_setup();
+    t.item(
+        "Never rename files; change only their content.",
+        "personal-project",
+    );
+    let mut app = t.app();
+    for (w, h) in [(80u16, 24u16), (110, 30), (60, 16)] {
+        for tab in [7usize, 8, 9] {
+            let mut a = t.app();
+            tab_to(&mut a, tab);
+            let b = render(&mut a, w, h);
+            for line in text(&b).lines() {
+                assert!(line.chars().count() <= w as usize);
+            }
+            if w >= 80 {
+                assert!(
+                    text(&b).contains("Inbox"),
+                    "the last tab is visible at {w}x{h}\n{}",
+                    text(&b)
+                );
+            }
+        }
+    }
+    press(&mut app, "?");
+    let help = text(&render(&mut app, 100, 40));
+    for k in [
+        "Jobs: space on/off, r run now",
+        "Inbox: space approve, x reject, e edit",
+        "setup row: space removes it",
+    ] {
+        assert!(help.contains(k), "{k}\n{help}");
+    }
+    // the footer shows the keys of the tab
+    let mut a = t.app();
+    tab_to(&mut a, 8);
+    let f = text(&render(&mut a, 100, 30));
+    assert!(f.contains("run now") && f.contains("history"), "{f}");
+    let mut a = t.app();
+    tab_to(&mut a, 9);
+    let f = text(&render(&mut a, 120, 30));
+    assert!(
+        f.contains("approve") && f.contains("reject") && f.contains("edit"),
+        "{f}"
+    );
+}
+
+#[test]
+fn empty_tabs_say_what_to_do() {
+    let t = t();
+    let mut a = t.app();
+    tab_to(&mut a, 8);
+    assert!(text(&render(&mut a, 100, 30)).contains("No jobs yet"));
+    tab_to(&mut a, 9);
+    assert!(text(&render(&mut a, 100, 30)).contains("Nothing is waiting"));
+    // keys on an empty tab do nothing and do not panic
+    press(&mut a, " xDefar");
+    assert_eq!(a.pending_count(), 0);
+}
