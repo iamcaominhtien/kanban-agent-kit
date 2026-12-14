@@ -8,9 +8,9 @@ pull requests (see CONTRIBUTING.md).
 
 ### Added
 
-- **jobs:** Setups, jobs, an inbox and a learner with CLI and TUI ([#12](https://github.com/iamcaominhtien/kanban-agent-kit/pull/12))
+- **jobs:** Setups, jobs, an inbox, a learner and a wiki with CLI and TUI ([#12](https://github.com/iamcaominhtien/kanban-agent-kit/pull/12))
 
-  New: `kanban-kit setups`, `jobs` and `inbox` commands and the Jobs and Inbox tabs of the TUI. Set up a job (convert changed documents on commit, or let the learner propose lessons from your Claude Code sessions), see what it costs, and approve what it writes one proposal at a time. Nothing is written before you see it, and everything the kit adds can be removed again. See `docs/usage.md`.
+  New: `kanban-kit setups`, `jobs`, `inbox` and `wiki` commands and the Jobs and Inbox tabs of the TUI. Set up a job (convert changed documents on commit, or let the learner propose lessons from your Claude Code sessions), see what it costs, and approve what it writes one proposal at a time. `kanban-kit setups install daily-learn` installs the learner; `/kk-setup` helps you write other setups; the `session-tick` bundle tells you at session start how many proposals wait. `kanban-kit wiki` catalogs and searches your documents (diacritics do not matter) and distills short pages with a model. Nothing is written before you see it, and everything the kit adds can be removed again. See `docs/usage.md`.
 
 ## [0.6.0] - 2026-12-13
 
