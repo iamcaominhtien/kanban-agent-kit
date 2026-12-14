@@ -17,7 +17,17 @@ python3 -m unittest discover -s tools -p 'test_*.py'           # the release too
 
 Before a commit run `fmt`, `clippy` and the tests related to the change (`cargo test -p <crate>
 --test <file>`, the Python tests when `tools/` changed), not the whole suite: CI runs all four on
-Linux and macOS for every pull request.
+Linux and macOS for every pull request. What to run for what changed:
+
+| Changed | Run |
+| --- | --- |
+| `CHANGELOG.md`, `README.md`, `docs/`, PR text, a `release.py bump` | `python3 tools/release.py check` after a bump; `docs/usage.md`: `cargo test -p kit-cli --test kanban`; otherwise nothing |
+| `bundles/<name>` | `cargo test -p kit-core --test bundles`, `cargo test -p kit-cli --test install`, and every test file that names the bundle (`grep -l <name> crates/*/tests/*.rs`) |
+| `crates/kit-core/src/kb` | `cargo test -p kit-core --lib kb::` and the `kb_real` tests below |
+| other Rust in a crate | that crate's tests for the module (`cargo test -p <crate> --test <file>` or `--lib <module>::`) |
+| `tools/` | the Python tests |
+
+Nothing changed since a green run: do not run it again.
 
 The `kb` tests in `crates/kit-cli/tests/kb_real.rs` start an isolated board server (the
 `kanban-server` the desktop app installs, or `KANBAN_TEST_SERVER=<path>`); without one they skip,

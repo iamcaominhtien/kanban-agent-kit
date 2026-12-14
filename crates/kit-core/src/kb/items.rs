@@ -630,6 +630,106 @@ fn numbered(
     }
 }
 
+/// The proof of a test run: `--proof T`, or the content of `--file F`. A file that is given is
+/// never dropped: it is read, or the command fails.
+fn run_proof(a: &Args) -> Result<Option<String>> {
+    match (a.get("proof"), a.get("file")) {
+        (Some(_), Some(_)) => Err(KitError::User(
+            "give the proof with --proof or with --file, not both".into(),
+        )),
+        (Some(p), None) if p.trim().is_empty() => Err(KitError::User(
+            "--proof is empty: give the evidence, or leave --proof out".into(),
+        )),
+        (Some(p), None) => Ok(Some(p.to_string())),
+        (None, Some("")) => Err(KitError::User(
+            "--file needs the path of the proof file (it was empty)".into(),
+        )),
+        (None, Some("-")) => Err(KitError::User(
+            "--file - would read a file named -: use --proof - to read the proof from standard input".into(),
+        )),
+        (None, Some(f)) => {
+            let s = std::fs::read_to_string(f)
+                .map_err(|e| KitError::User(format!("cannot read the proof file {f}: {e}")))?;
+            let s = s.trim_end_matches(['\n', '\r']).to_string();
+            if s.trim().is_empty() {
+                return Err(KitError::User(format!(
+                    "the proof file {f} is empty: nothing was recorded"
+                )));
+            }
+            Ok(Some(s))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+/// Read the case back after a run is recorded and say what the board kept, so a lost proof
+/// shows at once instead of in a later review.
+fn stored_run(
+    cx: &Cx,
+    k: &str,
+    code: &str,
+    role: &str,
+    st: &str,
+    proof: Option<&str>,
+) -> Result<String> {
+    let check =
+        format!("check it with `kb show {k} --only tests --full` before you record it again");
+    let cases = items_of(cx, k, Noun::Test).map_err(|e| {
+        KitError::Io(format!(
+            "the run was recorded, but reading it back failed ({e}): {check}"
+        ))
+    })?;
+    let case = cases
+        .iter()
+        .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
+    let Some(runs) = case.and_then(|t| t.get("runs")).and_then(Value::as_array) else {
+        return Ok(format!(
+            "(the board does not list the runs of {code}: what it kept was not checked)"
+        ));
+    };
+    let last = runs
+        .iter()
+        .filter(|r| r.get("role").and_then(Value::as_str) == Some(role))
+        .max_by(|x, y| {
+            let at = |r: &Value| {
+                r.get("at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            };
+            at(x).cmp(&at(y))
+        });
+    let kept = last.and_then(|r| r.get("proof")).and_then(Value::as_str);
+    let same = last.and_then(|r| r.get("status")).and_then(Value::as_str) == Some(st)
+        && match proof {
+            Some(p) => kept.map(str::trim) == Some(p.trim()),
+            None => true,
+        };
+    if !same {
+        let shows = match last {
+            None => format!("no {role} run"),
+            Some(r) => format!(
+                "{role} {} with {}",
+                r.get("status").and_then(Value::as_str).unwrap_or("?"),
+                match kept {
+                    Some(p) if !p.is_empty() => format!("a proof of {} chars", p.chars().count()),
+                    _ => "no proof".to_string(),
+                }
+            ),
+        };
+        return Err(KitError::Io(format!(
+            "the run was recorded, but the board now shows {shows} as the last {role} run of {k} {code}: {check}"
+        )));
+    }
+    Ok(format!(
+        "board has: {code} {role} {st}, {}",
+        match kept {
+            Some(p) if !p.is_empty() => format!("proof {} chars", p.chars().count()),
+            _ => "no proof".to_string(),
+        }
+    ))
+}
+
 fn test_code(
     cx: &Cx,
     k: &str,
@@ -639,6 +739,28 @@ fn test_code(
     who: &Who,
     _stdin: &mut dyn Read,
 ) -> Result<Outcome> {
+    // A flag the verb does not use is refused, never dropped (KAK-20: dropped flags lost proofs).
+    let takes: &[&str] = match verb {
+        "run" => &["role", "proof", "file", "as", "dry-run", "json"],
+        "rm" => &["as", "dry-run", "json"],
+        "edit" => &[
+            "title", "steps", "expected", "notes", "proof", "status", "file", "as", "dry-run",
+            "json",
+        ],
+        _ => &[],
+    };
+    if !takes.is_empty() {
+        if let Some(f) = a.unknown(takes) {
+            return Err(KitError::User(format!(
+                "`kb test {k} {code} {verb}` does not take --{f}{}",
+                if verb == "run" {
+                    format!(" (it takes --proof T or --file F, and --role; a result is `run pass|fail`, while `kb test {k} {code} edit` changes the notes and the case text and records no run)")
+                } else {
+                    String::new()
+                }
+            )));
+        }
+    }
     // The board answers `ok` for a code that does not exist and changes nothing: look first.
     if matches!(verb, "run" | "edit" | "rm") {
         let have = items_of(cx, k, Noun::Test)?;
@@ -668,6 +790,11 @@ fn test_code(
                     "`kb test {k} {code} run` needs pass or fail"
                 )));
             }
+            if let Some(extra) = a.pos.get(5) {
+                return Err(KitError::User(format!(
+                    "`kb test {k} {code} run {st}` takes no more words, got {extra:?}: put the proof in --proof \"...\" or --file F"
+                )));
+            }
             let role = a.get("role").unwrap_or("executor");
             if role != "executor" && role != "tester" {
                 return Err(KitError::User(
@@ -679,7 +806,8 @@ fn test_code(
             m.insert("status".into(), json!(st));
             m.insert("role".into(), json!(role));
             m.insert("author".into(), json!(who.author));
-            if let Some(p) = a.get("proof") {
+            let proof = run_proof(a)?;
+            if let Some(p) = &proof {
                 m.insert("proof".into(), json!(p));
             }
             if a.has("dry-run") {
@@ -688,9 +816,21 @@ fn test_code(
                     Value::Object(m)
                 )));
             }
-            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+            let mut out = written(&cx.call("ticket_items", Value::Object(m))?);
+            match stored_run(cx, k, code, role, st, proof.as_deref()) {
+                Ok(line) => {
+                    out.lines.push(line);
+                    Ok(out)
+                }
+                Err(e) => Err(KitError::Io(format!("{}\n{e}", out.lines.join("\n")))),
+            }
         }
         "edit" => {
+            if a.has("file") {
+                return Err(KitError::User(
+                    "test edit does not take --file: give each text with its flag (--proof, --notes, --steps, --expected, --title); one of them may be - to read standard input".into(),
+                ));
+            }
             let mut m = base(Noun::Test, k, "update");
             m.insert("item_id".into(), json!(code));
             test_fields(&mut m, a);

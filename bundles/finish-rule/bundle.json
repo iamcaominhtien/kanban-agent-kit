@@ -1,6 +1,6 @@
 {
   "name": "finish-rule",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tells Claude to finish the work it was given instead of asking whether it may fix its own unfinished parts. It still asks before saving or sharing your work, deleting, spending money, when two approaches really differ, or when only you know the answer. It must show how it checked each thing you asked for, and not shrink a request you worded as \"all\". Off by default. Not proven to change Claude's behaviour",
   "files": [
     {

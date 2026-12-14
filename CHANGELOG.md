@@ -4,6 +4,29 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.10.0] - 2026-12-14
+
+### Added
+
+- **kb:** Keep test-run proofs, check what the board kept, and test only what changed ([#16](https://github.com/iamcaominhtien/kanban-agent-kit/pull/16))
+
+  - **`kb test KEY TC-n run`:**
+    - `--file F` now gives the run's proof. Before, the file was dropped without a word.
+    - After recording, the command prints what the board kept (`board has: TC-n tester pass, proof N chars`). If the board did not keep the run as sent, it exits 1 and says the run was already recorded.
+    - It refuses (exit 2) flags it used to ignore, such as `--notes` and `--status`. Use `kb test KEY TC-n edit` for notes, status and the case text; `edit` records no run.
+    - It refuses a blank proof, an empty or missing proof file, and extra words after `pass|fail`.
+  - **`kb test KEY TC-n edit` and `rm`:** both refuse flags they would drop.
+  - **Standard input:** `--notes -` and `--title -` now read it in every command. Before, they set the text to "-".
+  - **`lean-agents` 2.6.0:**
+    - The tester checks every clause of a case and writes one proof shape.
+    - The builder records every self-test run and may not rewrite an expected result.
+    - A case nobody can run is reported instead of being marked failed.
+    - `kk-ship` and `kk-verify` run only the tests of what changed: none after a changelog or docs edit, and nothing again when nothing changed.
+  - **`kanban-ticket` 2.2.0:** shows `--file F` for a run's proof.
+  - **New option `test-scope`:** off by default, not proven to change behaviour. It is a rule file that keeps test runs to what changed and leaves the whole suite to CI, or to one run at the end. Turn it on with `kanban-kit install test-scope --scope user`.
+  - **`finish-rule` 1.1.0:** an earlier green run counts as evidence when nothing it covers has changed since.
+  - **Upgrade:** `kanban-kit install lean-agents --scope user`, the same for `kanban-ticket` and `finish-rule` (or the scope you installed them at).
+
 ## [0.9.0] - 2026-12-14
 
 ### Added
@@ -12,6 +35,10 @@ pull requests (see CONTRIBUTING.md).
 
   - New skill `kk-breakdown` in `lean-agents` 2.4.0: breaks a ticket that is ready into a story with child tickets or one task with sub-tasks, asks in detail when the ticket is not clear enough to split, writes each piece so a newcomer can build it (with diagrams, screenshots and data where they help), has an adviser review the plan, and ships it with `kk-ship` if you agree.
   - `kk-ship` now skips its planning phase when you picked "Create and ship" in `kk-breakdown`: the questions and the approval happen once, in `kk-breakdown`, and `kk-ship` goes straight to building. The choice is written in the ticket's work log, so a later session finds it.
+
+- **kk-idea:** Agree a brief with the user first, then research against it and reply with the answer ([#15](https://github.com/iamcaominhtien/kanban-agent-kit/pull/15))
+
+  - `lean-agents` 2.5.0: `kk-idea` first agrees a short brief with you (what the result is for, your quality bar, what you already ruled out) and waits for your answer before any research. The research follows that brief and does not reopen your constraints. The report and the last reply open with the answer you asked for; the list of searches and sources moves to an appendix. Upgrade with `kanban-kit install lean-agents --scope user` (or the scope you installed it at). A scripted run (`claude -p`) should say in its prompt to go on without asking.
 
 ## [0.8.0] - 2026-12-14
 

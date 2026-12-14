@@ -214,7 +214,12 @@ fn tests_cases_run_edit_and_the_role() {
         "see",
     ]);
     assert!(o.contains("TC-1"), "{o}");
-    b.ok(&["test", &k, "TC-1", "run", "pass", "--proof", "ok"]);
+    let o = b.ok(&["test", &k, "TC-1", "run", "pass", "--proof", "ok"]);
+    // KAK-20: the run is read back; a board that renames its run fields fails here.
+    assert!(
+        o.contains("board has: TC-1 executor pass, proof 2 chars"),
+        "{o}"
+    );
     let o = b.ok(&["test-run", &k, "tc-1", "fail", "--role", "tester"]);
     assert!(o.starts_with("ok TST-1"), "{o}");
     let o = b.ok(&["show", &k, "--only", "tests"]);

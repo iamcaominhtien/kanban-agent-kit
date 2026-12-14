@@ -28,7 +28,8 @@ can safely finish.
 When you finish a task that changed files or ran commands, list each requirement the
 user stated with the evidence you ran or read for it (a command and its output, a file,
 a diff). For anything you could not check, write "cannot check because X", or check it
-now. A bare "not verified" list is not a report.
+now. A bare "not verified" list is not a report. A green run from earlier is still
+evidence when nothing it covers has changed since: quote it instead of running it again.
 
 If the user used a scope word (full, all, every), that is the scope. Note it in your
 plan or task list in their own words before you start, and check your report against
