@@ -19,6 +19,8 @@ eframe = "0.38.0"
 egui_extras = { version = "0.38.0", features = ["svg", "image"] }
 # the headless renderer behind `--shot` and `--dump-text` (no window opens)
 egui_kittest = { version = "0.38.0", features = ["wgpu", "snapshot"] }
+# local times of the session list (the same chrono kit-usage already uses)
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 kit-core = { path = "../kit-core" }
 kit-usage = { path = "../kit-usage" }

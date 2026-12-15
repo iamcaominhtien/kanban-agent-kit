@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.14.0] - 2026-12-15
+
+### Added
+
+- Add the Sessions and Session screens ([#23](https://github.com/iamcaominhtien/kanban-agent-kit/pull/23))
+
+  The usage app now has a Sessions screen (all sessions with status, model, tokens, cost, agents and lines changed, filterable and sortable) and a Session screen with the agent timeline.
+
 ## [0.13.0] - 2026-12-15
 
 ### Added
