@@ -661,17 +661,13 @@ fn projects_a_worktree_folder_that_exists_is_not_marked_deleted() {
     let root = tempfile::tempdir().unwrap();
     let repo = root.path().join("repo");
     std::fs::create_dir_all(repo.join(".claude/worktrees/w1")).unwrap();
+    // forward slashes: a Windows path would need escaping inside the JSON line
+    let repo_s = repo.to_str().unwrap().replace('\\', "/");
     let projects_dir = root.path().join("projects");
     for (dir, cwd) in [
-        ("-a", repo.to_str().unwrap().to_string()),
-        (
-            "-b",
-            format!("{}/.claude/worktrees/w1", repo.to_str().unwrap()),
-        ),
-        (
-            "-c",
-            format!("{}/.claude/worktrees/w2", repo.to_str().unwrap()),
-        ),
+        ("-a", repo_s.clone()),
+        ("-b", format!("{}/.claude/worktrees/w1", repo_s)),
+        ("-c", format!("{}/.claude/worktrees/w2", repo_s)),
     ] {
         std::fs::create_dir_all(projects_dir.join(dir)).unwrap();
         let line = format!(
