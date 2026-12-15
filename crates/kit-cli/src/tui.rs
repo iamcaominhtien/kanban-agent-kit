@@ -2583,7 +2583,6 @@ fn message_kind(m: &str) -> (&'static str, Color) {
     }
 }
 
-/// A box over the middle of `body`, sized to its text; what is under it is dimmed.
 /// A rule across the panel, at row `sep_y`, that joins the frame and carries `head`; returns the
 /// area under it for the details, or `None` when there is no room left.
 fn draw_rule_and_detail(
@@ -2616,6 +2615,7 @@ fn draw_rule_and_detail(
     (detail.height != 0 && detail.width != 0).then_some(detail)
 }
 
+/// A box over the middle of `body`, sized to its text; what is under it is dimmed.
 fn popup(f: &mut Frame, body: Rect, title: &str, color: Color, text: &str) {
     let area = f.buffer_mut().area;
     let under = body.intersection(area);

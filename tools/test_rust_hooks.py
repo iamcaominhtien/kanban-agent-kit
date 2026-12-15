@@ -288,7 +288,7 @@ class RustHooksTest(unittest.TestCase):
         bin_dir = self.dir / "slowbin"
         bin_dir.mkdir()
         started = self.dir / "cargo-started"
-        (bin_dir / "cargo").write_text(f"#!/bin/sh\ntouch {started}\nsleep 2\nexit 0\n")
+        (bin_dir / "cargo").write_text(f"#!/bin/sh\ntouch '{started}'\nsleep 2\nexit 0\n")
         (bin_dir / "cargo").chmod(0o755)
         self.write_marker("s1", self.lib)
         env = {**{k: v for k, v in os.environ.items() if k != "KANBAN_KIT_RUST_HOOKS"},

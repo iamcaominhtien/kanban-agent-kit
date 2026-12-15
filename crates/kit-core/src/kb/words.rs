@@ -168,4 +168,49 @@ mod tests {
         assert_eq!(Status::parse("wont-do"), None);
         assert_eq!(Relation::parse("relates-to"), None);
     }
+
+    /// The words of one enum the board lists, from the tool list this kit was written for.
+    fn board_words(tool: &str, key: &str) -> Vec<String> {
+        let base: serde_json::Value =
+            serde_json::from_str(include_str!("expected_tools.json")).unwrap();
+        let mut v: Vec<String> = base[tool]["enums"][key]
+            .as_array()
+            .unwrap_or_else(|| panic!("{tool} has no enum {key}"))
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn ours<W: Word>() -> Vec<String> {
+        let mut v: Vec<String> = W::names().iter().map(|s| s.to_string()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn the_words_are_the_ones_the_board_lists() {
+        for tool in ["list_tickets", "manage_ticket"] {
+            assert_eq!(
+                ours::<Status>(),
+                board_words(tool, "status"),
+                "{tool} status"
+            );
+            assert_eq!(
+                ours::<TicketType>(),
+                board_words(tool, "type"),
+                "{tool} type"
+            );
+            assert_eq!(
+                ours::<Priority>(),
+                board_words(tool, "priority"),
+                "{tool} priority"
+            );
+        }
+        assert_eq!(
+            ours::<Relation>(),
+            board_words("manage_ticket", "relation_type")
+        );
+    }
 }
