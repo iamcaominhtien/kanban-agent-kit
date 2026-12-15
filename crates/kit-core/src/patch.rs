@@ -4,36 +4,55 @@
 use crate::jsondoc::{Fmt, Indent};
 use serde_json::{Map, Value};
 
+/// One member of a parsed JSON object: its key's byte span and its value.
 struct Entry {
+    /// Byte offset where the key's opening quote is in the source text.
     key_start: usize,
+    /// Byte offset just after the key's closing quote.
     key_end: usize,
+    /// The value of this member, with its own byte span.
     node: Node,
 }
+/// The shape of a parsed JSON value: a scalar, an array or an object.
 enum Nk {
+    /// A string, number, boolean or null, kept as raw source text.
     Scalar,
+    /// An array and its parsed items.
     Arr(Vec<Node>),
+    /// An object and its parsed members, in source order.
     Obj(Vec<Entry>),
 }
+/// A parsed JSON value and the byte span it occupies in the source text.
 struct Node {
+    /// Byte offset of the first character of the value.
     start: usize,
+    /// Byte offset just after the last character of the value.
     end: usize,
+    /// What kind of value this is, with its children.
     kind: Nk,
 }
 
+/// A cursor over the JSON source text, used to parse it into byte spans.
 struct P<'a> {
+    /// The source text as bytes, for scanning.
     b: &'a [u8],
+    /// The same source text as a string slice; the parser does not read it.
     s: &'a str,
+    /// Current byte offset in the source text.
     i: usize,
 }
 
+/// A result whose error is a plain message string.
 type R<T> = std::result::Result<T, String>;
 
 impl<'a> P<'a> {
+    /// Skips spaces, tabs and line breaks at the cursor.
     fn ws(&mut self) {
         while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
             self.i += 1;
         }
     }
+    /// Reads a quoted string at the cursor and returns its byte span, quotes included.
     fn string(&mut self) -> R<(usize, usize)> {
         let start = self.i;
         if self.b.get(self.i) != Some(&b'"') {
@@ -52,6 +71,7 @@ impl<'a> P<'a> {
         }
         Err("unterminated string".into())
     }
+    /// Parses the JSON value at the cursor and records where each part of it sits.
     fn value(&mut self) -> R<Node> {
         self.ws();
         let start = self.i;
@@ -165,11 +185,15 @@ impl<'a> P<'a> {
     }
 }
 
+/// How new or re-indented JSON is written: the indent unit and whether it is compact.
 struct Style {
+    /// One level of indentation, such as four spaces or a tab; empty when compact.
     unit: String,
+    /// True when the file has no line breaks or indentation.
     compact: bool,
 }
 
+/// Renders a value as pretty JSON in the file's indent unit, shifting inner lines by depth units.
 fn render_pretty(v: &Value, depth: usize, st: &Style) -> String {
     use serde::Serialize;
     let mut buf = Vec::new();
@@ -189,13 +213,19 @@ fn render_new(v: &Value, depth: usize, st: &Style, multiline_parent: bool) -> St
     }
 }
 
+/// The spacing around the items of one container.
 struct Layout {
+    /// Text right after the opening bracket.
     lead: String,
+    /// Text between two items.
     sep: String,
+    /// Text right before the closing bracket.
     trail: String,
+    /// True when the container already spans several lines.
     multiline: bool,
 }
 
+/// Reads the spacing of an existing container, or picks default spacing if it has no items.
 fn layout(src: &str, node: &Node, spans: &[(usize, usize)], depth: usize, st: &Style) -> Layout {
     if spans.is_empty() {
         if st.compact {
@@ -235,6 +265,7 @@ fn layout(src: &str, node: &Node, spans: &[(usize, usize)], depth: usize, st: &S
     }
 }
 
+/// New text for a value: unchanged parts keep their bytes; a container with new keys or size is rebuilt
 fn patch_node(
     src: &str,
     node: &Node,
@@ -289,6 +320,7 @@ fn patch_node(
     }
 }
 
+/// Rewrites an object whose key set changed, keeping the text of members that remain.
 fn rebuild_obj(
     src: &str,
     node: &Node,
@@ -341,6 +373,7 @@ fn rebuild_obj(
     ))
 }
 
+/// Rewrites an array whose items changed, reusing the text of items that remain.
 fn rebuild_arr(
     src: &str,
     node: &Node,
@@ -375,6 +408,7 @@ fn rebuild_arr(
     ))
 }
 
+/// Edits JSON text from old to new: unchanged values keep their bytes; a rebuilt container is respaced
 pub fn patch(src: &str, old: &Value, new: &Value, fmt: Fmt) -> R<String> {
     if old == new {
         return Ok(src.to_string());

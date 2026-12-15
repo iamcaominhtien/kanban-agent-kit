@@ -9,11 +9,17 @@ use super::{
 use crate::theme;
 use egui::{Color32, Id, Rect, Response, Sense, Ui};
 
+/// A card: a filled box with an ink border and a hard shadow, drawn by `show`.
 pub struct Card {
+    /// Background colour of the card.
     pub fill: Color32,
+    /// Corner radius in points.
     pub radius: f32,
+    /// Border width in points.
     pub border: f32,
+    /// Offset of the hard shadow at rest, in points.
     pub shadow: f32,
+    /// Whether the card reacts to clicks: it lifts on hover and presses on click.
     pub clickable: bool,
 }
 
@@ -30,6 +36,7 @@ impl Default for Card {
 }
 
 impl Card {
+    /// Sets the background colour of the card.
     pub fn fill(mut self, c: Color32) -> Self {
         self.fill = c;
         self

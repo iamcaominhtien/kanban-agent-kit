@@ -10,16 +10,22 @@ use crate::timeutil;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+/// Options for one run: what started it, what to convert, and the time it counts from.
 pub struct RunOpts {
     /// `manual`, `git` or `tick`
     pub trigger: String,
+    /// A commit to convert from instead of the checkpoint; None uses the checkpoint.
     pub since: Option<String>,
+    /// True to convert every file, not only the ones changed since the checkpoint.
     pub all: bool,
+    /// The program the learner job calls to make model calls.
     pub binary: PathBuf,
+    /// The time the run counts from, in Unix seconds.
     pub now: i64,
 }
 
 impl RunOpts {
+    /// Options for a run started by hand: now, no commit to convert from, not all files.
     pub fn manual() -> RunOpts {
         RunOpts {
             trigger: "manual".into(),
@@ -31,6 +37,7 @@ impl RunOpts {
     }
 }
 
+/// What happened when a job was asked to run.
 pub enum Outcome {
     /// The job ran (or was refused by a rule); this is its history line.
     Ran(Box<RunRecord>),
@@ -40,6 +47,7 @@ pub enum Outcome {
     Off,
 }
 
+/// The file that marks a job as running: its pid and start time.
 fn running_path(env: &Env, job: &str) -> PathBuf {
     jobs::state_root(env)
         .join("state")
@@ -115,6 +123,7 @@ fn running_mark(env: &Env, job: &str) -> Option<(u64, String)> {
     Some((v["pid"].as_u64()?, v["started"].as_str()?.to_string()))
 }
 
+/// Whether a process with this id is still alive, by kill -0.
 #[cfg(unix)]
 fn pid_alive(pid: u64) -> bool {
     std::process::Command::new("kill")
@@ -126,6 +135,7 @@ fn pid_alive(pid: u64) -> bool {
         .unwrap_or(true)
 }
 
+/// On other systems there is no kill -0: the mark is treated as a live run.
 #[cfg(not(unix))]
 fn pid_alive(_: u64) -> bool {
     true
@@ -194,6 +204,7 @@ fn approved(env: &Env, spec: &JobSpec) -> std::result::Result<(), String> {
     ))
 }
 
+/// Runs a job once and logs it; logs nothing for a disabled non-manual run or a busy manual one.
 pub fn execute(env: &Env, id: &str, opts: &RunOpts) -> Result<Outcome> {
     let spec: JobSpec = jobs::load(env, id)?;
     if opts.trigger != "manual" && !spec.enabled {

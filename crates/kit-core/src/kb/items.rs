@@ -14,16 +14,23 @@ use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
 use std::io::Read;
 
+/// A kind of ticket item: comment, work log, criterion, sub-task or test case.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Noun {
+    /// A comment on the ticket.
     Comment,
+    /// A work log entry.
     Log,
+    /// An acceptance criterion.
     Ac,
+    /// A sub-task.
     Task,
+    /// A test case.
     Test,
 }
 
 impl Noun {
+    /// The noun a command word names, such as `log` or `ac`; None when unknown.
     pub fn from_word(w: &str) -> Option<Noun> {
         Some(match w {
             "comment" => Noun::Comment,
@@ -34,6 +41,7 @@ impl Noun {
             _ => return None,
         })
     }
+    /// The item type name the board uses for this noun.
     fn item(self) -> &'static str {
         match self {
             Noun::Comment => "comment",
@@ -43,6 +51,7 @@ impl Noun {
             Noun::Test => "test_case",
         }
     }
+    /// The field of a ticket that holds this noun's list.
     fn list_key(self) -> &'static str {
         match self {
             Noun::Comment => "comments",
@@ -52,6 +61,7 @@ impl Noun {
             Noun::Test => "test_cases",
         }
     }
+    /// The field of an item that holds its text.
     fn text_key(self) -> &'static str {
         match self {
             Noun::Log => "note",
@@ -59,6 +69,7 @@ impl Noun {
             _ => "text",
         }
     }
+    /// The command word for this noun, as the user types it.
     fn word(self) -> &'static str {
         match self {
             Noun::Comment => "comment",
@@ -70,6 +81,7 @@ impl Noun {
     }
 }
 
+/// The kinds a work log entry may have, as `--kind` accepts them.
 pub const LOG_KINDS: [&str; 5] = [
     "investigation",
     "fix_attempt",
@@ -77,6 +89,7 @@ pub const LOG_KINDS: [&str; 5] = [
     "blocked",
     "resolved",
 ];
+/// The roles --role accepts for a work log entry; a comment's --role is passed on unchecked.
 pub const ROLES: [&str; 6] = ["PM", "Developer", "BA", "Tester", "Designer", "Other"];
 
 /// The values the item commands accept as flags.
@@ -112,6 +125,7 @@ pub fn items_of(cx: &Cx, key: &str, noun: Noun) -> Result<Vec<Value>> {
         .unwrap_or_default())
 }
 
+/// The text of an item: note for a log entry, title for a test case, text otherwise; empty if absent.
 fn text_of(noun: Noun, it: &Value) -> String {
     it.get(noun.text_key())
         .and_then(Value::as_str)
@@ -119,6 +133,7 @@ fn text_of(noun: Noun, it: &Value) -> String {
         .to_string()
 }
 
+/// One line of text, cut to 60 characters with ... when it is longer.
 fn short(s: &str) -> String {
     let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() > 60 {
@@ -151,6 +166,7 @@ fn pick(cx: &Cx, key: &str, noun: Noun, n: usize, a: &Args) -> Result<Value> {
     Ok(it)
 }
 
+/// The id of an item in the board's answer; an error when the answer has none.
 fn id_of(it: &Value) -> Result<String> {
     it.get("id")
         .and_then(Value::as_str)
@@ -232,6 +248,7 @@ fn rows(text: &str) -> Result<Outcome> {
     })
 }
 
+/// Author, role, kind and pin fields of an add call for this noun; errors on a bad --role or --kind.
 fn author_args(noun: Noun, a: &Args, who: &Who) -> Result<Map<String, Value>> {
     let mut m = Map::new();
     match noun {
@@ -275,6 +292,7 @@ fn author_args(noun: Noun, a: &Args, who: &Who) -> Result<Map<String, Value>> {
     Ok(m)
 }
 
+/// Refuse a flag this command does not know, naming the ones it takes.
 fn require_known(a: &Args) -> Result<()> {
     if let Some(f) = a.unknown(FLAGS) {
         return Err(KitError::User(format!(
@@ -371,6 +389,7 @@ pub fn run(cx: &Cx, noun: Noun, a: &Args, stdin: &mut dyn Read) -> Result<Outcom
     }
 }
 
+/// The request body every item call starts from: ticket, item type, action, response=id.
 fn base(noun: Noun, k: &str, action: &str) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert(fields::TICKET_ID.into(), json!(k));
@@ -380,6 +399,7 @@ fn base(noun: Noun, k: &str, action: &str) -> Map<String, Value> {
     m
 }
 
+/// Add the given texts as new items; criteria, sub-tasks and tests skip repeats.
 fn add(
     cx: &Cx,
     noun: Noun,
@@ -506,6 +526,7 @@ fn add(
     })
 }
 
+/// Copy the test case flags (steps, expected, notes, proof, status) into a body.
 fn test_fields(m: &mut Map<String, Value>, a: &Args) {
     if let Some(s) = a.get("steps") {
         m.insert(fields::DESCRIPTION.into(), json!(s));
@@ -524,6 +545,7 @@ fn test_fields(m: &mut Map<String, Value>, a: &Args) {
     }
 }
 
+/// Edit, tick or remove item number N of a ticket's list.
 #[allow(clippy::too_many_arguments)]
 fn numbered(
     cx: &Cx,
@@ -751,6 +773,7 @@ fn stored_run(
     ))
 }
 
+/// Run a verb (run, rm or edit) on one test case, refusing flags the verb does not use.
 fn test_code(
     cx: &Cx,
     k: &str,

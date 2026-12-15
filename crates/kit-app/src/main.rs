@@ -39,11 +39,13 @@ fn main() -> ExitCode {
     run_window(cfg)
 }
 
+/// Prints `error: msg` to standard error and gives the exit code for a failure.
 fn fail(msg: String) -> ExitCode {
     eprintln!("error: {msg}");
     ExitCode::from(1)
 }
 
+/// Draws the screens to image files in `dir` and exits, without opening a window.
 fn run_shot(cfg: &cli::Config, dir: &std::path::Path) -> ExitCode {
     // a file at the path, or anywhere above it (`afile/` or `afile/sub`), is not a folder
     let mut walked = std::path::PathBuf::new();
@@ -78,6 +80,7 @@ fn run_shot(cfg: &cli::Config, dir: &std::path::Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Opens the app window and runs it until the user closes it.
 fn run_window(cfg: cli::Config) -> ExitCode {
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

@@ -1,9 +1,11 @@
+//! Token and character estimates for the files that make up the start context.
 use std::fs;
 use std::path::Path;
 
 /// Characters per token, measured in KAK-5 (87,180 tokens / 277,121 chars).
 pub const CHARS_PER_TOKEN: f64 = 3.18;
 
+/// Estimated tokens for a count of characters, at CHARS_PER_TOKEN per token.
 pub fn tokens(chars: usize) -> u64 {
     (chars as f64 / CHARS_PER_TOKEN).round() as u64
 }
@@ -23,6 +25,7 @@ pub fn frontmatter_name(path: &Path) -> Option<String> {
         .filter(|n| !n.is_empty())
 }
 
+/// Characters of the one-line listing Claude Code shows for a skill or agent, or 0.
 pub fn listing_chars(path: &Path, fallback_name: &str) -> usize {
     let Ok(s) = read_bounded(path, 64 * 1024) else {
         return 0;

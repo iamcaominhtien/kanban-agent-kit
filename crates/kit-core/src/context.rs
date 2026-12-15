@@ -13,14 +13,20 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
+/// The context window sizes, in tokens, that the report shows the start context against.
 pub const WINDOWS: [u64; 2] = [200_000, 1_000_000];
 /// System prompt + built-in tool schemas, from docs/research/01-session-context.md
 /// (25,100 tokens on Claude Code 2.1.332). Used only when no transcript exists.
 pub const FIXED_FALLBACK: u64 = 25_100;
+/// How many sessions are read to calibrate the measurement.
 const MAX_SESSIONS: usize = 10;
+/// The longest transcript line that is kept in memory, in bytes.
 const MAX_LINE: usize = 8 * 1024 * 1024;
+/// How many transcript files are tried, newest first.
 const MAX_FILES_TRIED: usize = 30;
+/// The most bytes read from one transcript file.
 const MAX_FILE_READ: u64 = 16 * 1024 * 1024;
+/// The most bytes read from all transcripts together.
 const MAX_TOTAL_READ: u64 = 128 * 1024 * 1024;
 /// A first request larger than this is not a real session (or a lying transcript).
 const MAX_PLAUSIBLE_TOTAL: u64 = 10_000_000;
@@ -28,9 +34,13 @@ const MAX_PLAUSIBLE_TOTAL: u64 = 10_000_000;
 /// What one transcript's start-of-session attachments mention, in characters.
 #[derive(Default, Debug, Clone)]
 struct Seen {
+    /// Characters of the MCP instruction text, by server name.
     mcp_blocks: BTreeMap<String, usize>,
+    /// Names of the deferred MCP tools that the session lists.
     tools: BTreeSet<String>,
+    /// Characters of each skill listing line, by skill name.
     skills: BTreeMap<String, usize>,
+    /// Characters of each agent listing line, by agent name.
     agents: BTreeMap<String, usize>,
     /// The real request of this session (newest first when merged): lets a server's
     /// instructions and tool schemas be measured once the config's server names are known.
@@ -55,6 +65,7 @@ struct ReqData {
 }
 
 impl ReqData {
+    /// The server names this request knows: the config's names and those seen in it.
     fn known(&self, config: &[String]) -> Vec<String> {
         let mut k: BTreeSet<String> = config.iter().map(|n| norm(n)).collect();
         k.extend(self.extra_known.iter().cloned());
@@ -95,11 +106,13 @@ impl ReqData {
         total
     }
 
+    /// Tokens of one built-in tool, from its measured characters.
     fn tool_tokens(&self, name: &str) -> Option<u64> {
         let c = self.builtin.iter().find(|(n, _)| n == name)?.1;
         Some((c as f64 / self.ratio).round() as u64)
     }
 
+    /// Tokens of one MCP server in this request; None when the request does not have it.
     fn tokens(&self, name: &str, config: &[String]) -> Option<u64> {
         let c = self.server_chars(name, config);
         (c > 0).then(|| (c as f64 / self.ratio).round() as u64)
@@ -145,9 +158,13 @@ impl ReqData {
 /// The part of the first request no switch removes, in tokens.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Fixed {
+    /// Tokens of the system prompt.
     pub system: u64,
+    /// Tokens of the built-in tool schemas.
     pub builtin_tools: u64,
+    /// Tokens of the environment text.
     pub environment: u64,
+    /// Tokens of the other text sent at the start of the session.
     pub messages: u64,
     /// Skill listing, agent list and deferred-tool names: they follow your skills,
     /// plugins, agents and MCP servers, so they are NOT part of `total`.
@@ -164,12 +181,19 @@ impl Fixed {
 /// What a transcript says about the first request, before the usage is known.
 #[derive(Default)]
 struct ReqParts {
+    /// Characters of the system prompt.
     system_chars: usize,
+    /// Characters of each tool schema, with its name.
     tools: Vec<(String, usize)>,
+    /// Characters of the environment text.
     env_chars: usize,
+    /// Characters of the other text sent at the start.
     message_chars: usize,
+    /// Characters of each MCP instruction section, with its heading.
     sections: Vec<(String, usize)>,
+    /// Server names found in the deferred tool list.
     deferred_servers: BTreeSet<String>,
+    /// Characters of the skill, agent and deferred tool listings.
     listed_chars: usize,
 }
 
@@ -187,6 +211,7 @@ fn norm(s: &str) -> String {
 }
 
 impl Seen {
+    /// Does the session mention any MCP server or MCP tool?
     fn has_mcp(&self) -> bool {
         !self.mcp_blocks.is_empty() || !self.tools.is_empty()
     }
@@ -213,6 +238,7 @@ impl Seen {
         self.mcp_blocks.get(name).copied().unwrap_or(0) + tools
     }
 
+    /// Characters of a plugin: its skill and agent listing lines plus its MCP tool names.
     fn plugin_chars(&self, plugin: &str) -> usize {
         let id = plugin.split('@').next().unwrap_or(plugin);
         let prefix = format!("{id}:");
@@ -281,6 +307,7 @@ impl Seen {
         }
     }
 
+    /// Add an older session's pieces; what is already here stays, so the newer session wins.
     fn merge_older(&mut self, o: Seen) {
         for (k, v) in o.mcp_blocks {
             self.mcp_blocks.entry(k).or_insert(v);
@@ -299,10 +326,12 @@ impl Seen {
     }
 }
 
+/// What the transcripts say about the start-of-session context: totals and pieces.
 #[derive(Default, Debug)]
 pub struct Calibration {
     /// First-request totals of the sessions read, newest first.
     pub totals: Vec<u64>,
+    /// What each session read says, newest first.
     recs: Vec<Seen>,
     /// Per piece, the newest session that mentions it wins.
     merged: Seen,
@@ -338,6 +367,7 @@ fn newest_first(dir: &Path) -> Vec<(std::time::SystemTime, PathBuf)> {
 }
 
 impl Calibration {
+    /// Read the newest usable sessions of this project, or of all projects if none is usable.
     pub fn load(env: &Env) -> Calibration {
         let root = env.home.join(".claude/projects");
         // This project's sessions first; when none of them is usable, every project's.
@@ -363,6 +393,7 @@ impl Calibration {
         cal
     }
 
+    /// Read sessions from these files, newest first, until a cap is reached.
     fn from_files(files: Vec<(std::time::SystemTime, PathBuf)>) -> Calibration {
         let mut cal = Calibration::default();
         let mut budget = MAX_TOTAL_READ;
@@ -488,10 +519,12 @@ impl Calibration {
         v
     }
 
+    /// The fixed part of the first request, from the newest session that has one.
     pub fn fixed(&self) -> Option<Fixed> {
         self.recs.iter().find_map(|r| r.fixed)
     }
 
+    /// How many sessions the totals come from.
     pub fn sessions(&self) -> usize {
         self.totals.len()
     }
@@ -534,6 +567,7 @@ impl Calibration {
         self.merged.tok(kind, name, known)
     }
 
+    /// Set the token estimate of each measured item, and say where it comes from.
     pub fn apply(&self, items: &mut [Item]) {
         let known = known_mcp(items);
         for it in items.iter_mut() {
@@ -563,25 +597,38 @@ impl Calibration {
 
 /// What a request is made of, taken from the transcript's own records.
 struct BlobInfo {
+    /// Whether this record is a system message.
     system: bool,
     /// System text before/outside every known header.
     env_chars: usize,
+    /// Characters of the text that is not system text.
     other_chars: usize,
+    /// Characters of each MCP instruction section, with its heading.
     sections: Vec<(String, usize)>,
+    /// Server names found in the deferred tool list.
     deferred_servers: BTreeSet<String>,
+    /// Characters of the skill listing.
     skills_chars: usize,
+    /// Characters of the agent listing.
     agents_chars: usize,
+    /// Characters of the deferred tool list.
     deferred_chars: usize,
     /// `- name: description` lines of the skill and agent listings.
     skill_lines: BTreeMap<String, usize>,
+    /// Characters of each agent line, by agent name.
     agent_lines: BTreeMap<String, usize>,
 }
 
+/// Which known part of the system message a piece of text belongs to.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
+    /// MCP server instructions.
     Mcp,
+    /// The skill listing.
     Skills,
+    /// The agent listing.
     Agents,
+    /// The deferred tool list.
     Deferred,
 }
 
@@ -619,6 +666,7 @@ fn split_system(t: &str) -> (usize, Vec<(Part, &str)>) {
     (t[..head].chars().count(), parts)
 }
 
+/// The characters of a request's system text, and of each tool schema by name.
 fn shape_info(shape: Option<&Value>) -> (usize, Vec<(String, usize)>) {
     let sys = shape
         .and_then(|s| s.get("system"))
@@ -649,6 +697,7 @@ fn shape_info(shape: Option<&Value>) -> (usize, Vec<(String, usize)>) {
     (sys, tools)
 }
 
+/// Sizes one recorded request message: system text by its known parts, other text as plain.
 fn blob_info(msg: Option<&Value>) -> BlobInfo {
     let mut b = BlobInfo {
         system: msg.and_then(|m| m.get("role")).and_then(Value::as_str) == Some("system"),
@@ -795,6 +844,7 @@ fn measure_request(
     });
 }
 
+/// The names of the MCP servers and plugins in the item list.
 fn known_mcp(items: &[Item]) -> Vec<String> {
     items
         .iter()
@@ -841,6 +891,7 @@ fn read_line_capped<R: BufRead>(
     }
 }
 
+/// Read one attachment record and add what it lists to the session's pieces.
 fn collect(a: &Value, seen: &mut Seen) {
     let strs = |k: &str| -> Vec<&str> {
         a.get(k)
@@ -881,12 +932,16 @@ fn collect(a: &Value, seen: &mut Seen) {
     }
 }
 
+/// The start-context tokens, and the share of each window they fill.
 #[derive(Clone, Debug, Serialize)]
 pub struct Snapshot {
+    /// The start-context tokens.
     pub tokens: u64,
+    /// The percent of each window, keyed by the window size.
     pub pct: BTreeMap<String, f64>,
 }
 
+/// A snapshot of the tokens and their share of each window.
 pub fn snapshot(tokens: u64, windows: &[u64]) -> Snapshot {
     let pct = windows
         .iter()
@@ -900,21 +955,29 @@ pub fn snapshot(tokens: u64, windows: &[u64]) -> Snapshot {
     Snapshot { tokens, pct }
 }
 
+/// One item in the report: its kind, name, tokens and whether it is on.
 #[derive(Clone, Debug, Serialize)]
 pub struct Piece {
     /// Same spelling as `--enable KIND:NAME` (plugin, mcp, skill, agent, connector, desktop).
     pub kind: String,
+    /// The item's name.
     pub name: String,
+    /// Tokens the item adds, measured or estimated.
     pub tokens: u64,
+    /// Where the token figure comes from: measured, frontmatter, research or unknown.
     pub source: String,
+    /// Whether the item is on today.
     pub enabled: bool,
 }
 
+/// The start-context report: now, after the changes asked for, and each item.
 #[derive(Clone, Debug, Serialize)]
 pub struct Report {
+    /// The start context now.
     pub now: Snapshot,
     /// "measured" (median of real first requests) or "model" (fixed + enabled pieces).
     pub method: String,
+    /// How many sessions the figure is measured from.
     pub sessions: usize,
     /// The sessions came from other projects (not part of the JSON).
     #[serde(skip)]
@@ -922,15 +985,22 @@ pub struct Report {
     /// What no switch removes, when a transcript's request records were readable.
     #[serde(skip)]
     pub fixed: Option<Fixed>,
+    /// The start context after the changes asked for, if any.
     pub after: Option<Snapshot>,
+    /// Tokens the changes add (positive) or save (negative).
     pub delta: i64,
+    /// Every item, biggest first.
     pub pieces: Vec<Piece>,
 }
 
+/// One change to try: switch an item on or off.
 #[derive(Clone, Debug)]
 pub struct WhatIf {
+    /// The kind of item.
     pub kind: Kind,
+    /// The item's name.
     pub name: String,
+    /// True to switch the item on, false to switch it off.
     pub enable: bool,
 }
 
@@ -964,6 +1034,7 @@ pub fn delta(items: &[Item], what: &[WhatIf]) -> Result<i64> {
     Ok(d)
 }
 
+/// The windows to report: the standard ones, plus the extra one when it is new.
 pub fn windows_with(extra: Option<u64>) -> Vec<u64> {
     let mut w = WINDOWS.to_vec();
     if let Some(e) = extra {
@@ -997,6 +1068,7 @@ pub fn desktop_app_present(env: &Env) -> bool {
     env.home.join("Library/Application Support/Claude").is_dir()
 }
 
+/// Build the start-context report for this scope, with the what-if changes applied.
 pub fn report(
     engine: &Engine,
     scope: Scope,

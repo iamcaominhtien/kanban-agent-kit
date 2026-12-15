@@ -9,30 +9,39 @@
 //! `model` takes an alias, a full model id or `inherit`.
 use crate::error::{KitError, Result};
 
+/// A top-level key of the frontmatter, with the byte range of its lines.
 #[derive(Debug, Clone)]
 struct Field {
+    /// The key, such as `model`.
     key: String,
     /// Byte range of the field's lines, from the start of its first line to the end of its last
     /// non-blank line (line break included).
     start: usize,
+    /// Byte offset where the field's range ends (see `start`).
     end: usize,
     /// The text after `key:` on the first line.
     first: String,
 }
 
+/// The parsed frontmatter of a subagent file, with what is needed to edit it.
 #[derive(Debug)]
 pub struct Frontmatter {
+    /// The line break the file uses: CRLF or LF.
     nl: &'static str,
     /// Start of the closing `---` line.
     close: usize,
+    /// The top-level fields of the frontmatter, in file order.
     fields: Vec<Field>,
+    /// Byte range of every line of the file, each with its line break.
     lines: Vec<(usize, usize)>,
 }
 
+/// An error with the reason, for a file or value that cannot be edited.
 fn bad(why: &str) -> KitError {
     KitError::User(why.to_string())
 }
 
+/// The key of a line that starts a field, or None for any other line.
 fn is_key_line(line: &str) -> Option<&str> {
     let first = line.chars().next()?;
     if !(first.is_ascii_alphabetic() || first == '_') {
@@ -45,6 +54,7 @@ fn is_key_line(line: &str) -> Option<&str> {
         .then_some(key)
 }
 
+/// Reads the frontmatter of a subagent file into its fields and line ranges.
 pub fn parse(text: &str) -> Result<Frontmatter> {
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     let off = text.len() - body.len();
@@ -103,6 +113,7 @@ pub fn parse(text: &str) -> Result<Frontmatter> {
     })
 }
 
+/// A value without its quotes and without a trailing comment.
 fn unquote(v: &str) -> String {
     let v = v.trim();
     if v.starts_with('#') {
@@ -138,6 +149,7 @@ impl Frontmatter {
             .filter(|v| !v.is_empty())
     }
 
+    /// The `model` field's value, with quotes and comments removed, if it is set.
     pub fn model(&self, _text: &str) -> Option<String> {
         self.fields
             .iter()
@@ -165,6 +177,7 @@ impl Frontmatter {
         Some(out.into_iter().filter(|s| !s.is_empty()).collect())
     }
 
+    /// The byte range of a field, from its first line to its last non-blank line.
     fn range_with_break(&self, f: &Field) -> (usize, usize) {
         (f.start, f.end)
     }
@@ -188,6 +201,7 @@ impl Frontmatter {
         }
     }
 
+    /// How many lines the file has, frontmatter and body together.
     pub fn line_count(&self) -> usize {
         self.lines.len()
     }

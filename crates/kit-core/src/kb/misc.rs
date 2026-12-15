@@ -9,6 +9,7 @@ use super::Outcome;
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
 
+/// Refuses a flag the command does not take, and names the ones it takes.
 fn check(a: &Args, known: &[&str]) -> Result<()> {
     match a.unknown(known) {
         Some(f) => Err(KitError::User(format!(
@@ -55,6 +56,7 @@ fn go(cx: &Cx, tool: &str, mut m: Map<String, Value>, a: &Args) -> Result<Outcom
     })
 }
 
+/// Builds a JSON object from key and value pairs.
 fn obj(pairs: &[(&str, Value)]) -> Map<String, Value> {
     pairs
         .iter()
@@ -62,6 +64,7 @@ fn obj(pairs: &[(&str, Value)]) -> Map<String, Value> {
         .collect()
 }
 
+/// The positional word at index i, or an error naming what is missing.
 fn need<'a>(a: &'a Args, i: usize, what: &str) -> Result<&'a String> {
     a.pos
         .get(i)
@@ -163,6 +166,7 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
     }
 }
 
+/// Reopens a closed ticket, with options to reset its checklist and tests or reopen its parent.
 pub fn reopen(cx: &Cx, a: &Args) -> Result<Outcome> {
     check(
         a,
@@ -196,6 +200,7 @@ pub fn reopen(cx: &Cx, a: &Args) -> Result<Outcome> {
     go(cx, "manage_ticket", m, a)
 }
 
+/// Takes a pended ticket back to work, optionally adding a comment.
 pub fn resume(cx: &Cx, a: &Args) -> Result<Outcome> {
     check(a, &["reason", "comment", "dry-run"])?;
     let k = key(a.pos.get(1))?;

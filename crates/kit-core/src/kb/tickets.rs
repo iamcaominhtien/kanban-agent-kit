@@ -35,6 +35,7 @@ pub(crate) fn non_empty(t: String, what: &str) -> Result<String> {
     }
 }
 
+/// Refuses a flag the command does not take, and names the ones it takes.
 fn check_flags(a: &Args, known: &[&str]) -> Result<()> {
     if let Some(f) = a.unknown(known) {
         return Err(KitError::User(format!(
@@ -206,6 +207,7 @@ pub fn list(cx: &Cx, a: &Args) -> Result<Outcome> {
     Ok(Outcome::lines(lines))
 }
 
+/// The parts --only can pick for show (default desc, ac, tasks, tests), with their board field.
 const PARTS: [(&str, &str); 7] = [
     ("desc", fields::DESCRIPTION),
     ("ac", "acceptance_criteria"),
@@ -319,6 +321,7 @@ fn flat(t: &str) -> String {
         .join(" / ")
 }
 
+/// A text field of a JSON object, or empty when it is missing or not text.
 fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
 }
@@ -790,6 +793,7 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     ))
 }
 
+/// Sets the status in a change: done needs --force, and wont_do needs --reason.
 fn status_into(m: &mut Map<String, Value>, s: &str, a: &Args) -> Result<()> {
     let s = one_of::<Status>(cli::STATUS, s)?;
     if s == Status::Done.as_str() && !a.has("force") {

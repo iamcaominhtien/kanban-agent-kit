@@ -4,31 +4,44 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+/// Start-context limit in tokens, used until the user sets another.
 pub const DEFAULT_LIMIT: u64 = 25_000;
 
+/// One part of a run's start context, such as a skill, with its tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Piece {
+    /// What sort of piece it is, as the item kind.
     pub kind: String,
+    /// Item name as the context report lists it, such as a skill or MCP server name.
     pub name: String,
+    /// Tokens this piece takes in the start context.
     pub tokens: u64,
 }
 
+/// One stored measurement of the start context.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Run {
+    /// Run number, counted from 1 in the order the runs were stored.
     pub id: u32,
     /// ISO time the run was stored.
     pub at: String,
+    /// Short name of the run, as given when it was stored.
     pub label: String,
+    /// Total start-context tokens of the run.
     pub tokens: u64,
     /// "measured" or "model", as `kit-core` reports it.
     pub method: String,
+    /// Breakdown per item; empty when the run has none.
     #[serde(default)]
     pub pieces: Vec<Piece>,
 }
 
+/// The stored runs and the limit they are checked against.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RunStore {
+    /// The start-context limit in tokens.
     pub limit: u64,
+    /// The stored runs, in the order they were added.
     pub runs: Vec<Run>,
 }
 
@@ -41,16 +54,23 @@ impl Default for RunStore {
     }
 }
 
+/// A piece whose size differs between two runs.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Change {
+    /// Item kind of the changed piece, copied from `Piece.kind` (skill, agent, MCP server ...).
     pub kind: String,
+    /// Item name of the changed piece, copied from `Piece.name`; with kind it identifies the piece.
     pub name: String,
+    /// Change in tokens from the first run to the second; negative when it shrank.
     pub delta: i64,
 }
 
+/// Two stored runs compared: the total and per-piece differences.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Comparison {
+    /// Id of the first run.
     pub a: u32,
+    /// Id of the second run.
     pub b: u32,
     /// Difference of the stored totals (the measured or modelled start context of each run).
     pub delta: i64,
@@ -59,17 +79,21 @@ pub struct Comparison {
     pub pieces_delta: Option<i64>,
     /// The piece whose size changed most, None when nothing changed.
     pub biggest: Option<Change>,
+    /// Pieces whose tokens changed, largest first; empty when either run has no breakdown.
     pub changes: Vec<Change>,
 }
 
+/// Whether a run is over the limit, and by how much.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct LimitState {
+    /// True when the tokens are above the limit.
     pub over: bool,
     /// Tokens over the limit, 0 when under (shown as the word "under", never as a bare 0).
     pub by: u64,
 }
 
 impl RunStore {
+    /// Reads the store at p, or an empty one; an unreadable file is kept aside.
     pub fn load(p: &Path) -> RunStore {
         crate::keep_unreadable(p, |b| serde_json::from_slice::<RunStore>(b).is_ok());
         std::fs::read(p)
@@ -78,6 +102,7 @@ impl RunStore {
             .unwrap_or_default()
     }
 
+    /// Writes the store to p, keeping a backup of the file it replaces.
     pub fn save(&self, p: &Path) -> std::io::Result<()> {
         crate::write_keeping_backup(
             p,
@@ -85,6 +110,7 @@ impl RunStore {
         )
     }
 
+    /// Stores a new run and returns its id.
     pub fn add(
         &mut self,
         at: &str,
@@ -114,6 +140,7 @@ impl RunStore {
         Ok(())
     }
 
+    /// Checks a token count against the limit.
     pub fn limit_state(&self, tokens: u64) -> LimitState {
         LimitState {
             over: tokens > self.limit,
@@ -121,6 +148,7 @@ impl RunStore {
         }
     }
 
+    /// Compares two stored runs by id; None when either id is unknown.
     pub fn compare(&self, a: u32, b: u32) -> Option<Comparison> {
         let ra = self.runs.iter().find(|r| r.id == a)?;
         let rb = self.runs.iter().find(|r| r.id == b)?;

@@ -20,8 +20,11 @@ use serde_json::{json, Value};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
+/// The result of a command: nothing on success, or the error to report.
 type R = Result<(), KitError>;
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Subcommand)]
 pub enum SetupsCmd {
     /// Install a setup from a JSON file, or a built-in one by name (`daily-learn`): marked text blocks, exclude lines, git hooks, jobs
@@ -72,6 +75,8 @@ pub enum SetupsCmd {
     },
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Subcommand)]
 pub enum JobsCmd {
     /// List the jobs with their state, next run, last run and cost
@@ -144,6 +149,8 @@ pub enum JobsCmd {
     },
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Subcommand)]
 pub enum InboxCmd {
     /// List proposals (pending ones; --all shows every state)
@@ -181,10 +188,12 @@ pub enum InboxCmd {
     },
 }
 
+/// The kanban-kit environment (home folder and project), detected now.
 fn env() -> Result<Env, KitError> {
     Env::detect()
 }
 
+/// Prints a JSON value, pretty-printed, on stdout.
 fn print_json(v: &Value) {
     println!("{}", serde_json::to_string_pretty(v).expect("json"));
 }
@@ -198,6 +207,7 @@ fn say(cli: &Cli, line: &str) {
     }
 }
 
+/// The kanban-kit binary a hook line runs: the given path, else the npm one, else the one on PATH.
 fn hook_binary(given: &Option<PathBuf>) -> Result<PathBuf, KitError> {
     crate::cli::resolve_hook_binary(given)
 }
@@ -243,6 +253,7 @@ fn confirm_and_run(
     run_ops(cli, eng, ops, action, id, version)
 }
 
+/// A sentence that lists the installed job ids, for error messages.
 fn job_names(env: &Env) -> String {
     let (list, _) = jobs::load_all(env);
     if list.is_empty() {
@@ -258,6 +269,7 @@ fn job_names(env: &Env) -> String {
     }
 }
 
+/// Loads one job by id, or fails with the names of the jobs that exist.
 fn load_job(env: &Env, id: &str) -> Result<JobSpec, KitError> {
     if jobs::valid_id("job id", id).is_err() || !jobs::job_path(env, id).exists() {
         return Err(KitError::User(format!(
@@ -270,6 +282,7 @@ fn load_job(env: &Env, id: &str) -> Result<JobSpec, KitError> {
 
 // ---- setups -------------------------------------------------------------------
 
+/// Runs one `setups` command: install, update, list, show, remove or purge.
 pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
     match c {
         SetupsCmd::Install {
@@ -525,6 +538,7 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
     }
 }
 
+/// Installs a setup from a file, or updates an installed one when `replace` is set.
 fn install_file(
     cli: &Cli,
     file: &std::path::Path,
@@ -577,6 +591,7 @@ fn install_file(
 
 // ---- jobs ---------------------------------------------------------------------
 
+/// A job's trigger as text: by hand, on a git event, or when a session opens.
 fn trigger_text(t: &Trigger) -> String {
     match t {
         Trigger::Manual => "by hand".into(),
@@ -585,6 +600,7 @@ fn trigger_text(t: &Trigger) -> String {
     }
 }
 
+/// The most recent run record of a job, or None if it never ran.
 fn last_run(env: &Env, id: &str) -> Option<RunRecord> {
     jobrun::read_runs(env)
         .into_iter()
@@ -603,6 +619,7 @@ fn note_unreadable_history(env: &Env) {
     }
 }
 
+/// A run's cost in US dollars, marked as an estimate when the model gave no cost.
 fn cost_text(r: &RunRecord) -> String {
     if r.cost_estimated {
         format!(
@@ -614,6 +631,7 @@ fn cost_text(r: &RunRecord) -> String {
     }
 }
 
+/// Runs one `jobs` command: list, show, run, enable, disable, budget, history, rm, fire or tick.
 pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
     let env = env()?;
     match c {
@@ -905,6 +923,7 @@ pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
     }
 }
 
+/// Turns a job on or off, asking first unless `yes`; does nothing if it is already that way.
 fn toggle(cli: &Cli, env: &Env, id: &str, on: bool, yes: bool) -> R {
     let j = load_job(env, id)?;
     if j.enabled == on {
@@ -947,6 +966,7 @@ pub fn spawn_detached(args: &[&str]) {
     let _ = c.spawn();
 }
 
+/// Runs a job; a learner job started by hand first shows its cost estimate and asks unless `yes`.
 fn run_job(
     cli: &Cli,
     env: &Env,
@@ -1033,6 +1053,7 @@ fn run_job(
 
 // ---- inbox --------------------------------------------------------------------
 
+/// Where an inbox item would be written, or why that place is not available.
 fn destination(env: &Env, it: &inbox::Item) -> String {
     match Category::parse(&it.category).and_then(|c| router::route_area(env, c, it.area.as_deref()))
     {
@@ -1041,6 +1062,7 @@ fn destination(env: &Env, it: &inbox::Item) -> String {
     }
 }
 
+/// Prints one inbox item: header, destination, area, block, text, why, evidence, note.
 fn print_item(env: &Env, it: &inbox::Item) {
     println!(
         "#{} [{}] {} {}  (job {})",
@@ -1083,6 +1105,7 @@ fn print_item(env: &Env, it: &inbox::Item) {
     }
 }
 
+/// Runs one `inbox` command: list, show, apply, edit, reject, done or forget.
 pub fn run_inbox(cli: &Cli, c: &InboxCmd) -> R {
     let env = env()?;
     match c {

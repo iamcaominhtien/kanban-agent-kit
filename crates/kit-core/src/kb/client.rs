@@ -14,7 +14,9 @@ use std::time::Duration;
 /// What a tool answered: its text, and whether the board called it an error.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolOutput {
+    /// Whether the board marked this answer as an error.
     pub is_error: bool,
+    /// The answer text of the tool.
     pub text: String,
 }
 
@@ -31,7 +33,9 @@ pub trait Transport: Sync {
 /// The board on this computer.
 #[derive(Debug, Clone)]
 pub struct Board {
+    /// The port the board listens on, on 127.0.0.1.
     pub port: u16,
+    /// How long to wait for an answer before giving up.
     pub timeout: Duration,
 }
 
@@ -78,6 +82,7 @@ pub fn discover_port() -> Result<u16> {
 }
 
 impl Board {
+    /// The board on this computer, with its port found from the environment or the config.
     pub fn discover() -> Result<Board> {
         Ok(Board {
             port: discover_port()?,
@@ -91,6 +96,7 @@ impl Board {
         self
     }
 
+    /// The error for a board that cannot be reached, with the reason and what to do next.
     fn unreachable(&self, why: &str) -> KitError {
         KitError::Io(format!(
             "the Kanban board is not reachable at 127.0.0.1:{} ({why}): start the board app or server, \
@@ -123,6 +129,7 @@ impl Board {
             ""
         };
         // At most 64 MiB of answer: a larger one is a fault, not data to hold in memory.
+        /// The most bytes of one answer that are read; a larger answer is refused.
         const CAP: u64 = 64 * 1024 * 1024;
         let mut raw = Vec::new();
         (&mut s).take(CAP + 1).read_to_end(&mut raw).map_err(|e| {
@@ -173,8 +180,11 @@ impl Board {
 /// A parsed HTTP answer.
 #[derive(Debug)]
 pub struct HttpResponse {
+    /// The HTTP status code, such as 200 or 404.
     pub status: u16,
+    /// The Content-Type header in lower case, or empty when there is none.
     pub content_type: String,
+    /// The body as text, with chunked transfer encoding already decoded.
     pub body: String,
 }
 
@@ -216,6 +226,7 @@ pub fn parse_response(raw: &[u8]) -> Result<HttpResponse> {
     })
 }
 
+/// The position of the first occurrence of a byte pattern, if there is one.
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
@@ -285,6 +296,7 @@ pub fn message_of(r: &HttpResponse) -> Result<Value> {
     Ok(v)
 }
 
+/// The first `n` characters of a text, followed by `...` when it was cut.
 fn cut_text(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()

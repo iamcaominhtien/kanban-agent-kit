@@ -4,6 +4,7 @@
 use super::record::{self, Element};
 use egui::{Color32, Pos2, Shape, Stroke, Ui};
 
+/// Points on an arc of radius `r` from angle `from` to `to`, in radians from the top.
 fn arc(center: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
     let n = (((to - from).abs() * r) / 3.0).ceil().max(2.0) as usize;
     (0..=n)
@@ -17,16 +18,23 @@ fn arc(center: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
 /// A ring of outer radius `outer` and stroke `thickness`, filled `frac` (0..1) of the way round.
 #[derive(Clone, Copy)]
 pub struct Ring {
+    /// Centre of the ring.
     pub center: Pos2,
+    /// Outer radius in points.
     pub outer: f32,
+    /// Width of the track and the arc in points.
     pub thickness: f32,
+    /// Share of the full circle that the arc fills, from 0 to 1.
     pub frac: f32,
+    /// Colour of the arc.
     pub color: Color32,
+    /// Colour of the full circle behind the arc.
     pub track: Color32,
     /// The draw animation, 0..1 (1 is the end state).
     pub progress: f32,
 }
 
+/// Draws the track and the arc of `ring`, and records it when a recording runs.
 pub fn draw(ui: &Ui, ring: &Ring) {
     let Ring {
         center,

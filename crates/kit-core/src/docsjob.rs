@@ -21,8 +21,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// The git empty-tree object: the base that lists every file in the repository.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
+/// The SHA-256 of some bytes, as lower-case hex.
 fn sha_bytes(b: &[u8]) -> String {
     Sha256::digest(b)
         .iter()
@@ -67,6 +69,7 @@ pub fn split_command(s: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// Run a command for at most `secs` seconds; code -1 and a note when it times out.
 fn run_timeout(mut cmd: Command, secs: u64) -> std::io::Result<(i32, String, Vec<u8>)> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -91,23 +94,36 @@ fn run_timeout(mut cmd: Command, secs: u64) -> std::io::Result<(i32, String, Vec
     }
 }
 
+/// How many files one run converted, renamed, deleted, skipped or failed.
 #[derive(Default, Debug)]
 pub struct Counts {
+    /// Files converted by the tool in this run.
     pub converted: u32,
+    /// Converted files moved to their new name.
     pub renamed: u32,
+    /// Converted files removed because their source was deleted.
     pub deleted: u32,
+    /// Sources whose content did not change, so they were not converted again.
     pub unchanged: u32,
+    /// Files the tool could not read or convert in this run.
     pub failed: u32,
+    /// Changes left out, such as files outside the folders or extensions the job reads.
     pub skipped: u32,
 }
 
+/// One changed path from `git diff --name-status`.
 struct Entry {
+    /// The git status letter: A, M, D, R or C.
     status: char,
+    /// The similarity score git reports for a rename or copy; 0 otherwise.
     score: u32,
+    /// The old path of a rename or copy; None for other changes.
     old: Option<String>,
+    /// The path in the new tree, which is the new name for a rename.
     path: String,
 }
 
+/// Parse the NUL-separated output of `git diff --name-status -z` into entries.
 fn parse_diff(raw: &str) -> Vec<Entry> {
     let mut toks = raw.split('\0').filter(|t| !t.is_empty());
     let mut out = Vec::new();
@@ -140,6 +156,7 @@ fn parse_diff(raw: &str) -> Vec<Entry> {
     out
 }
 
+/// Whether a path is under one of the job's folders and has one of its extensions.
 fn wanted(d: &DocsSpec, path: &str) -> bool {
     let in_folder = d.folders.is_empty()
         || d.folders.iter().any(|f| {
@@ -158,10 +175,12 @@ fn wanted(d: &DocsSpec, path: &str) -> bool {
     in_folder && ext_ok
 }
 
+/// The manifest file of the job, inside its output folder.
 fn manifest_path(repo: &Path, d: &DocsSpec) -> PathBuf {
     repo.join(&d.output_dir).join("manifest.json")
 }
 
+/// The manifest entries, or an empty map when the file is missing or unreadable.
 fn load_manifest(p: &Path) -> Map<String, Value> {
     fs::read_to_string(p)
         .ok()
@@ -176,6 +195,7 @@ fn conv_rel(d: &DocsSpec, rel: &str) -> String {
     format!("{}/{rel}.md", d.output_dir.trim_end_matches('/'))
 }
 
+/// Write the manifest atomically, refusing to replace a file that is not the kit's.
 fn save_manifest(p: &Path, entries: &Map<String, Value>) -> Result<()> {
     // a file of the user's with the same name is not ours to replace
     if let Ok(t) = fs::read_to_string(p) {
@@ -200,6 +220,7 @@ fn save_manifest(p: &Path, entries: &Map<String, Value>) -> Result<()> {
     fs::rename(&tmp, p).map_err(|e| KitError::io(p, e))
 }
 
+/// The first line of the converter's version output, or unknown.
 fn tool_version(argv0: &str) -> String {
     let mut c = Command::new(argv0);
     c.arg("--version");
@@ -214,6 +235,7 @@ fn tool_version(argv0: &str) -> String {
     }
 }
 
+/// Record a failed conversion in the manifest entries, with the reason.
 fn fail_entry(
     entries: &mut Map<String, Value>,
     rel: &str,
@@ -231,6 +253,7 @@ fn fail_entry(
     );
 }
 
+/// Convert one changed source file and record the result in the manifest entries.
 fn convert_one(
     d: &DocsSpec,
     repo: &Path,

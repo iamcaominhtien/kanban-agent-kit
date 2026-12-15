@@ -6,38 +6,53 @@ use crate::transcript::ModelTotals;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// How satisfied the user seemed with a session, as a label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Satisfaction {
+    /// The user seemed pleased with the result.
     Satisfied,
+    /// No clear feeling either way.
     Neutral,
+    /// The user seemed let down by the result.
     Disappointed,
+    /// The user seemed angry.
     Angry,
 }
 
+/// Whether a session reached its goal, as a label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
+    /// The task was done.
     Completed,
+    /// Part of the task was done.
     Partial,
+    /// The task was dropped.
     Abandoned,
 }
 
 /// What is stored per session: two labels and when. No text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Label {
+    /// How satisfied the user seemed in the session, as the model judged it.
     pub satisfaction: Satisfaction,
+    /// Whether the session task was completed, partly done or abandoned, as the model judged it.
     pub outcome: Outcome,
+    /// The model that gave the labels.
     pub model: String,
+    /// The day the labels were made, as a YYYY-MM-DD date.
     pub labelled_at: String,
 }
 
+/// All stored labels, keyed by session.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Labels {
     /// Key: session id.
     pub by_session: BTreeMap<String, Label>,
 }
 
+/// Settings for the opt-in AI estimates.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct AiSettings {
     /// Off until the user turns it on. Turning it on never runs anything.
@@ -47,10 +62,15 @@ pub struct AiSettings {
 /// What a run would cost, shown before it starts.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunQuote {
+    /// Sessions a run would label.
     pub sessions: usize,
+    /// Messages sent to the model, one per session.
     pub messages_sent: usize,
+    /// Estimated input tokens the run would send.
     pub est_input_tokens: u64,
+    /// Estimated output tokens the run would take.
     pub est_output_tokens: u64,
+    /// Estimated cost in USD; None when the model has no price.
     pub est_usd: Option<f64>,
 }
 
@@ -166,6 +186,7 @@ pub fn digest(transcript: &[u8], max_chars: usize) -> String {
     out.chars().take(max_chars).collect()
 }
 
+/// The instruction sent with one session's digest to ask for its two labels.
 pub const PROMPT: &str = "You label one coding-assistant session from a short digest. Answer with ONE line of JSON and nothing else: {\"satisfaction\":\"satisfied|neutral|disappointed|angry\",\"outcome\":\"completed|partial|abandoned\"}. satisfaction is how the user seems to feel at the end; outcome is whether the task they asked for got done.\n\nDIGEST:\n";
 
 /// Read the model's answer. Anything that is not exactly the two labels is refused (None), so garbage is never stored.

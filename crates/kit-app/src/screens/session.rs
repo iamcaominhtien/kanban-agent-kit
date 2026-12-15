@@ -21,11 +21,17 @@ use egui::{Color32, Context, Id, Rect, ScrollArea, Sense, Ui, UiBuilder};
 use std::sync::Arc;
 
 // type styles of this board that `theme` has no constant for
+/// Mono 14 px text: agent names and token counts on the timeline lanes.
 const T_MONO14: TextStyle = style(Face::Mono500, 14.0, 24.0);
+/// Mono 15 px text: agent names in the agent list.
 const T_MONO15: TextStyle = style(Face::Mono500, 15.0, 24.0);
+/// Mono 13 px text: the session id in the back link and the file name on the missing-log card.
 const T_MONO13: TextStyle = style(Face::Mono500, 13.0, 20.0);
+/// The back link to the Sessions screen and the slash after it: 13 px semibold.
 const T_CRUMB: TextStyle = style(Face::Sans600, 13.0, 20.0);
+/// 14 px semibold text for the event pills at the bottom.
 const T_PILL14: TextStyle = style(Face::Sans600, 14.0, 16.0);
+/// 18 px semibold text for the line counts in the lines tile.
 const T_PILL18: TextStyle = TextStyle {
     face: Face::Sans600,
     size: 18.0,
@@ -38,59 +44,86 @@ const T_PILL18: TextStyle = TextStyle {
 /// `.fill{animation:nb-grow .8s cubic-bezier(.2,.8,.2,1) both}` with `animation-delay` 0, .06 s,
 /// .12 s ... one step per lane.
 pub const BAR_GROW_SECONDS: f32 = meter::GROW_SECONDS;
+/// Seconds between the start of two neighbouring lane bars when they grow.
 pub const BAR_DELAY_STEP: f32 = 0.06;
 
+/// Height of one lane of the timeline in px.
 const LANE_H: f32 = 36.0;
+/// Height of one row of the agent list in px.
 const LIST_ROW_H: f32 = 40.0;
 
 // ---------------------------------------------------------------- the data
 
+/// One agent of a session: its bar on the timeline and its row in the list.
 #[derive(Clone, Debug)]
 pub struct AgentRow {
     /// Unique inside the session (a second `explorer` is `explorer 2`); what a click on the row selects.
     pub key: String,
+    /// The agent's name, as the lane and the agent list show it.
     pub name: String,
+    /// Name of the icon the agent row shows, from icon_for.
     pub icon: String,
+    /// Tokens of this agent alone, not counting its subagents.
     pub tokens: u64,
+    /// Whether this agent is running, done or failed.
     pub status: Status,
     /// Where the agent's bar starts and ends on the timeline, 0..1 of the session.
     pub start: f32,
+    /// End of the agent's bar on the timeline, as a fraction of the session.
     pub end: f32,
 }
 
+/// The kind of an event pill, which sets its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
+    /// A hook command failed.
     HookFailed,
+    /// Time spent thinking, shown in minutes.
     Thinking,
+    /// The conversation was compacted.
     Compact,
 }
 
+/// One event pill in the strip at the bottom of the Session screen.
 #[derive(Clone, Debug)]
 pub struct EventPill {
+    /// The kind of event, which sets the pill's colour.
     pub kind: EventKind,
+    /// The text of the pill, with its symbol and count.
     pub label: String,
 }
 
+/// Everything the Session screen shows of one session.
 #[derive(Clone, Debug, Default)]
 pub struct Detail {
+    /// The full session id.
     pub id: String,
+    /// The project name, shown on the title pill.
     pub project: String,
+    /// Running, done or error, if known.
     pub status: Option<Status>,
+    /// The Claude Code version that wrote the session, when it is recorded.
     pub version: Option<String>,
     /// Main agent plus subagents.
     pub tokens: u64,
+    /// What the cost tile shows: a recorded or estimated cost, pending, or the reason there is none.
     pub cost: Option<CostCell>,
     /// For a session that still runs: the estimate from the price table.
     pub estimate: Option<f64>,
+    /// The main agent first when its transcript exists, then its subagents, one row each.
     pub agents: Vec<AgentRow>,
+    /// Lines added and removed, or None when they are not recorded.
     pub lines: Option<(u64, u64)>,
     /// The length of the timeline's axis in minutes.
     pub minutes: f32,
+    /// The event pills of the session, in the strip at the bottom.
     pub events: Vec<EventPill>,
 }
 
+/// What the Session screen has to show for the selected session.
 #[derive(Clone)]
 pub enum Outcome {
+    /// The session was found: its detail.
     Found(Arc<Detail>),
     /// No transcript of that id (a stale link).
     Missing(String),
@@ -98,6 +131,7 @@ pub enum Outcome {
     Empty,
 }
 
+/// The icon name for an agent, picked by its name; a generic tool icon when none fits.
 pub fn icon_for(name: &str) -> &'static str {
     match name.to_lowercase().as_str() {
         "main" => "agent-main",
@@ -110,12 +144,14 @@ pub fn icon_for(name: &str) -> &'static str {
     }
 }
 
+/// Unix seconds of an RFC 3339 time, or None when it does not parse.
 fn epoch(iso: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(iso)
         .ok()
         .map(|t| t.timestamp())
 }
 
+/// The tokens of one transcript file, summed over all its models.
 fn totals_of(e: &kit_usage::index::Entry) -> kit_usage::ModelTotals {
     let mut t = kit_usage::ModelTotals::default();
     for m in e.agg.models.values() {
@@ -325,6 +361,7 @@ pub fn detail_from_row(r: &sessions::Row) -> Detail {
     }
 }
 
+/// Works out what the Session screen shows for the selected id, from the sample or the transcripts.
 fn compute(ctx: &Context, st: &State) -> Outcome {
     let l = sessions::loaded(ctx, st);
     let id = sessions::selected(ctx).or_else(|| {
@@ -377,6 +414,7 @@ pub fn detail(ctx: &Context, st: &State) -> Outcome {
 
 // ---------------------------------------------------------------- shared state
 
+/// The key under which the highlighted agent is kept in the egui context.
 pub(crate) fn highlight_id() -> Id {
     Id::unique("kak32-highlighted-agent")
 }
@@ -386,6 +424,7 @@ pub fn highlighted(ctx: &Context) -> Option<String> {
     ctx.data(|d| d.get_temp::<String>(highlight_id()))
 }
 
+/// Lights the agent with this key on the timeline, or clears the light when key is None.
 pub fn set_highlight(ctx: &Context, key: Option<String>) {
     ctx.data_mut(|d| match key {
         Some(k) => {
@@ -458,11 +497,13 @@ pub fn axis_ticks(minutes: f32) -> Vec<(f32, String)> {
 
 // ---------------------------------------------------------------- the screen
 
+/// Draws the Session screen for the selected session in content: its detail, or a message.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let o = detail(ui.ctx(), st);
     show_outcome(ui, st, content, &o);
 }
 
+/// Draws the back link and the session id, and goes back to the list on a click.
 fn back_link(ui: &mut Ui, st: &mut State, p: &Page, id: &str) {
     let y = p.cy + 24.0;
     let w = glyph::width(ui, "← Lịch sử phiên", &T_CRUMB);
@@ -502,6 +543,7 @@ fn back_link(ui: &mut Ui, st: &mut State, p: &Page, id: &str) {
     }
 }
 
+/// Draws the Session screen for an outcome: the title and the detail, or a message.
 pub fn show_outcome(ui: &mut Ui, st: &mut State, content: Rect, o: &Outcome) {
     let p = Page::new(content);
     let id_text = match o {
@@ -519,6 +561,7 @@ pub fn show_outcome(ui: &mut Ui, st: &mut State, content: Rect, o: &Outcome) {
     }
 }
 
+/// A status tag 30 px high, with its label, fill and an optional dot.
 fn pill30(label: &str, fill: Color32, dot: Option<Color32>) -> Tag<'_> {
     let mut t = Tag::new(label, fill).size(30.0, 12.0, theme::T_PILL);
     if let Some(c) = dot {
@@ -527,6 +570,7 @@ fn pill30(label: &str, fill: Color32, dot: Option<Color32>) -> Tag<'_> {
     t
 }
 
+/// Draws a found session: the title pills, four tiles, the timeline, the agents and the events.
 fn found(ui: &mut Ui, p: &Page, title: Rect, d: &Detail) {
     let status = d.status.unwrap_or(Status::Done);
     // the status pill and the project, 30 px high
@@ -655,6 +699,7 @@ fn found(ui: &mut Ui, p: &Page, title: Rect, d: &Detail) {
     draw_events(ui, strip, d);
 }
 
+/// The number and the line under it for the cost tile, from the cost cell and the estimate.
 fn cost_tile(d: &Detail) -> (String, String) {
     match &d.cost {
         Some(CostCell::Pending) | None => (
@@ -674,6 +719,7 @@ fn cost_tile(d: &Detail) -> (String, String) {
     }
 }
 
+/// The bar colour of a status: lavender running, mint done, coral error.
 fn status_color(s: Status) -> Color32 {
     match s {
         Status::Running => theme::LAVENDER,
@@ -713,6 +759,7 @@ fn scroll_rows(
         });
 }
 
+/// Draws the timeline card: a lane per agent with its bar and token count, and the axis.
 fn draw_timeline(ui: &mut Ui, card: Rect, d: &Detail) {
     let cx = card.min.x + 22.0;
     let inner_w = card.width() - 44.0;
@@ -866,6 +913,7 @@ fn draw_timeline(ui: &mut Ui, card: Rect, d: &Detail) {
     }
 }
 
+/// Draws the agent list card: one row per agent, and a click on a row lights its lane.
 fn draw_agents(ui: &mut Ui, card: Rect, d: &Detail) {
     let cx = card.min.x + 22.0;
     let inner_w = card.width() - 44.0;
@@ -958,6 +1006,7 @@ fn draw_agents(ui: &mut Ui, card: Rect, d: &Detail) {
     }
 }
 
+/// Draws the event strip at the bottom: the event pills, or a line saying there are none.
 fn draw_events(ui: &mut Ui, strip: Rect, d: &Detail) {
     Card::default().show(ui, "session-events", strip);
     let cy = strip.min.y;

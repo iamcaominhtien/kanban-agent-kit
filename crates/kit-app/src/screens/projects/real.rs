@@ -11,6 +11,7 @@ use kit_usage::report;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The folder part that marks a Claude worktree inside a repository path.
 const MARK: &str = "/.claude/worktrees/";
 
 /// `(name, folder)` of the checkout a working directory is: `main` for the repository folder.
@@ -34,11 +35,16 @@ fn checkout(cwd: Option<&str>, key: &str) -> Option<(String, String)> {
     }
 }
 
+/// One repository while the sessions are grouped: counts and its checkouts.
 #[derive(Default)]
 struct Group {
+    /// The name Sessions filters by: the last folder of the repository.
     name: String,
+    /// Number of sessions read for the repository.
     sessions: usize,
+    /// How many of those sessions are still running.
     running: usize,
+    /// True while every session of the repository ran in a throw-away place.
     all_sandbox: bool,
     /// folder -> name
     checkouts: BTreeMap<String, String>,
@@ -56,6 +62,7 @@ pub fn load(src: &Source) -> Data {
     }
 }
 
+/// Builds the screen data from an open index, with `now_iso` as the current time.
 pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
     let t = report::totals_at(idx, include_sandbox, now_iso, RUNNING_WINDOW_S);
     let c = report::cost_totals(idx, now_iso, RUNNING_WINDOW_S, include_sandbox);

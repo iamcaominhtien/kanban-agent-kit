@@ -15,18 +15,26 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+/// Pending proposals at which a run skips the merge call; one run can still add several past it.
 pub const MAX_PENDING: usize = 5;
+/// Days a pending proposal waits for a decision before it expires.
 pub const EXPIRE_DAYS: i64 = 14;
 
+/// A quote from a past session that supports a proposal.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Evidence {
+    /// Id of the session the quote comes from.
     pub session: String,
+    /// Turn number in that session where the quote is.
     pub turn: usize,
+    /// The quoted text: word for word from a user turn; spacing and Unicode form may differ.
     pub quote: String,
 }
 
+/// A proposal for a lesson, with its status and what the user decided about it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Item {
+    /// Number of the item, used by the inbox commands to act on it.
     pub id: u64,
     /// `pending`, `applied`, `done` (done by hand), `rejected`, `expired`, `outdated`
     pub status: String,
@@ -34,7 +42,9 @@ pub struct Item {
     pub kind: String,
     /// Router category name.
     pub category: String,
+    /// The lesson text to write; empty for a removal.
     pub text: String,
+    /// The reason the merge step gave for the proposal.
     #[serde(default)]
     pub why: String,
     /// For `replace` and `remove`: the id of the kit-owned block it acts on (`item-<n>`).
@@ -43,10 +53,14 @@ pub struct Item {
     /// Code-area proposals: the folder of the project the lesson is about.
     #[serde(default)]
     pub area: Option<String>,
+    /// The past sessions and quotes that back the proposal.
     pub evidence: Vec<Evidence>,
+    /// Name of the learn job that made the proposal, e.g. `daily-learn`.
     #[serde(default)]
     pub job: String,
+    /// When the proposal was made, as an ISO timestamp.
     pub created: String,
+    /// When it was decided or expired (ISO timestamp); unset while pending.
     #[serde(default)]
     pub decided: Option<String>,
     /// The user's reason when they rejected it, or what happened to it.
@@ -57,16 +71,21 @@ pub struct Item {
     pub applied_block: Option<String>,
 }
 
+/// The inbox file as stored on disk: the next free id and all items.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 struct File {
+    /// The id the next new item gets.
     next_id: u64,
+    /// All items, oldest first, whatever their status: pending, decided or expired.
     items: Vec<Item>,
 }
 
+/// The inbox file under the kit's state folder.
 pub fn path(env: &Env) -> PathBuf {
     jobs::state_root(env).join("inbox.json")
 }
 
+/// The lock file that keeps two processes from editing the inbox at once.
 fn lock_path(env: &Env) -> PathBuf {
     jobs::state_root(env).join("inbox.lock")
 }
@@ -97,6 +116,7 @@ fn with_lock<T>(env: &Env, f: impl FnOnce() -> Result<T>) -> Result<T> {
     ))
 }
 
+/// Read the inbox file; a missing file counts as an empty inbox.
 fn read_file(env: &Env) -> Result<File> {
     let p = path(env);
     match fs::read_to_string(&p) {
@@ -120,6 +140,7 @@ fn read_file(env: &Env) -> Result<File> {
     }
 }
 
+/// Write the inbox file through a temp file, so a crash leaves the old one.
 fn write_file(env: &Env, f: &File) -> Result<()> {
     let p = path(env);
     if let Some(d) = p.parent() {
@@ -132,6 +153,7 @@ fn write_file(env: &Env, f: &File) -> Result<()> {
     fs::rename(&tmp, &p).map_err(|e| KitError::io(&p, e))
 }
 
+/// Mark pending items older than EXPIRE_DAYS as expired; returns how many changed.
 fn expire(f: &mut File, now: i64) -> usize {
     let mut n = 0;
     for it in &mut f.items {
@@ -163,6 +185,7 @@ pub fn list(env: &Env) -> Result<Vec<Item>> {
     })
 }
 
+/// The item with this id, or an error when there is none.
 pub fn get(env: &Env, id: u64) -> Result<Item> {
     list(env)?.into_iter().find(|i| i.id == id).ok_or_else(|| {
         KitError::User(format!(
@@ -171,6 +194,7 @@ pub fn get(env: &Env, id: u64) -> Result<Item> {
     })
 }
 
+/// How many items are pending; 0 when the inbox cannot be read.
 pub fn pending_count(env: &Env) -> usize {
     list(env)
         .map(|l| l.iter().filter(|i| i.status == "pending").count())
@@ -179,16 +203,25 @@ pub fn pending_count(env: &Env) -> usize {
 
 /// A proposal as the merge step produced it, before it has an id.
 pub struct NewItem {
+    /// `add`, `replace` or `remove`.
     pub kind: String,
+    /// Router category name the lesson is filed under.
     pub category: String,
+    /// The lesson text.
     pub text: String,
+    /// The reason the merge step gave.
     pub why: String,
+    /// For `replace` and `remove`: the id of the block it acts on.
     pub block: Option<String>,
+    /// Code-area proposals: the project folder the lesson is about.
     pub area: Option<String>,
+    /// The quotes that back the proposal.
     pub evidence: Vec<Evidence>,
+    /// Name of the learn job that made the proposal.
     pub job: String,
 }
 
+/// Queue new proposals as pending items; returns their new ids.
 pub fn add(env: &Env, new: Vec<NewItem>) -> Result<Vec<u64>> {
     if new.is_empty() {
         return Ok(Vec::new());
@@ -240,6 +273,7 @@ pub fn update(env: &Env, id: u64, f: impl FnOnce(&mut Item) -> Result<()>) -> Re
     })
 }
 
+/// Reject a pending item with a reason; errors if it is no longer pending.
 pub fn reject(env: &Env, id: u64, reason: &str) -> Result<Item> {
     update(env, id, |it| {
         if it.status != "pending" {
@@ -255,6 +289,7 @@ pub fn reject(env: &Env, id: u64, reason: &str) -> Result<Item> {
     })
 }
 
+/// Replace the text of a pending item; empty text and decided items are refused.
 pub fn set_text(env: &Env, id: u64, text: &str) -> Result<Item> {
     if text.trim().is_empty() {
         return Err(KitError::User(

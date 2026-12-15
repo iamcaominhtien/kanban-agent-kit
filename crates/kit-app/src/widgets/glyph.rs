@@ -9,6 +9,7 @@ use super::text;
 use crate::theme::TextStyle;
 use egui::{Color32, Pos2, Rect, Shape, Stroke, Ui};
 
+/// The symbols drawn as shapes in the ink colour, instead of by the font.
 pub const SYMBOLS: [char; 6] = ['●', '←', '⚠', '✦', '⟳', '⑂'];
 
 /// `"● Lỗi"` -> `('●', "Lỗi")`

@@ -9,6 +9,7 @@ use super::{
 use crate::theme;
 use egui::{epaint::StrokeKind, Color32, CornerRadius, Id, Rect, Ui};
 
+/// Height of the meter track in points.
 pub const HEIGHT: f32 = 16.0;
 /// `nb-grow .8s cubic-bezier(.2,.8,.2,1)`
 pub const GROW_SECONDS: f32 = 0.8;

@@ -10,7 +10,9 @@ use std::path::Path;
 
 /// A bundle compiled in: its `bundle.json` and its files as (`<dest>/<path>`, content).
 pub struct Embedded {
+    /// The bundle.json text, compiled into the binary.
     pub json: &'static str,
+    /// Each file the bundle ships: its path under the install folder and its content.
     pub files: &'static [(&'static str, &'static str)],
 }
 
@@ -133,8 +135,10 @@ pub const EMBEDDED: &[Embedded] = &[
     },
 ];
 
+/// Environment variable that names a folder of extra bundles (for development and tests).
 pub const DIR_ENV: &str = "KANBAN_KIT_BUNDLE_DIR";
 
+/// Loads a built-in bundle, taking each file's content from the binary.
 pub fn from_embedded(e: &Embedded) -> Result<Bundle> {
     Bundle::parse(e.json, &|dest: Dest, path: &str| {
         let key = format!("{}/{}", dest.as_str(), path);
@@ -146,6 +150,7 @@ pub fn from_embedded(e: &Embedded) -> Result<Bundle> {
     })
 }
 
+/// Loads a bundle from a folder: its bundle.json and the files under files/.
 pub fn from_dir(dir: &Path) -> Result<Bundle> {
     let json = fs::read_to_string(dir.join("bundle.json"))
         .map_err(|e| KitError::io(&dir.join("bundle.json"), e))?;
@@ -176,6 +181,7 @@ pub fn all() -> Result<Vec<Bundle>> {
     Ok(v)
 }
 
+/// The bundle with this name, from the built-in ones or the extra folder.
 pub fn find(name: &str) -> Result<Bundle> {
     all()?.into_iter().find(|b| b.name == name).ok_or_else(|| {
         KitError::User(format!(

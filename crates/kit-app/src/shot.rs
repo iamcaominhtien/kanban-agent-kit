@@ -11,7 +11,9 @@ use egui_kittest::Harness;
 use serde::Serialize;
 use std::path::Path;
 
+/// Width of a picture in px: the board frame width.
 pub const WIDTH: u32 = 1440;
+/// Height of a picture in px: the board frame height.
 pub const HEIGHT: u32 = 810;
 
 /// Fonts and image loaders: what the window installs at start.
@@ -22,8 +24,11 @@ pub fn setup(ctx: &egui::Context) {
     ctx.all_styles_mut(|s| s.interaction.interact_radius = 0.0);
 }
 
+/// What draw returns: the picture, if one was drawn, and the recorded elements.
 pub struct Rendered {
+    /// The picture, or None when only the elements were asked for.
     pub image: Option<image::RgbaImage>,
+    /// The elements the screen recorded.
     pub elements: Vec<Element>,
 }
 
@@ -59,20 +64,29 @@ pub fn draw(cfg: &Config, route: Route, pixels: bool) -> Result<Rendered, String
     })
 }
 
+/// The layout file: the cards of one screen.
 #[derive(Serialize)]
 struct Layout<'a> {
+    /// The cards on the screen.
     cards: Vec<LayoutCard<'a>>,
 }
 
+/// One card of the layout file: its box in px and its label.
 #[derive(Serialize)]
 struct LayoutCard<'a> {
+    /// Left edge in px.
     x: f32,
+    /// Top edge in px.
     y: f32,
+    /// Width in px.
     w: f32,
+    /// Height in px.
     h: f32,
+    /// Label of the card in the layout file.
     label: &'a str,
 }
 
+/// Write bytes to a file in one step: a temp file beside it, then a rename.
 fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     // write beside, then rename: a run that is killed leaves the old file, never half a picture
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));

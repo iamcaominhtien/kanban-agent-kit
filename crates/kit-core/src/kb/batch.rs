@@ -18,22 +18,32 @@ use crate::error::{KitError, Result};
 use std::collections::HashMap;
 use std::io::Read;
 
+/// One line of a batch file: its number, its text and the words it runs.
 #[derive(Debug, Clone)]
 struct Line {
+    /// The line number in the batch file, counted from 1.
     no: usize,
+    /// The line as written, trimmed, printed again when the batch stops before it.
     raw: String,
+    /// The variable this line sets, from a `NAME = command` line.
     def: Option<String>,
+    /// The command's words after the split, without the `NAME =` part.
     words: Vec<String>,
 }
 
+/// Lines that run in order, or up to --parallel N (default 4) at once when the group is parallel.
 #[derive(Debug)]
 struct Group {
+    /// Whether the lines of this group run side by side, up to --parallel N (default 4) at a time.
     parallel: bool,
+    /// The lines of this group, in file order.
     lines: Vec<Line>,
 }
 
+/// Stands in for an escaped dollar sign while a line is split into words.
 const SENTINEL: char = '\u{0}';
 
+/// Reads batch text into groups, skipping blank lines and `#` comments.
 fn parse(text: &str) -> Result<Vec<Group>> {
     let mut groups = vec![Group {
         parallel: false,
@@ -73,6 +83,7 @@ fn parse(text: &str) -> Result<Vec<Group>> {
     Ok(groups)
 }
 
+/// Whether a string is a valid variable name: a letter or _, then letters, digits or _.
 fn is_ident(s: &str) -> bool {
     let mut c = s.chars();
     c.next()
@@ -108,6 +119,7 @@ fn refs(word: &str) -> Vec<String> {
     out
 }
 
+/// Replaces `$name` and `${name}` in a word with the variable's value.
 fn substitute(word: &str, vars: &HashMap<String, String>) -> Result<String> {
     let cs: Vec<char> = word.chars().collect();
     let mut out = String::new();
@@ -161,6 +173,7 @@ const WRITERS: [&str; 14] = [
     "test-add",
 ];
 
+/// Whether a command only reads; under --dry-run it runs as is, other lines get --dry-run added.
 fn is_read(cmd: &str, w: &[String]) -> bool {
     matches!(
         cmd,
@@ -190,10 +203,12 @@ fn with_defaults(mut v: Vec<String>, a: &Args) -> Vec<String> {
     v
 }
 
+/// The exit code of an error, as the batch reports it.
 fn code_of(e: &KitError) -> i32 {
     e.exit_code()
 }
 
+/// Runs a batch: groups in order; a parallel group runs up to --parallel N (default 4) lines at once.
 pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     if let Some(f) = a.unknown(&["parallel", "keep-going", "dry-run", "json", "as", "role"]) {
         return Err(KitError::User(format!(
@@ -500,6 +515,7 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     Ok(o)
 }
 
+/// Same as `substitute`: `$last` is an ordinary variable, set by the line before.
 fn substitute_with_last(w: &str, vars: &HashMap<String, String>) -> Result<String> {
     substitute(w, vars)
 }

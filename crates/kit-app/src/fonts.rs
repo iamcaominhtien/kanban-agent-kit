@@ -5,6 +5,7 @@ use crate::theme::Face;
 use egui::{FontData, FontDefinitions, FontFamily};
 use std::sync::Arc;
 
+/// The embedded font file of a face, as bytes.
 fn bytes(face: Face) -> &'static [u8] {
     match face {
         Face::Display500 => include_bytes!("../assets/fonts/SpaceGrotesk-500.ttf"),
@@ -18,6 +19,7 @@ fn bytes(face: Face) -> &'static [u8] {
     }
 }
 
+/// The font set: each face is its own family, with egui's default fonts as fallback.
 pub fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let fallback = fonts
@@ -38,6 +40,7 @@ pub fn definitions() -> FontDefinitions {
     fonts
 }
 
+/// Install the fonts into the egui context.
 pub fn install(ctx: &egui::Context) {
     ctx.set_fonts(definitions());
 }

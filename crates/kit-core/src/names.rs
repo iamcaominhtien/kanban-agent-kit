@@ -1,3 +1,4 @@
+//! Checks the names of items before they go into JSON or permission rules.
 use crate::changes::Kind;
 use crate::error::{KitError, Result};
 

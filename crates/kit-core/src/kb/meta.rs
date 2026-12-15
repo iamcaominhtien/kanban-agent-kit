@@ -33,6 +33,7 @@ pub const EXPECTED_TOOLS: [&str; 13] = [
     "ai_run",
 ];
 
+/// The help text of kb: its commands grouped by what they work on (not every verb is listed).
 pub const HELP: &str = "\
 kanban-kit kb: work the Kanban board with short commands (the board must be running).
   read     projects [P] | list [P] | show KEY | docs [P] | doc PAGE | search WORDS
@@ -145,6 +146,7 @@ pub fn answer_text(out: ToolOutput) -> Result<String> {
     Ok(out.text)
 }
 
+/// Reads all of a text from a reader, as an I/O error when it cannot.
 pub fn read_all(r: &mut dyn Read) -> Result<String> {
     let mut s = String::new();
     r.read_to_string(&mut s)
@@ -152,6 +154,7 @@ pub fn read_all(r: &mut dyn Read) -> Result<String> {
     Ok(s)
 }
 
+/// The tools the board lists, from its tools/list answer.
 fn tool_list(t: &dyn Transport) -> Result<Vec<Value>> {
     let r = t.rpc("tools/list", json!({}))?;
     Ok(r.get("tools")
@@ -160,6 +163,7 @@ fn tool_list(t: &dyn Transport) -> Result<Vec<Value>> {
         .unwrap_or_default())
 }
 
+/// The action names a tool takes, from the enum of its action argument.
 fn actions_of(tool: &Value) -> Vec<String> {
     tool.pointer("/inputSchema/properties/action/enum")
         .and_then(Value::as_array)
@@ -229,6 +233,7 @@ pub fn tools(t: &dyn Transport, a: &Args) -> Result<Outcome> {
     Ok(Outcome::lines(lines))
 }
 
+/// The JSON type of an argument; the first non-null type when it is one of several.
 fn type_of(p: &Value) -> String {
     if let Some(t) = p.get(schema::TYPE).and_then(Value::as_str) {
         return t.to_string();
@@ -246,6 +251,7 @@ fn type_of(p: &Value) -> String {
         .unwrap_or_else(|| "any".into())
 }
 
+/// The allowed values of an argument joined with bars, or None when it has no list.
 fn enum_of(p: &Value) -> Option<String> {
     let direct = p.get("enum").and_then(Value::as_array);
     let nested = p.get("anyOf").and_then(Value::as_array).and_then(|a| {
@@ -394,6 +400,7 @@ fn drift(have: &[Value]) -> Vec<String> {
     out
 }
 
+/// Checks the board connection and its tool list against what this kit expects.
 pub fn doctor(board: Result<Board>, source: String, as_json: bool) -> Result<Outcome> {
     let fail = |lines: Vec<String>, why: String, code: i32| Outcome {
         lines,
@@ -514,6 +521,7 @@ pub fn port_source() -> String {
     }
 }
 
+/// The board found from its port, with a 10 second timeout for the doctor check.
 pub fn board_for_doctor() -> Result<Board> {
     Ok(Board {
         port: discover_port()?,

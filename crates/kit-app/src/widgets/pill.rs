@@ -8,16 +8,23 @@ use super::{
 use crate::theme;
 use egui::{Color32, Pos2, Rect, Ui};
 
+/// The colour family of a pill: its pale fill and its dot colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
+    /// Muted grey, for a neutral status.
     Neutral,
+    /// Lavender fill and dot (the theme info colours), for an informative status.
     Info,
+    /// Mint fill and dot (the theme success colours), for a done or passing status.
     Success,
+    /// Butter fill and dot (the theme warning colours), for a status that needs a look.
     Warning,
+    /// Coral fill and dot (the theme danger colours), for a failed or dangerous status.
     Danger,
 }
 
 impl Tone {
+    /// The pale background colour of this tone.
     pub fn soft(self) -> Color32 {
         match self {
             Tone::Neutral => theme::BG_MUTED,
@@ -27,6 +34,7 @@ impl Tone {
             Tone::Danger => theme::DANGER_SOFT,
         }
     }
+    /// The stronger colour of the dot for this tone.
     pub fn dot(self) -> Color32 {
         match self {
             Tone::Neutral => theme::INK_SECONDARY,
@@ -38,6 +46,7 @@ impl Tone {
     }
 }
 
+/// Height of every pill in points.
 pub const HEIGHT: f32 = 24.0;
 
 /// Width the pill takes for `label` (with its dot when `dot`).

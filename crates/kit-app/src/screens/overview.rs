@@ -29,18 +29,25 @@ pub const BAR_UP_SECONDS: f32 = 0.7;
 pub const BAR_STAGGER_SECONDS: f32 = 0.05;
 /// `.ringarc { animation: nb-ringdraw 1s cubic-bezier(.2,.8,.2,1) 1.1s both }`
 pub const RING_DRAW_SECONDS: f32 = 1.0;
+/// Seconds after the screen appears before the cache ring starts to draw.
 pub const RING_DRAW_DELAY_SECONDS: f32 = 1.1;
 /// `.nb-flame { animation: nb-flick 1.1s ease-in-out infinite }`, `.nb-flame2` .8 s, after the
 /// `.late` delay of 2.3 s.
 pub const FLAME_SECONDS: f32 = 1.1;
+/// Length of one flicker cycle of the second flame layer, in seconds.
 pub const FLAME2_SECONDS: f32 = 0.8;
+/// Seconds after the screen appears before the flame starts to flicker.
 pub const FLAME_DELAY_SECONDS: f32 = 2.3;
 /// The keyframes of `nb-flick` (`scaleY(1.07) rotate(-2deg)` at 30 %, `scaleY(.97) rotate(2deg)`
 /// at 60 %) and `nb-flick2` (`scale(1.12, 1.18)` at 50 %).
 pub const FLICK_SCALE_UP: f32 = 1.07;
+/// Vertical scale of the flame at 60 per cent of its cycle.
 pub const FLICK_SCALE_DOWN: f32 = 0.97;
+/// Tilt of the flame in degrees: minus at 30 per cent, plus at 60 per cent.
 pub const FLICK_TURN_DEG: f32 = 2.0;
+/// Horizontal scale of the second flame layer at half its cycle.
 pub const FLICK2_SCALE_X: f32 = 1.12;
+/// Vertical scale of the second flame layer at half its cycle.
 pub const FLICK2_SCALE_Y: f32 = 1.18;
 
 // ---- type styles that the board sets on a span ----
@@ -49,41 +56,49 @@ const T_NUM_SPAN: TextStyle = TextStyle {
     line: 39.0,
     ..theme::T_NUM
 };
+/// Big number style, 28 px, for the streak count on the streak card.
 const T_NUM_28: TextStyle = TextStyle {
     size: 28.0,
     line: 34.0,
     spacing_em: -0.01,
     ..theme::T_NUM
 };
+/// Cost pill style, 18 px, for the cost of the tokens card.
 const T_COST: TextStyle = TextStyle {
     size: 18.0,
     line: 22.0,
     spacing_em: 0.0,
     ..theme::T_NUM
 };
+/// Body text at semibold weight, for the caption under the cache ring.
 const T_BODY_SEMI: TextStyle = TextStyle {
     face: theme::Face::Sans600,
     ..theme::T_BODY
 };
+/// Monospace 14 px style for the agent names.
 const T_MONO_14: TextStyle = TextStyle {
     size: 14.0,
     line: 24.0,
     ..theme::T_MONO
 };
+/// Monospace 13 px style with a 24 px line, for the peak value over the chart.
 const T_MONO_13_24: TextStyle = TextStyle {
     line: 24.0,
     ..theme::T_MONO
 };
+/// Monospace 12 px style, for the session id pill.
 const T_MONO_12: TextStyle = TextStyle {
     size: 12.0,
     line: 16.0,
     ..theme::T_MONO
 };
+/// Monospace 20 px style, for the start-context number.
 const T_MONO_20: TextStyle = TextStyle {
     size: 20.0,
     line: 26.0,
     ..theme::T_MONO
 };
+/// Small semibold control text, for the saving button of the unused card.
 const T_PILLBTN: TextStyle = TextStyle {
     face: theme::Face::Sans600,
     size: 13.0,
@@ -91,6 +106,7 @@ const T_PILLBTN: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// Number style, 33 px, in the middle of the cache ring.
 const T_RING: TextStyle = TextStyle {
     size: 33.0,
     line: 40.0,
@@ -101,10 +117,13 @@ const T_RING: TextStyle = TextStyle {
 /// What the screen says where a figure is missing from the transcripts (never a bare 0).
 const NOT_RECORDED: &str = "not recorded";
 
+/// Gap between the cards of the grid, in px.
 const MID_GAP: f32 = 16.0;
+/// Space between the screen edge and the cards, in px.
 const PAD: f32 = 24.0;
 /// Inner padding of a card: 2 px border and 20 px of padding on the left, 18 on top.
 const CARD_X: f32 = 22.0;
+/// Top inner padding of a card, in px.
 const CARD_Y: f32 = 18.0;
 
 /// Tokens of a bar: below 3M is the soft lavender, 3M to 5M lavender, from 5M blush (the legend).
@@ -171,6 +190,7 @@ pub fn limit_pill(tokens: u64, limit: u64) -> (String, pill::Tone) {
 
 // ---- animation clock: starts when the screen first draws, restarts after it was left ----
 
+/// Seconds since the screen appeared; it restarts when the screen was away for a while.
 fn clock(ui: &Ui) -> f32 {
     let id = Id::unique("overview-clock");
     let now = ui.input(|i| i.time);
@@ -199,6 +219,7 @@ pub fn anim_t(at: f32, delay: f32, dur: f32) -> f32 {
 
 // ---- recording helpers ----
 
+/// Records a box of the screen (border, radius, shadow) when recording is on.
 fn rec_box(kind: &str, rect: Rect, fill: Option<Color32>, border: f32, radius: f32, shadow: f32) {
     if !record::active() {
         return;
@@ -323,11 +344,14 @@ fn paragraph(ui: &Ui, pos: Pos2, w: f32, s: &str, style: &TextStyle, color: Colo
 /// How often real data is read again, in seconds.
 const RELOAD_SECONDS: f64 = 10.0;
 
+/// The last real data of this screen and whether a reload is running.
 #[derive(Default)]
 struct Loader {
+    /// The data of the last finished read; None before the first one.
     data: Option<Arc<Data>>,
     /// `ui.input(|i| i.time)` of the last start of a read.
     started: f64,
+    /// True while a read runs on another thread.
     reading: bool,
 }
 
@@ -371,6 +395,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     }
 }
 
+/// Draws the overview screen for `content`; a click may switch to another screen.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let data = data_for(ui, st);
     if let Some(to) = draw(ui, &data, content) {
@@ -539,6 +564,7 @@ fn empty_card(ui: &mut Ui, pos: Pos2) {
     );
 }
 
+/// The tokens card: the week's total, its seven day bars and the cost pill.
 fn tokens_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     let (x, y) = (r.min.x + CARD_X, r.min.y);
     let right = r.max.x - CARD_X;
@@ -743,6 +769,7 @@ fn flick(t: f32, dur: f32, keys: &[(f32, f32)]) -> f32 {
     keys[0].1
 }
 
+/// Draws the flame of the streak card, flickering after its delay.
 fn flame(ui: &Ui, rect: Rect, at: f32) {
     let t = at - FLAME_DELAY_SECONDS;
     let (mut rot, mut sy, mut s2x, mut s2y) = (0.0f32, 1.0f32, 1.0f32, 1.0f32);
@@ -827,6 +854,7 @@ fn flame(ui: &Ui, rect: Rect, at: f32) {
     }
 }
 
+/// The streak card: the flame, the number of days in a row and its label.
 fn ticket_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     Card::default()
         .fill(theme::CORAL)
@@ -888,6 +916,7 @@ fn ticket_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     );
 }
 
+/// The cache card: the cache hit ring, its percentage and the caption.
 fn cache_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     let cx = r.center().x;
     let top = r.center().y - 81.0;
@@ -962,6 +991,7 @@ fn cache_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     );
 }
 
+/// The label an agent status shows in its pill.
 fn status_label(status: Status) -> &'static str {
     match status {
         Status::Running => "Đang chạy",
@@ -986,6 +1016,7 @@ pub fn fit(ui: &Ui, s: &str, style: &TextStyle, max_w: f32) -> String {
     "…".to_string()
 }
 
+/// Draws the status pill of an agent, right aligned at `right`.
 fn agent_pill(ui: &Ui, right: f32, y: f32, status: Status) {
     let tone = match status {
         Status::Running => pill::Tone::Info,
@@ -1009,6 +1040,7 @@ fn agent_pill(ui: &Ui, right: f32, y: f32, status: Status) {
     );
 }
 
+/// The agents card: the session id and up to five of its agents.
 fn agents_card(ui: &mut Ui, d: &Data, r: Rect) {
     let (x, y) = (r.min.x + CARD_X, r.min.y);
     let right = r.max.x - CARD_X;
@@ -1048,6 +1080,7 @@ fn agents_card(ui: &mut Ui, d: &Data, r: Rect) {
     }
 }
 
+/// The start-context card: tokens against the limit, a track and the limit mark.
 fn context_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     let (x, y) = (r.min.x + CARD_X, r.min.y);
     let right = r.max.x - CARD_X;
@@ -1164,6 +1197,7 @@ fn context_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     );
 }
 
+/// The unused card: how many loaded items are not used and the tokens they could save.
 fn bulb_card(ui: &mut Ui, d: &Data, r: Rect) {
     let x = r.min.x + CARD_X;
     let mid = r.center().y;

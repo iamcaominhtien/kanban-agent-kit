@@ -1,3 +1,4 @@
+//! Planning and writing: turns a change into file edits, writes them all, and undoes them if one fails.
 use crate::changes::{self, Change};
 use crate::error::{KitError, Result};
 use crate::install::{self, Op};
@@ -14,10 +15,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// A plain (non-JSON) file an install creates, replaces or removes: a skill, an agent
 /// definition, a script. `orig` is the text on disk when planning started.
 pub struct TextDoc {
+    /// Path of the plain file to create, replace or remove; also its key in `Docs::texts`.
     pub path: PathBuf,
+    /// The text on disk when planning started; None if the file did not exist.
     pub orig: Option<String>,
     /// `None` = the file will not exist afterwards.
     pub new: Option<String>,
+    /// Permission bits for the file; None keeps the existing ones, or 0644 for a new file.
     pub mode: Option<u32>,
     /// Remove empty parent folders up to (not including) this one after a removal.
     pub prune_to: Option<PathBuf>,
@@ -28,7 +32,9 @@ pub struct TextDoc {
 
 /// What is on disk at a path that is meant to hold a plain text file.
 pub enum Disk {
+    /// Nothing is at the path.
     Missing,
+    /// A regular file, read as UTF-8 text.
     Text(String),
     /// A directory, a symlink, or bytes that are not UTF-8.
     Other(String),
@@ -36,15 +42,20 @@ pub enum Disk {
 
 /// Lazily loaded config files, shared by one planning pass.
 pub struct Docs<'a> {
+    /// The paths of the home and project this planning pass works on.
     pub env: &'a Env,
+    /// Whether JSON files may be rewritten in a uniform style when an edit fails.
     pub reformat: bool,
+    /// JSON documents loaded so far in this pass, by path.
     pub map: BTreeMap<PathBuf, Doc>,
+    /// Plain text files loaded so far in this pass, by path.
     pub texts: BTreeMap<PathBuf, TextDoc>,
     /// Temp files and empty folders an interrupted install left: removed after the commit.
     pub leftovers: Vec<PathBuf>,
 }
 
 impl<'a> Docs<'a> {
+    /// An empty planning pass with nothing loaded yet.
     pub fn new(env: &'a Env, reformat: bool) -> Self {
         Docs {
             env,
@@ -96,6 +107,7 @@ impl<'a> Docs<'a> {
         }
         Ok(self.texts.get_mut(path).expect("just inserted"))
     }
+    /// The JSON document at this path, loaded on first use and kept for the pass.
     pub fn get(&mut self, path: &Path, backup: bool) -> Result<&mut Doc> {
         if !self.map.contains_key(path) {
             let d = Doc::load(path, backup, self.reformat)?;
@@ -105,18 +117,27 @@ impl<'a> Docs<'a> {
     }
 }
 
+/// One file that a plan changes: its old and new text, its diff and how to write it.
 pub struct FilePlan {
+    /// The file as the user knows it.
     pub path: PathBuf,
+    /// Where the bytes are written: the real file behind a symlink.
     pub write_path: PathBuf,
+    /// The text on disk now; None if the file does not exist yet.
     pub old: Option<String>,
+    /// The text to write; empty when the file is removed.
     pub new: String,
+    /// A unified diff from the old text to the new, for the user to read.
     pub diff: String,
+    /// Whether the old text is saved in the backup folder before writing.
     pub backup: bool,
     /// A plain text file (skill, agent, script), not a JSON config.
     pub text: bool,
     /// Delete the file (`new` is empty).
     pub remove: bool,
+    /// Permission bits for the written file; None keeps the existing ones, or 0644 for a new file.
     pub mode: Option<u32>,
+    /// After a removal, empty parent folders are removed up to this folder.
     pub prune_to: Option<PathBuf>,
     /// See `TextDoc::ephemeral`: not part of what the user sees or approves.
     pub ephemeral: bool,
@@ -124,13 +145,19 @@ pub struct FilePlan {
 
 /// Something an uninstall left on purpose, and why.
 pub struct Kept {
+    /// Path the uninstall left in place; `reason` says why it was kept.
     pub path: PathBuf,
+    /// Why it was left in place, shown to the user.
     pub reason: String,
 }
 
+/// What a planning pass would do: the file changes, the notes and the kept paths.
 pub struct Plan {
+    /// One entry per file the pass writes or removes, including any install journal (`ephemeral`).
     pub files: Vec<FilePlan>,
+    /// Messages for the user about what the plan does.
     pub notes: Vec<String>,
+    /// Paths an uninstall left on purpose, with the reasons.
     pub kept: Vec<Kept>,
     /// Temp files (`.kanban-kit-*.tmp`) and folders an interrupted install left behind. A file
     /// is removed only by that name pattern, a folder only when it is empty.
@@ -149,11 +176,15 @@ impl Plan {
     }
 }
 
+/// A file that was written, and the backup copy taken before it, if any.
 pub struct Written {
+    /// The user-facing path (`FilePlan::path`), not the symlink target the bytes went to.
     pub path: PathBuf,
+    /// The backup copy of the old text, if one was made.
     pub backup: Option<PathBuf>,
 }
 
+/// A unified diff from `old` to `new`, with `a/` and `b/` headers for `path`.
 pub fn unified_diff(path: &Path, old: &str, new: &str) -> String {
     let p = path.display().to_string();
     similar::TextDiff::from_lines(old, new)
@@ -163,8 +194,11 @@ pub fn unified_diff(path: &Path, old: &str, new: &str) -> String {
         .to_string()
 }
 
+/// Plans changes for one kanban-kit home and writes them, undoing earlier writes when one fails.
 pub struct Engine {
+    /// The paths the engine works on: home, project and backups.
     pub env: Env,
+    /// Whether JSON files may be rewritten in a uniform style when an edit fails.
     pub reformat: bool,
     /// Test hook: fail after the temp file is written, before the rename.
     pub fail_after_tmp: bool,
@@ -176,6 +210,7 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// An engine for `env`, with no test hooks set.
     pub fn new(env: Env) -> Self {
         Engine {
             env,
@@ -186,15 +221,18 @@ impl Engine {
         }
     }
 
+    /// List the items in `scope` that the user can switch on or off.
     pub fn items(&self, scope: Scope) -> Result<Vec<Item>> {
         items::load(self, scope)
     }
 
+    /// Plan a set of toggles without writing anything.
     pub fn plan(&self, changes_: &[Change]) -> Result<Plan> {
         let ops: Vec<Op> = changes_.iter().cloned().map(Op::Toggle).collect();
         self.plan_ops(&ops)
     }
 
+    /// Plan operations without writing anything: the file changes, notes and kept paths.
     pub fn plan_ops(&self, ops: &[Op]) -> Result<Plan> {
         let mut docs = Docs::new(&self.env, self.reformat);
         let mut notes = Vec::new();
@@ -346,6 +384,7 @@ impl Engine {
         self.apply_ops(&ops)
     }
 
+    /// Plan and write these operations under the home lock; plans again if a file changed.
     pub fn apply_ops(&self, ops: &[Op]) -> Result<(Plan, Vec<Written>)> {
         // Two kanban-kit processes at once must take turns: one could write its settings
         // change and lose the manifest race. The lock is on the HOME folder itself (no lock
@@ -372,6 +411,7 @@ impl Engine {
         ))
     }
 
+    /// Write a plan that was already made, under the same home lock as `apply_ops`.
     pub fn commit(&self, plan: &Plan) -> Result<Vec<Written>> {
         // Same turn-taking as `apply_ops` (the TUI writes through here).
         let _lock = lock_home(&self.env.home);
@@ -531,6 +571,7 @@ impl Engine {
         Ok(())
     }
 
+    /// Write, replace or remove one file: a temp file then a rename, after a backup if needed.
     fn write_one(&self, f: &FilePlan) -> Result<Written> {
         let target = &f.write_path;
         let dir = target.parent().unwrap_or_else(|| Path::new("."));
@@ -628,6 +669,7 @@ impl Engine {
         })
     }
 
+    /// Copy the old text of a file into the backup folder, keeping the newest 20 copies of that file.
     fn write_backup(&self, f: &FilePlan, old: &str, mode: u32) -> Result<PathBuf> {
         let bdir = self.env.backup_dir();
         fs::create_dir_all(&bdir).map_err(|e| KitError::io(&bdir, e))?;
@@ -692,6 +734,7 @@ fn rollback(done: &[&FilePlan]) -> Vec<String> {
     stuck
 }
 
+/// Write text to a path through a temp file and a rename; true when it worked.
 fn write_atomic(path: &Path, text: &str, mode: u32) -> bool {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     if fs::create_dir_all(dir).is_err() {
@@ -717,11 +760,13 @@ fn write_atomic(path: &Path, text: &str, mode: u32) -> bool {
 /// Newest backups kept per config file.
 pub const MAX_BACKUPS_PER_FILE: usize = 20;
 
+/// The Unix permission bits of a file.
 #[cfg(unix)]
 fn file_mode(md: &fs::Metadata) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     md.permissions().mode() & 0o7777
 }
+/// Permission bits on systems without Unix modes: always 0644.
 #[cfg(not(unix))]
 fn file_mode(_: &fs::Metadata) -> u32 {
     0o644
@@ -751,6 +796,7 @@ fn open_new(path: &Path, mode: u32) -> std::io::Result<fs::File> {
         .mode(mode)
         .open(path)
 }
+/// Create a file that must not exist yet, with the given Unix mode.
 #[cfg(not(unix))]
 fn open_new(path: &Path, _mode: u32) -> std::io::Result<fs::File> {
     fs::OpenOptions::new()
@@ -759,6 +805,7 @@ fn open_new(path: &Path, _mode: u32) -> std::io::Result<fs::File> {
         .open(path)
 }
 
+/// An error if the file on disk no longer matches the text the plan read.
 fn check_unchanged(f: &FilePlan) -> Result<()> {
     let conflict = || {
         KitError::Conflict(format!(
@@ -773,10 +820,12 @@ fn check_unchanged(f: &FilePlan) -> Result<()> {
     }
 }
 
+/// Lower-case hex text of some bytes.
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// A nanosecond timestamp used to make temp and backup file names unique.
 fn stamp() -> String {
     let n = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -791,8 +840,10 @@ fn stamp() -> String {
 /// for it), and it is removed again when the lock is let go.
 struct HomeLock {
     // held only to keep the lock: it is let go when this is dropped
+    /// The open file that holds the lock (the home folder on Unix); the lock ends when this is dropped.
     #[cfg_attr(unix, allow(dead_code))]
     file: Option<fs::File>,
+    /// The lock file to delete when the lock is released (non-Unix only).
     #[cfg(not(unix))]
     path: PathBuf,
 }
@@ -806,6 +857,7 @@ impl Drop for HomeLock {
     }
 }
 
+/// Take an exclusive lock on the home folder; None when locking is not available.
 fn lock_home(home: &Path) -> Option<HomeLock> {
     #[cfg(unix)]
     {

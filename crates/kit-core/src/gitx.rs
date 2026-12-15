@@ -18,6 +18,7 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// The layout's name as shown to the user, such as plain checkout.
     pub fn as_str(&self) -> &'static str {
         match self {
             Layout::Plain => "plain checkout",
@@ -44,6 +45,7 @@ pub fn git(cwd: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Runs git in cwd with no output shown; true when it succeeds.
 fn git_ok(cwd: &Path, args: &[&str]) -> bool {
     Command::new("git")
         .arg("-C")
@@ -57,6 +59,7 @@ fn git_ok(cwd: &Path, args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
+/// The canonical form of a path, or the path itself when it cannot be resolved.
 fn canon(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
@@ -135,11 +138,15 @@ pub fn is_ignored(cwd: &Path, path: &Path) -> bool {
 /// Second value: whether that folder is inside the work tree and holds tracked files (a hook
 /// folder the team shares, such as `.githooks` or `.husky`).
 pub struct HooksDir {
+    /// Folder where git looks for hooks.
     pub dir: PathBuf,
+    /// True when core.hooksPath moves the hooks away from the git folder.
     pub redirected: bool,
+    /// True when that folder holds tracked files, so the team shares it.
     pub tracked: bool,
 }
 
+/// Where git reads hooks for the repository at cwd, or None outside a repository.
 pub fn hooks_dir(cwd: &Path) -> Option<HooksDir> {
     let top = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"])?);
     if let Some(cfg) = git(cwd, &["config", "--get", "core.hooksPath"]).filter(|s| !s.is_empty()) {

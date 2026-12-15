@@ -8,9 +8,12 @@ use crate::paths::Env;
 use crate::plan::{Disk, Docs};
 use std::path::PathBuf;
 
+/// A change to one subagent file: its name, target, model and deny list.
 #[derive(Clone, Debug)]
 pub struct AgentEdit {
+    /// The agent's name, which is also its file name without `.md`.
     pub name: String,
+    /// Which folder holds the file: the user's or the shared project's.
     pub target: Target,
     /// `None` leaves the model alone, `Some(None)` removes the line, `Some(Some(m))` sets it.
     pub model: Option<Option<String>>,
@@ -18,8 +21,10 @@ pub struct AgentEdit {
     pub deny: Option<Option<Vec<String>>>,
 }
 
+/// A subagent model set through env variables; with force it wins over each agent's own model.
 #[derive(Clone, Debug)]
 pub struct SubagentModel {
+    /// The settings the environment variables are written to.
     pub target: Target,
     /// `Some(m)` sets the model; `None` removes what the kit set.
     pub model: Option<String>,
@@ -27,9 +32,12 @@ pub struct SubagentModel {
     pub force: bool,
 }
 
+/// The env variable naming the model for subagents whose file and call set none.
 pub const ENV_MODEL: &str = "CLAUDE_CODE_SUBAGENT_MODEL";
+/// The environment variable that makes that model win over the agents' own settings.
 pub const ENV_FORCE: &str = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE";
 
+/// The folder of subagent files for a target; local settings have none.
 pub fn agents_dir(env: &Env, t: Target) -> Result<PathBuf> {
     match t {
         Target::User => Ok(env.user_agents()),
@@ -40,6 +48,7 @@ pub fn agents_dir(env: &Env, t: Target) -> Result<PathBuf> {
     }
 }
 
+/// The agent names in a folder, comma-separated, or `none` when there are none.
 fn listing(dir: &PathBuf) -> String {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map(|r| {
@@ -59,6 +68,7 @@ fn listing(dir: &PathBuf) -> String {
     }
 }
 
+/// The path of an existing agent file; an error lists the agents that exist.
 fn path_of(env: &Env, name: &str, t: Target) -> Result<PathBuf> {
     names::validate(Kind::Agent, name)?;
     let dir = agents_dir(env, t)?;
@@ -85,6 +95,7 @@ pub fn current(
     Ok((fm.model(&text), fm.deny(&text), p))
 }
 
+/// Stages a model and deny-list change for one agent file; other bytes stay the same.
 pub fn edit(docs: &mut Docs, e: &AgentEdit, notes: &mut Vec<String>) -> Result<()> {
     let path = path_of(docs.env, &e.name, e.target)?;
     let before = {
@@ -137,6 +148,7 @@ pub fn edit(docs: &mut Docs, e: &AgentEdit, notes: &mut Vec<String>) -> Result<(
     crate::install::refresh_recorded_hash(docs, &path, &before, &text)
 }
 
+/// Sets or removes the environment variables that choose the model for subagents.
 pub fn set_subagent_model(
     docs: &mut Docs,
     m: &SubagentModel,

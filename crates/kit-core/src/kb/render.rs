@@ -21,6 +21,7 @@ pub fn compact(v: &Value) -> Value {
     }
 }
 
+/// Whether a value is null, an empty string, an empty array or an empty object.
 fn is_empty(v: &Value) -> bool {
     match v {
         Value::Null => true,

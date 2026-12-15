@@ -2,12 +2,15 @@
 //!
 //! This is a safety net that works on the *shape of a string* (an API key, a JWT, a private key
 //! block), not on what the user means. Nothing here decides what a lesson is.
+/// The text that replaces each secret.
 pub const MASK: &str = "[REDACTED]";
 
+/// Whether a character can be part of a token-like word.
 fn is_tok(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+' | '=')
 }
 
+/// Whether one word has the known shape of an API key, access token or JWT.
 fn secretish(tok: &str) -> bool {
     let t = tok.trim_matches(|c: char| !is_tok(c));
     let n = t.len();
@@ -141,6 +144,7 @@ fn mask_word(word: &str, count: &mut usize) -> String {
     word.to_string()
 }
 
+/// Masks a piece of a word that is secret-shaped, or a value after a secret-like name.
 fn flush_piece(
     piece: &mut String,
     changed: &mut bool,

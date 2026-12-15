@@ -7,20 +7,26 @@ use super::Sample;
 /// One file the command would change: its path and the unified diff, as the command prints them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FileDiff {
+    /// The path of the file, as the command prints it.
     pub path: String,
+    /// The unified diff of the file, as the command prints it.
     pub diff: String,
 }
 
 /// The output of `kanban-kit disable ... --json`, as the dialog shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preview {
+    /// Whether the command changes a file (or changed one, after the write).
     pub changed: bool,
+    /// The files the command changes, one diff each.
     pub files: Vec<FileDiff>,
+    /// The sentences the command prints for the user, such as a warning.
     pub notes: Vec<String>,
     /// Where the write kept a copy of the file (only after the write).
     pub backups: Vec<String>,
 }
 
+/// What the Turn off dialog shows under --sample: the preview and the folders it names.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     /// The preview of the item the dialog opens for under `--sample`.
@@ -31,6 +37,7 @@ pub struct Data {
     pub backup_dir: String,
 }
 
+/// The non-breaking space that indents the lines of the board's diff.
 const NB: &str = "\u{a0}";
 
 /// The diff of the board, one line per entry of the board's dialog (the indent is non-breaking
@@ -56,6 +63,7 @@ pub fn sample_diff() -> String {
         + "\n"
 }
 
+/// The data of the dialog under --sample: the board's own preview, for the first row.
 pub fn sample_data() -> Data {
     Data {
         preview: Preview {
@@ -72,6 +80,7 @@ pub fn sample_data() -> Data {
     }
 }
 
+/// Puts the sample Turn off data into the sample set that the screens read under --sample.
 pub fn fill(sample: &mut Sample) {
     sample.turnoff = sample_data();
 }

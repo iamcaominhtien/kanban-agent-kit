@@ -7,20 +7,26 @@ use std::path::PathBuf;
 /// Above this many lines the file is called long (Claude Code's own advice is under 200).
 pub const LONG_LINES: usize = 200;
 
+/// A memory file that exists: where it is, its size, and whether it is long.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MemFile {
+    /// Full path of the file.
     pub path: PathBuf,
     /// Where it applies: user, project, local.
     pub scope: &'static str,
+    /// Number of lines in the file.
     pub lines: usize,
+    /// Number of characters in the file, before the token estimate.
     pub chars: usize,
     /// Estimate (characters / 3.18), not a measured count.
     pub est_tokens: u64,
+    /// True when the file has more than LONG_LINES lines.
     pub long: bool,
     /// For a file Claude Code does not read by itself.
     pub note: Option<&'static str>,
 }
 
+/// The memory files that exist for this user and project, with their sizes.
 pub fn files(env: &Env) -> Vec<MemFile> {
     let cands: [(PathBuf, &'static str, Option<&'static str>); 5] = [
         (env.home.join(".claude/CLAUDE.md"), "user", None),

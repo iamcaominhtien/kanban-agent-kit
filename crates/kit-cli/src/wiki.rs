@@ -7,8 +7,11 @@ use kit_core::{Env, KitError};
 use serde_json::json;
 use std::path::PathBuf;
 
+/// The result of a wiki command: nothing on success, or the error to report.
 type R = Result<(), KitError>;
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Subcommand)]
 pub enum WikiCmd {
     /// Make the catalog of the documents (md, txt, rst, adoc) under a folder: no model, nothing is sent anywhere
@@ -55,6 +58,7 @@ pub enum WikiCmd {
     Undo,
 }
 
+/// The folder a wiki command works on: `--dir`, else the project, which must be a folder.
 fn root_of(env: &Env, dir: &Option<PathBuf>) -> Result<PathBuf, KitError> {
     let root = dir.clone().unwrap_or_else(|| env.project_main.clone());
     if !root.is_dir() {
@@ -66,6 +70,7 @@ fn root_of(env: &Env, dir: &Option<PathBuf>) -> Result<PathBuf, KitError> {
     Ok(root)
 }
 
+/// Runs one `wiki` command: catalog, changes, search, distill, pages, used-by or undo.
 pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
     let env = Env::detect()?;
     match c {

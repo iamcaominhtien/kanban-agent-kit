@@ -8,11 +8,15 @@ use super::{
 use crate::theme;
 use egui::{Rect, ScrollArea, Ui, UiBuilder};
 
+/// A table column: its header title and its width in points.
 pub struct Column<'a> {
+    /// Header text of the column.
     pub title: &'a str,
+    /// Width of the column in points.
     pub width: f32,
 }
 
+/// Height of the sticky header in points.
 pub const HEADER_HEIGHT: f32 = 44.0;
 
 /// Draw the table in `rect`. `rows` rows of `row_h` px; `cell(ui, i, row_rect, column_x)` draws a
