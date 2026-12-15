@@ -198,10 +198,18 @@ impl Sandbox {
             )
             .unwrap();
         }
-        let cfg = format!(
-            "{{\"projects\":{{\"{}\":{{\"allowedTools\":[],\"enabledMcpServers\":[\"computer-use\"],\"disabledMcpServers\":[],\"hasTrustDialogAccepted\":true}}}}}}",
-            project.display()
-        );
+        // built as JSON, so a path with backslashes (Windows) is escaped
+        let cfg = serde_json::json!({
+            "projects": {
+                project.display().to_string(): {
+                    "allowedTools": [],
+                    "enabledMcpServers": ["computer-use"],
+                    "disabledMcpServers": [],
+                    "hasTrustDialogAccepted": true
+                }
+            }
+        })
+        .to_string();
         std::fs::write(home.join(".claude.json"), cfg).unwrap();
         std::env::set_var("HOME", &home);
         std::env::set_var("KANBAN_KIT_BIN", kit);
