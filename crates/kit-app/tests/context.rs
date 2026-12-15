@@ -640,8 +640,13 @@ fn context_empty_home_shows_the_state_card_not_zeros() {
         "--shot",
         &out.display().to_string(),
     ]);
-    assert_eq!(o.status.code(), Some(0));
-    assert!(out.join("Context.png").is_file());
+    // no GPU adapter on this machine (a CI runner): the picture cannot be drawn, the text can
+    if o.status.code() != Some(0) {
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(kit_app::shot::is_no_adapter(&err), "{err}");
+    } else {
+        assert!(out.join("Context.png").is_file());
+    }
 }
 
 #[test]
@@ -658,12 +663,13 @@ fn context_the_fixture_with_stored_runs_draws_the_numbers_of_the_store() {
         "--shot",
         &out.display().to_string(),
     ]);
-    assert_eq!(
-        o.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&o.stderr)
-    );
+    // no GPU adapter on this machine (a CI runner): the picture cannot be drawn, the text can
+    if o.status.code() != Some(0) {
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(kit_app::shot::is_no_adapter(&err), "{err}");
+    } else {
+        assert!(out.join("Context.png").is_file());
+    }
     let o = app(&[
         "--projects",
         &fixture_abs(),
