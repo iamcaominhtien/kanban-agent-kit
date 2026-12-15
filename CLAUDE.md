@@ -20,7 +20,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'           # the release too
 
 Before a commit run `fmt`, `clippy` and the tests related to the change (`cargo test -p <crate>
 --test <file>`, the Python tests when `tools/` changed), not the whole suite: CI runs all five on
-Linux, macOS and Windows for every pull request. What to run for what changed:
+Linux and macOS for every pull request. What to run for what changed:
 
 | Changed | Run |
 | --- | --- |
@@ -128,7 +128,7 @@ what was wrong, including your own mistakes.
   `CHANGELOG.md` section; `pr.yml` fails until they match the title.
 - The description follows `.github/pull_request_template.md`: Summary, **Release notes** (for
   users; it becomes the changelog and the GitHub release), Testing.
-- Merging to `main` makes `release.yml` build the Linux, macOS and Windows binaries and publish
+- Merging to `main` makes `release.yml` build the Linux and macOS binaries and publish
   `vX.Y.Z`. Never tag by hand, never edit the version files without `bump`, and do not merge a
   PR unless the user says so. Details: `CONTRIBUTING.md`.
 - Commit messages and PR descriptions end with the attribution lines the session gives.

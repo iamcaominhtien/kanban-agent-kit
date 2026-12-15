@@ -16,7 +16,7 @@
 
 - It shows what a session loads at the start: plugins, MCP servers, skills, agents, desktop-app tools and built-in tools.
 - It switches them on or off, for you or for one project. The switch for desktop-app tools is experimental.
-- It installs skills, subagents, rules and hooks that save context.
+- It installs skills, subagents, rules and hooks (see Bundles).
 - It reads your session transcripts for tokens and cost (`usage`).
 - It works a [Kanban Board MCP](https://github.com/iamcaominhtien/kanban-board-mcp) board with short commands (`kb`).
 
@@ -36,7 +36,8 @@ npm i -g kanban-kit      # macOS (arm64, x64), Linux x64, Windows x64; needs Nod
 npx kanban-kit tui       # or just try it, without installing
 ```
 
-- If you will install a bundle that has hooks (`limit-agents`, `session-tick`), install the kit with `npm i -g`. `npx` keeps the binary in a cache it cleans, and `install` refuses to name a binary there. `npx` keeps the binary in a cache it cleans, and `install` refuses to name a binary there.
+- If you will install a bundle that has hooks (`limit-agents`, `session-tick`; a hook is a command Claude Code runs on an event), install the kit with `npm i -g`.
+  - `npx` keeps the binary in a cache it cleans, and `install` refuses to name a binary there.
 - Without Node: download the archive for your system from the [releases](https://github.com/iamcaominhtien/kanban-agent-kit/releases).
 - From source, in a clone of this repo with Rust installed: `cargo install --path crates/kit-cli`. A binary left in `target/` cannot be named by a hook.
 - The usage window (`kanban-kit app`) is a separate program, `kanban-kit-app`. The release archives and the npm package do not ship it yet. In a clone with Rust installed, build it with `cargo build --release -p kit-app` and put it next to `kanban-kit` or on `PATH`.
@@ -88,7 +89,10 @@ kanban-kit doctor                                    # check the kit's own recor
 
 **Run by themselves**
 
-- `session-tick`: when a session opens, starts your jobs that are set to run then (at most once a day each, in the background) and says how many proposals wait in the inbox. Nothing runs until you install it and enable a job.
+- `session-tick`: a hook that runs when a session opens.
+  - It starts your jobs that are set to run then (at most once a day each, in the background).
+  - It says how many proposals wait in the inbox.
+  - Nothing runs until you install it and enable a job.
 - `kk-setup`: a skill you start yourself (`/kk-setup`). It turns a pain point into a setup file (a note, a git hook, a job), or says plainly that it cannot.
 
 **Rules for an agent that asks permission to finish its own work**
@@ -98,13 +102,18 @@ kanban-kit doctor                                    # check the kit's own recor
 - `ownership`: a rule file with one sentence that makes the agent act as owner of the codebase.
   - Anthropic reports that this changes behaviour: duplicated code is combined, extra tests and notes appear, in some runs an existing feature behaved differently, and summaries can miss small changes.
   - At user scope it applies to every project. Your instructions and rules files still come first.
-- `end-check`: a `Stop` hook of kind `prompt`. After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work already in the task or left parts of it undone. Questions about saving, deleting or spending are let through.
+- `end-check`: a `Stop` hook of kind `prompt`.
+  - After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work already in the task or left parts of it undone.
+  - Questions about saving, deleting or spending are let through.
   - In a small test of version 1.0.0 it caught 3 of 9 such endings and let 4 of 4 normal endings through.
   - It adds one model call and up to 30 seconds per reply, runs in every session at user scope (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
 
 **Fewer test runs**
 
-- `test-scope`: a rule file that tells the agent to run the tests of what it changed, none after a changelog or docs edit, and not to repeat a green run when nothing changed since. The whole suite is left to CI, or run once at the end. Off until you install it; not proven to change the agent's behaviour.
+- `test-scope`: a rule file for how much to test.
+  - The agent runs the tests of what it changed, none after a changelog or docs edit, and does not repeat a green run when nothing changed since.
+  - The whole suite is left to CI, or run once at the end.
+  - Off until you install it; not proven to change the agent's behaviour.
 
 ## Safety
 
