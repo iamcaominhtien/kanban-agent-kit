@@ -33,6 +33,8 @@ Changed from v0.2.0: `kanban skill` used to turn the MCP server off; now it does
 | `kanban skill` / `kanban mcp` | Work the Kanban board through the `kanban-ticket` skill (it calls `kanban-kit kb`) or through the Kanban MCP server, in this project. `skill` installs the skill for you (user scope, once) and turns it on; the MCP server stays as it is unless you add `--mcp-off`, which also turns it off and says what you lose (typed tool schemas; `kb tool NAME` shows them). `mcp` turns the skill off and turns the MCP server on only if kanban-kit had turned it off (one that you turned off yourself stays off, and it says so; a server of `.mcp.json` that you never approved is not approved; if you turn the server on and off again by hand between two runs, kanban-kit cannot tell). `--mcp-name` names the server (default `kanban`; a server that comes from a plugin cannot be listed, so it is not switched). In the TUI, `K` steps through both on, skill only, MCP only (`kanban-kit tui --mcp-name NAME`) |
 | `kb` | Work the board with short commands: `kanban-kit kb help` lists them. Needs the board app running; exit 0 done, 2 the call was wrong, 3 the board refused it, 1 the board is not reachable |
 | `setups`, `jobs`, `inbox` | Flows that run by themselves and the proposals they make: see "Setups, jobs and the inbox" below |
+| `usage` | Tokens and cost from your Claude Code transcripts: see "Usage and cost" below |
+| `app` | Opens the usage window, the separate program `kanban-kit-app`: see "Usage and cost" below |
 | `tui` | Tabs (`Tab`, `Shift+Tab`, Left, Right), Up/Down/`j`/`k`, `PageUp`/`PageDown`, `Home`/`End`, space to toggle, `u`/`p` scope, `s` sort, `/` filter, `K` Kanban, Agents tab `m` model, `d` deny, `F` force, `?` help, `w` (or Enter, except on Jobs where it opens the history) to review the diff, `y` to write, `q` or `Esc` to quit (it asks first when something is unsaved), `Ctrl+C` to quit at once without writing; Limits tab: `+` `-` change a number, `x` no limit, `r` example, `X` drop the project's limits; the header shows the start context now and after your pending toggles |
 
 Flags: `--scope user\|project` (default project), `--shared` (project: the committed `.claude/settings.json`), `--dry-run`, `--json`, `--reformat`.
@@ -224,6 +226,24 @@ How `distill` works and what it promises:
 `doctor` also checks setups: a setup whose block, hook region or file no longer matches its record, an install that was interrupted, a documents job whose converter is not on `PATH`, an unreadable job file, a state folder that cannot be written, unreadable lines in the run history, regions with the kit's markers that no record owns (the manifest was deleted, or an edited region was kept when its setup was removed), and the kit's state folder when it sits inside a git repository without being ignored (`--json` adds `setups`, `unfinished_installs`, `job_problems` and `stray_regions`).
 
 A model job refuses to start when its own state file is damaged (it would read every session again) or when the run history cannot be trusted to count today's spending (no line of it can be read, or a damaged line is from today). Nothing is deleted: fix or remove the bad lines and run again. Installing a setup again over a region you edited (kept when the setup was removed) is refused, so your edit is not written over; remove the region by hand first. `setups remove` refuses while one of the setup's jobs is running. The diff preview of every write scrolls (Up, Down, PageUp, PageDown).
+
+## Usage and cost
+
+`kanban-kit usage` reads your Claude Code transcripts (default `~/.claude/projects`) and prints tokens and cost as text, or as JSON with `--json` (`usage context` and `usage ai` always print JSON). It does not change your Claude Code files. It keeps its own files in `~/.claude/kanban-kit/`: the index (`usage-index.json`, or one file per other `--projects` folder), the saved start-context runs and the AI labels.
+
+| Command | What it shows |
+|---|---|
+| `usage sessions` | One row per session |
+| `usage report --by project\|model\|day\|agent` | Totals grouped by project, model (the default), day or agent |
+| `usage loaded` | Loaded items (skills, MCP servers, plugins, ...) against what the transcripts called |
+| `usage insights` | Automation, friction and hook rates computed from the transcripts |
+| `usage context` | Start context per run: `--save LABEL` stores the current one, `--compare A B` compares two saved runs by id (plain `usage context` lists the ids), `--limit N` sets the start-context limit in tokens |
+| `usage ai quote\|run\|agree` | AI estimates of satisfaction and outcome. Off until you opt in by writing `{"ai_enabled": true}` to `~/.claude/kanban-kit/usage-settings.json` (no screen does this yet); `quote` shows what a run would cost and runs nothing; `run` labels up to N sessions (default 20) with `claude -p`, needs `--yes` and spends money (`--n N` and `--model` set the run; default 20 sessions on haiku); only the labels are stored; `agree FILE` compares the AI labels with your own (`{"<session id>": {"satisfaction": ..., "outcome": ...}}`) |
+
+- Options: `--projects DIR` (folder of transcripts), `--index FILE` (default `~/.claude/kanban-kit/usage-index.json`), `--no-index` (read the transcripts and keep no index; saved runs and labels are still written), `--include-sandbox` (also list sessions that ran in a temp or scratch folder).
+- **The window.** `kanban-kit app` (or `A` in the TUI) opens the usage window and returns at once. Extra arguments go to the window, for example `--sample` or `--projects DIR`.
+  - The window is a separate program, `kanban-kit-app`. The release archives and the npm package do not ship it yet.
+  - Build it with `cargo build --release -p kit-app`, and put the file next to `kanban-kit` or on `PATH`; without it `kanban-kit app` says it was not found.
 
 ## Context-saving pieces the kit installs
 
