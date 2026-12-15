@@ -6,6 +6,7 @@ pub mod button;
 pub mod card;
 pub mod chips;
 pub mod dialog;
+pub mod field;
 pub mod glyph;
 pub mod header;
 pub mod icon;

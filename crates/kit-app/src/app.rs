@@ -49,6 +49,11 @@ pub struct App {
 impl App {
     /// Build the app on this route with the config's data and project folder (else the current folder).
     pub fn new(cfg: &Config, route: Route) -> Self {
+        Self::new_in(cfg, route, None)
+    }
+
+    /// As `new`, with the app's own files under `home` (a test's sandbox) instead of the user's.
+    pub fn new_in(cfg: &Config, route: Route, home: Option<std::path::PathBuf>) -> Self {
         let data = Data {
             projects: cfg.projects.clone(),
             index: cfg.index.clone(),
@@ -59,8 +64,11 @@ impl App {
             .project_dir
             .clone()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        let mut state = State::new(route, data, dir);
+        state.home = home;
+        state.load_settings();
         Self {
-            state: State::new(route, data, dir),
+            state,
             chord_at: None,
         }
     }

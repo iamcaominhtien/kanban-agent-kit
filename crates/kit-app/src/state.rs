@@ -159,7 +159,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            warning_percent: 80,
+            warning_percent: 90,
             group_worktrees: true,
             sandbox_filter: true,
             reduce_motion: false,
@@ -195,6 +195,11 @@ pub struct State {
     pub data: Data,
     /// The project whose configuration Loaded shows and Turn off changes.
     pub project_dir: PathBuf,
+    /// The home folder the app's own files live under (`<home>/.claude/kanban-kit`); `None` means
+    /// the user's own (`HOME`). A test sets a sandbox here.
+    pub home: Option<PathBuf>,
+    /// Why `settings.json` could not be read, when it could not (the Settings screen says so).
+    pub settings_problem: Option<String>,
 }
 
 /// The most screens kept on the back stack.
@@ -210,9 +215,37 @@ impl State {
             settings: Settings::default(),
             data,
             project_dir,
+            home: None,
+            settings_problem: None,
         }
     }
 
+    /// The folder of the app's own files, when a home folder is known.
+    pub fn kit_dir(&self) -> Option<PathBuf> {
+        self.home
+            .clone()
+            .or_else(kit_core::paths::home_dir)
+            .map(|h| crate::store::dir_of(&h))
+    }
+
+    /// Load `settings.json` (real data only: under `--sample` the settings are the board's) and
+    /// apply what it says to the filters.
+    pub fn load_settings(&mut self) {
+        if self.is_sample() {
+            return;
+        }
+        if let Some(dir) = self.kit_dir() {
+            let l = crate::store::load_settings(&dir);
+            self.settings = l.settings;
+            self.settings_problem = l.problem;
+        }
+        self.apply_settings();
+    }
+
+    /// The settings drive the shared filters: the sandbox filter ON hides sandbox sessions.
+    pub fn apply_settings(&mut self) {
+        self.filters.show_sandbox = !self.settings.sandbox_filter;
+    }
     /// Whether the app runs on the built-in sample data.
     pub fn is_sample(&self) -> bool {
         self.data.sample.is_some()

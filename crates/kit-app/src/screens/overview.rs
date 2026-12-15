@@ -188,6 +188,29 @@ pub fn limit_pill(tokens: u64, limit: u64) -> (String, pill::Tone) {
     }
 }
 
+fn warning_id() -> Id {
+    Id::unique("overview-warning-percent")
+}
+
+/// The warning level of the Settings screen, which the start-context card reads while it draws.
+pub fn set_warning_percent(ctx: &egui::Context, percent: u32) {
+    ctx.data_mut(|d| d.insert_temp(warning_id(), percent));
+}
+
+/// The warning level in force: the board's 90 until a screen sets another.
+pub fn warning_percent(ctx: &egui::Context) -> u32 {
+    ctx.data(|d| d.get_temp::<u32>(warning_id())).unwrap_or(90)
+}
+
+/// As `limit_pill`, with the warning level: the pill is amber from `warn_percent` of the limit up
+/// to the limit (its words stay "Dưới giới hạn"), red over it, neutral below.
+pub fn limit_pill_at(tokens: u64, limit: u64, warn_percent: u32) -> (String, pill::Tone) {
+    if tokens <= limit && tokens as u128 * 100 >= limit as u128 * warn_percent as u128 {
+        return ("Dưới giới hạn".to_string(), pill::Tone::Warning);
+    }
+    limit_pill(tokens, limit)
+}
+
 // ---- animation clock: starts when the screen first draws, restarts after it was left ----
 
 /// Seconds since the screen appeared; it restarts when the screen was away for a while.
@@ -397,6 +420,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
 
 /// Draws the overview screen for `content`; a click may switch to another screen.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
+    set_warning_percent(ui.ctx(), st.settings.warning_percent);
     let data = data_for(ui, st);
     if let Some(to) = draw(ui, &data, content) {
         st.go(to);
@@ -1102,7 +1126,8 @@ fn context_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
         );
         return;
     };
-    let (label, tone) = limit_pill(c.tokens, c.limit);
+    let warn = warning_percent(ui.ctx());
+    let (label, tone) = limit_pill_at(c.tokens, c.limit, warn);
     let pw = pill::width(ui, &label, false).round();
     pill::draw(ui, egui::pos2(right - pw, y + 21.0), &label, tone, false);
     text::draw(
@@ -1128,7 +1153,7 @@ fn context_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     let scale = c.tokens.max(c.limit).max(1) as f32;
     let grow = progress(ui, at, 0.0, GROW_SECONDS);
     let f_tokens = c.tokens as f32 / scale;
-    let f_warn = 0.9 * c.limit as f32 / scale;
+    let f_warn = warn as f32 / 100.0 * c.limit as f32 / scale;
     let f_limit = c.limit as f32 / scale;
     let at_x = |f: f32| inner.min.x + inner.width() * f * grow;
     let r7 = 7u8;

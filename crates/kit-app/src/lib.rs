@@ -24,6 +24,7 @@ pub mod sample;
 pub mod screens;
 pub mod shot;
 pub mod state;
+pub mod store;
 pub mod theme;
 pub mod widgets;
 

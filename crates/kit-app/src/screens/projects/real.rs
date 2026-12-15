@@ -53,8 +53,15 @@ struct Group {
 /// Read the transcripts named by `src` (nothing is written) and build the screen's data. A folder
 /// that cannot be read gives a `note`, not an error.
 pub fn load(src: &Source) -> Data {
+    load_with(src, true)
+}
+
+/// As `load`; `group` false lists every checkout (a repository's own folder and each git
+/// worktree) as a card of its own, which is what the Settings switch "Gộp worktree theo
+/// repository" turns off.
+pub fn load_with(src: &Source, group: bool) -> Data {
     match open_index(src) {
-        Ok(idx) => from_index(&idx, &now_iso(), src.include_sandbox),
+        Ok(idx) => from_index_with(&idx, &now_iso(), src.include_sandbox, group),
         Err(note) => Data {
             note: Some(note),
             ..Default::default()
@@ -64,6 +71,77 @@ pub fn load(src: &Source) -> Data {
 
 /// Builds the screen data from an open index, with `now_iso` as the current time.
 pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
+    from_index_with(idx, now_iso, include_sandbox, true)
+}
+
+/// One card for each checkout, with the totals of its own sessions.
+fn listed(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
+    #[derive(Default)]
+    struct Acc {
+        name: String,
+        sessions: usize,
+        running: usize,
+        tokens: u64,
+        cost: Option<f64>,
+        estimated: bool,
+        unpriced: usize,
+        all_sandbox: bool,
+    }
+    let mut by: BTreeMap<String, Acc> = BTreeMap::new();
+    let mut hidden = 0;
+    for r in report::sessions(idx, now_iso, RUNNING_WINDOW_S) {
+        if !include_sandbox && r.sandbox {
+            hidden += 1;
+            continue;
+        }
+        let key = repo_key(r.cwd.as_deref(), &r.project_dir);
+        let dir = checkout(r.cwd.as_deref(), &key).map_or(key, |(_, d)| d);
+        let a = by.entry(dir).or_insert_with(|| Acc {
+            name: project_name(r.cwd.as_deref(), &r.project_dir),
+            all_sandbox: true,
+            ..Default::default()
+        });
+        a.sessions += 1;
+        a.running += usize::from(r.running);
+        a.tokens += r.tokens.total();
+        a.all_sandbox &= r.sandbox;
+        match r.cost.usd {
+            Some(u) => {
+                a.cost = Some(a.cost.unwrap_or(0.0) + u);
+                a.estimated |= r.cost.source != "cost-state";
+            }
+            None if r.cost.source == "unknown" => a.unpriced += 1,
+            None => {}
+        }
+    }
+    let mut projects: Vec<Project> = by
+        .into_iter()
+        .map(|(key, a)| Project {
+            key,
+            name: a.name,
+            tokens: a.tokens,
+            cost: a.cost,
+            estimated: a.estimated,
+            unpriced: a.unpriced,
+            sessions: a.sessions,
+            running: a.running,
+            worktrees: Vec::new(),
+            sandbox: a.all_sandbox,
+        })
+        .collect();
+    projects.sort_by(|a, b| b.tokens.cmp(&a.tokens).then(a.name.cmp(&b.name)));
+    Data {
+        projects,
+        hidden_sessions: hidden,
+        note: None,
+    }
+}
+
+/// `group` false lists the checkouts one by one (`listed`).
+pub fn from_index_with(idx: &Index, now_iso: &str, include_sandbox: bool, group: bool) -> Data {
+    if !group {
+        return listed(idx, now_iso, include_sandbox);
+    }
     let t = report::totals_at(idx, include_sandbox, now_iso, RUNNING_WINDOW_S);
     let c = report::cost_totals(idx, now_iso, RUNNING_WINDOW_S, include_sandbox);
     let rows = report::sessions(idx, now_iso, RUNNING_WINDOW_S);
