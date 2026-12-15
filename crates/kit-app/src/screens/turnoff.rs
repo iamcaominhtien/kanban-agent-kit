@@ -394,12 +394,42 @@ fn tilde(p: &str) -> String {
 }
 
 /// The command the dialog names, as the board writes it.
+/// The edit of a plan: per file its path and the removed and added lines, without the hunk
+/// headers and context that move when another program rewrites the file in between.
+fn edit_of(files: &[FileDiff]) -> Vec<(String, Vec<String>)> {
+    files
+        .iter()
+        .map(|f| {
+            let lines = f
+                .diff
+                .lines()
+                .filter(|l| {
+                    (l.starts_with('-') && !l.starts_with("---"))
+                        || (l.starts_with('+') && !l.starts_with("+++"))
+                })
+                .map(str::to_string)
+                .collect();
+            (f.path.clone(), lines)
+        })
+        .collect()
+}
+
 pub fn command_text(row: &Row, flag: &str) -> String {
-    let mut s = format!("kanban-kit disable {} {}", row.kind, row.name);
+    // the name before the flags, as the board writes it; one that starts with a dash goes last,
+    // after `--`, so the line can be pasted as it stands
+    let dashed = row.name.starts_with('-');
+    let mut s = format!("kanban-kit disable {}", row.kind);
+    if !dashed {
+        s += &format!(" {}", row.name);
+    }
     if flag == "user" {
         s += " --scope user";
     }
-    s + " --dry-run"
+    s += " --dry-run";
+    if dashed {
+        s += &format!(" -- {}", row.name);
+    }
+    s
 }
 
 fn rec(e: Element) {
@@ -512,14 +542,11 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
     };
     match done {
         Ok(p) => {
-            let differs = run.preview.as_ref().ok().is_some_and(|pv| {
-                !st.is_sample()
-                    && pv
-                        .files
-                        .iter()
-                        .map(|f| (&f.path, &f.diff))
-                        .ne(p.files.iter().map(|f| (&f.path, &f.diff)))
-            });
+            let differs = run
+                .preview
+                .as_ref()
+                .ok()
+                .is_some_and(|pv| !st.is_sample() && edit_of(&pv.files) != edit_of(&p.files));
             let backup = p.backups.first().cloned().unwrap_or_default();
             ctx.data_mut(|d| {
                 let mut list = d.get_temp::<Vec<Off>>(off_id()).unwrap_or_default();
@@ -529,7 +556,17 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
                 });
                 d.insert_temp(off_id(), list);
             });
-            if differs {
+            if !differs && !p.notes.is_empty() {
+                // the command had something to say about the write (a running Claude Code may
+                // undo it): keep the dialog so it is read; Hủy closes it
+                let notes = p.notes.join(" ");
+                ctx.data_mut(|d| {
+                    let mut r = run.clone();
+                    r.sent = true;
+                    r.write_error = Some(format!("Đã ghi. {notes}"));
+                    d.insert_temp(run_id(), r);
+                });
+            } else if differs {
                 // the file changed between the preview and the write: say so, keep the dialog
                 ctx.data_mut(|d| {
                     let mut r = run.clone();
@@ -661,7 +698,7 @@ fn body(
         ui,
         Pos2::new(pr.max.x + 10.0, o.y + 118.0),
         &place,
-        &MONO13_24,
+        &pick(MONO13_24, &place),
         theme::INK,
     );
 

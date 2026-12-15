@@ -352,7 +352,18 @@ fn turnoff_a_real_write_changes_only_the_lines_the_dialog_showed_and_keeps_a_bac
     let list = frame(&mut h);
     click(&mut h, center(&button(&list, "Tắt mục này")));
 
-    // the dialog is gone and the row says it waits for a rescan
+    // the dialog is gone and the row says it waits for a rescan; when a Claude Code is running
+    // the command warns that it may undo the change, and the dialog stays until it is read
+    if route(&h) == Route::Turnoff {
+        let t = texts(&frame(&mut h));
+        assert!(
+            t.iter()
+                .any(|s| s.starts_with("Đã ghi.") && s.contains("claude")),
+            "{t:?}"
+        );
+        let list = frame(&mut h);
+        click(&mut h, center(&button(&list, "Hủy")));
+    }
     assert_eq!(route(&h), Route::Loaded);
     let t = texts(&frame(&mut h));
     assert!(t.contains(&"Đã tắt, chờ quét lại".to_string()), "{t:?}");
@@ -689,4 +700,84 @@ fn turnoff_opened_without_a_click_skips_a_first_row_that_cannot_be_turned_off() 
     h.run_steps(3);
     let t = texts(&frame(&mut h));
     assert!(t.contains(&"Tắt legacy-deploy-v1?".to_string()), "{t:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_a_warning_the_write_prints_keeps_the_dialog_open() {
+    let sb = Sandbox::new();
+    sb.stub(
+        r#"case "$*" in *--dry-run*) printf '%s\n' '{"changed":true,"dry_run":true,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n"}],"backups":[],"notes":[]}';; *) echo "warning: a claude process is running; it may undo this change" >&2; printf '%s\n' '{"changed":true,"dry_run":false,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n"}],"backups":["/x/backup"],"notes":[]}';; esac"#,
+    );
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let list = frame(&mut h);
+    click(&mut h, center(&button(&list, "Tắt mục này")));
+    assert_eq!(
+        route(&h),
+        Route::Turnoff,
+        "the dialog stays so the warning is read"
+    );
+    let t = texts(&frame(&mut h));
+    assert!(
+        t.iter()
+            .any(|s| s.starts_with("Đã ghi.") && s.contains("may undo this change")),
+        "{t:?}"
+    );
+    assert_eq!(
+        turnoff::offs(&h.ctx).len(),
+        1,
+        "it was written and is listed as off"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_a_write_that_only_moved_the_hunk_is_not_called_different() {
+    let sb = Sandbox::new();
+    sb.stub(
+        r#"case "$*" in *--dry-run*) printf '%s\n' '{"changed":true,"dry_run":true,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -10,3 +10,3 @@\n ctx\n-a\n+b\n"}],"backups":[],"notes":[]}';; *) printf '%s\n' '{"changed":true,"dry_run":false,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -11,3 +11,3 @@\n other\n-a\n+b\n"}],"backups":["/x/backup"],"notes":[]}';; esac"#,
+    );
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let list = frame(&mut h);
+    click(&mut h, center(&button(&list, "Tắt mục này")));
+    assert_eq!(
+        route(&h),
+        Route::Loaded,
+        "same removed and added lines: done"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_a_write_that_removed_other_lines_is_called_different() {
+    let sb = Sandbox::new();
+    sb.stub(
+        r#"case "$*" in *--dry-run*) printf '%s\n' '{"changed":true,"dry_run":true,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n"}],"backups":[],"notes":[]}';; *) printf '%s\n' '{"changed":true,"dry_run":false,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-z\n+b\n"}],"backups":["/x/backup"],"notes":[]}';; esac"#,
+    );
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let list = frame(&mut h);
+    click(&mut h, center(&button(&list, "Tắt mục này")));
+    assert_eq!(route(&h), Route::Turnoff);
+    let t = texts(&frame(&mut h));
+    assert!(t.iter().any(|s| s.contains("khác bản xem trước")), "{t:?}");
+}
+
+#[test]
+fn turnoff_a_name_that_starts_with_a_dash_goes_after_double_dash() {
+    let r = sample::loaded::Row {
+        kind: "skill".into(),
+        name: "-odd".into(),
+        scope: "project".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        turnoff::command_text(&r, "project"),
+        "kanban-kit disable skill --dry-run -- -odd"
+    );
 }

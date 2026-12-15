@@ -227,11 +227,7 @@ fn bulb(ui: &Ui, rect: Rect) {
         rays_opacity(ui.input(|i| i.time) as f32)
     };
     let drawn = Rect::from_min_size(rect.min, rect.size() * (50.0 / 48.0));
-    for (layer, a) in [
-        ("bulb.rest", 1.0),
-        ("bulb.rays", alpha),
-        ("bulb.rest.over", 1.0),
-    ] {
+    for (layer, a) in [("bulb.rays", alpha), ("bulb.rest.over", 1.0)] {
         if let Some(bytes) = crate::icons::svg(layer) {
             egui::Image::from_bytes(crate::icons::uri(layer), bytes)
                 .tint(egui::Color32::from_white_alpha((a * 255.0) as u8))
@@ -283,11 +279,20 @@ pub fn draw(ui: &mut Ui, st: &mut State, content: Rect, d: &Data) {
         ),
         (
             theme::MINT,
-            d.unused_tokens().map_or("chưa đo".to_string(), |t| {
-                // a total that leaves unmeasured items out says so with a plus
-                let plus = if d.unused_unmeasured() > 0 { "+" } else { "" };
-                format!("{}{plus} tokens", fmt_k(t))
-            }),
+            d.unused_tokens().map_or(
+                // nothing unused is a real zero; unused but never measured is not
+                if d.unused().is_empty() {
+                    "0 tokens"
+                } else {
+                    "chưa đo"
+                }
+                .to_string(),
+                |t| {
+                    // a total that leaves unmeasured items out says so with a plus
+                    let plus = if d.unused_unmeasured() > 0 { "+" } else { "" };
+                    format!("{}{plus} tokens", fmt_k(t))
+                },
+            ),
             "có thể tiết kiệm".to_string(),
         ),
     ];
