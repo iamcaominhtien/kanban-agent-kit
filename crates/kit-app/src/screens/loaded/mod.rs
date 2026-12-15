@@ -36,6 +36,10 @@ pub const RAYS_BLINK_SECONDS: f32 = 1.4;
 /// `@keyframes nb-blink{0%{opacity:1}50%{opacity:.3}100%{opacity:1}}`
 pub const RAYS_LOW_OPACITY: f32 = 0.3;
 
+/// The width of the Turn off button on the board (16 px of padding each side and the label as
+/// Chrome sets it; egui sets the same label about 4 px narrower).
+pub const TURN_OFF_W: f32 = 89.61;
+
 const MONO15: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 15.0,
@@ -63,10 +67,14 @@ fn name_style(s: &str) -> TextStyle {
 
 // ---------------------------------------------------------------------------------- formatting
 
-/// Tokens as the board writes them in this screen: always in thousands with one decimal (0.3k).
+/// Tokens as the board writes them in this screen: in thousands with one decimal (0.3k); under
+/// 100 tokens the plain number.
 pub fn fmt_k(n: u64) -> String {
     if n >= 1_000_000 {
         super::usage::fmt_tokens(n)
+    } else if n < 100 {
+        // 7 tokens are not 0.0k
+        n.to_string()
     } else {
         format!("{:.1}k", n as f64 / 1_000.0)
     }
@@ -74,7 +82,7 @@ pub fn fmt_k(n: u64) -> String {
 
 /// The limit as the board writes it: 25k, or 27.5k when it is not a round number.
 pub fn fmt_limit(n: u64) -> String {
-    if n % 1_000 == 0 && n < 1_000_000 {
+    if n.is_multiple_of(1_000) && n < 1_000_000 {
         format!("{}k", n / 1_000)
     } else {
         fmt_k(n)
@@ -104,7 +112,7 @@ pub fn kind_label(kind: &str) -> String {
 }
 
 /// The rows a tab shows.
-pub fn rows_of<'a>(d: &'a Data, tab: usize) -> Vec<&'a Row> {
+pub fn rows_of(d: &Data, tab: usize) -> Vec<&Row> {
     d.rows
         .iter()
         .filter(|r| match tab {
@@ -144,11 +152,16 @@ pub fn set_tab(st: &mut State, i: usize) {
 pub fn note(d: &Data) -> String {
     let used = d.rows.len() - d.unused().len();
     let n = d.unused().len();
-    format!(
-        "{used} mục đang dùng nằm ở tab Tất cả. {} mục trên cộng lại tốn {} tokens mỗi lần bắt đầu phiên.",
+    let cost = format!(
+        "{} mục trên cộng lại tốn {} tokens mỗi lần bắt đầu phiên.",
         count_word(n),
         fmt_k(d.unused_tokens())
-    )
+    );
+    if used == 0 {
+        cost
+    } else {
+        format!("{used} mục đang dùng nằm ở tab Tất cả. {cost}")
+    }
 }
 
 /// Why Turn off stays disabled for a row, in words for the row; `None` when it can be pressed.
@@ -204,7 +217,11 @@ fn bulb(ui: &Ui, rect: Rect) {
         rays_opacity(ui.input(|i| i.time) as f32)
     };
     let drawn = Rect::from_min_size(rect.min, rect.size() * (50.0 / 48.0));
-    for (layer, a) in [("bulb.rest", 1.0), ("bulb.rays", alpha), ("bulb.rest.over", 1.0)] {
+    for (layer, a) in [
+        ("bulb.rest", 1.0),
+        ("bulb.rays", alpha),
+        ("bulb.rest.over", 1.0),
+    ] {
         if let Some(bytes) = crate::icons::svg(layer) {
             egui::Image::from_bytes(crate::icons::uri(layer), bytes)
                 .tint(egui::Color32::from_white_alpha((a * 255.0) as u8))
@@ -232,7 +249,8 @@ pub fn draw(ui: &mut Ui, st: &mut State, content: Rect, d: &Data) {
     bulb(
         ui,
         Rect::from_min_size(
-            Pos2::new(title.max.x + 10.0, title.min.y - 6.5),
+            // 10 px after the title; the title is drawn about 2 px narrower than Chrome sets it
+            Pos2::new(title.max.x + 12.0, title.min.y - 6.5),
             Vec2::splat(44.0),
         ),
     );
@@ -294,7 +312,13 @@ fn list(ui: &mut Ui, st: &mut State, big: Rect, d: &Data) {
         } else {
             theme::BG_SURFACE
         };
-        let r = pillbtn::draw(ui, ("loaded-tab", i), Pos2::new(px, big.min.y + 16.0), l, fill);
+        let r = pillbtn::draw(
+            ui,
+            ("loaded-tab", i),
+            Pos2::new(px, big.min.y + 16.0),
+            l,
+            fill,
+        );
         px += pillbtn::width(ui, l) + 10.0;
         if r.clicked() && i != cur {
             set_tab(st, i);
@@ -341,13 +365,26 @@ fn list(ui: &mut Ui, st: &mut State, big: Rect, d: &Data) {
     }
     if with_note {
         let y = area.min.y + rows.len() as f32 * ROW_H - offset;
-        text::left(
+        // the board's box is 28 px high: 8 px of padding, then the line
+        let n = note(d);
+        text::paint(
             ui,
             Pos2::new(area.min.x, y + 8.0),
-            &note(d),
+            Align2::LEFT_TOP,
+            &n,
             &theme::T_BODY_SM,
             theme::INK,
         );
+        rec(Element::new(
+            "text",
+            Rect::from_min_size(Pos2::new(area.min.x, y), Vec2::new(area.width(), NOTE_H)),
+        )
+        .text(&n)
+        .font(
+            theme::T_BODY_SM.face.css_family(),
+            theme::T_BODY_SM.size,
+            theme::T_BODY_SM.face.weight(),
+        ));
     }
     ui.set_clip_rect(old);
     if let Some(row) = clicked {
@@ -434,19 +471,29 @@ fn draw_row(ui: &mut Ui, rect: Rect, r: &Row, id: (&str, usize, usize)) -> bool 
         theme::INK_SECONDARY,
     );
     // the tokens it adds, right-aligned in 70 px
-    let tokens = r.tokens.map_or("chưa đo".to_string(), |t| {
-        format!("+{}", fmt_k(t))
-    });
+    let tokens = r
+        .tokens
+        .map_or("chưa đo".to_string(), |t| format!("+{}", fmt_k(t)));
     let tw = text::width(ui, &tokens, &MONO15_B);
-    text::left(
+    let tbox = Rect::from_min_size(
+        Pos2::new(rect.max.x - 10.0 - TURN_OFF_W - 14.0 - 70.0, o.y + 8.5),
+        Vec2::new(70.0, 24.0),
+    );
+    text::paint(
         ui,
-        o + Vec2::new(928.39 + 70.0 - tw, 8.5),
+        Pos2::new(tbox.max.x - tw, tbox.min.y),
+        Align2::LEFT_TOP,
         &tokens,
         &MONO15_B,
         theme::INK,
     );
+    rec(Element::new("text", tbox).text(&tokens).font(
+        MONO15_B.face.css_family(),
+        MONO15_B.size,
+        MONO15_B.face.weight(),
+    ));
     // Turn off
-    let bw = button::width(ui, "Turn off");
+    let bw = TURN_OFF_W;
     let br = Rect::from_min_size(
         Pos2::new(rect.max.x - 10.0 - bw, o.y + 3.5),
         Vec2::new(bw, 34.0),

@@ -49,6 +49,11 @@ const DIFF: TextStyle = TextStyle {
     upper: false,
 };
 
+/// The widths of the two buttons on the board (padding 16 and the label as Chrome sets it; egui
+/// sets the same labels a few px narrower).
+pub const CANCEL_W: f32 = 62.81;
+pub const CONFIRM_W: f32 = 122.39;
+
 /// The diff area of the board: 13 lines of 19 px from 206 px below the dialog's text origin.
 const DIFF_LINES: usize = 13;
 
@@ -93,6 +98,11 @@ fn off_id() -> egui::Id {
 pub struct Off {
     pub key: String,
     pub backups: Vec<String>,
+}
+
+/// Forget the items turned off: after a new read the list no longer has them.
+pub fn forget_offs(ctx: &Context) {
+    ctx.data_mut(|d| d.remove_temp::<Vec<Off>>(off_id()));
 }
 
 pub fn offs(ctx: &Context) -> Vec<Off> {
@@ -173,8 +183,11 @@ pub fn run_disable(
         let first = err
             .lines()
             .find(|l| !l.trim().is_empty())
+            .map(|l| l.trim().trim_start_matches("error:").trim())
             .unwrap_or("không có thông báo");
-        return Err(format!("{first}. Chưa ghi gì, kiểm tra file nói trên rồi thử lại."));
+        return Err(format!(
+            "{first}. Chưa ghi gì, kiểm tra file nói trên rồi thử lại."
+        ));
     }
     parse(&String::from_utf8_lossy(&out.stdout))
 }
@@ -258,7 +271,10 @@ impl Default for Run {
 
 fn run_for(ctx: &Context, st: &State, row: &Row, flag: Option<&str>) -> Run {
     let key = key_of(row);
-    if let Some(r) = ctx.data(|d| d.get_temp::<Run>(run_id())).filter(|r| r.key == key) {
+    if let Some(r) = ctx
+        .data(|d| d.get_temp::<Run>(run_id()))
+        .filter(|r| r.key == key)
+    {
         return r;
     }
     let preview = match flag {
@@ -296,7 +312,14 @@ fn arrow_pill(ui: &Ui, pos: Pos2, before: &str, after: &str) -> Rect {
     );
     let ty = rect.min.y + 4.0;
     let x = rect.min.x + 11.0;
-    text::paint(ui, Pos2::new(x, ty), Align2::LEFT_TOP, before, st, theme::INK);
+    text::paint(
+        ui,
+        Pos2::new(x, ty),
+        Align2::LEFT_TOP,
+        before,
+        st,
+        theme::INK,
+    );
     let c = Pos2::new(x + bw + gap + arrow / 2.0, rect.center().y);
     let stroke = egui::Stroke::new(1.5, theme::INK);
     let p = ui.painter();
@@ -320,11 +343,13 @@ fn arrow_pill(ui: &Ui, pos: Pos2, before: &str, after: &str) -> Rect {
             .border(theme::BORDER_THIN)
             .radius(theme::RADIUS_PILL),
     ));
-    rec(font(Element::new(
-        "text",
-        Rect::from_min_size(Pos2::new(x, ty), Vec2::new(w - 22.0, 16.0)),
-    )
-    .text(&whole)));
+    rec(font(
+        Element::new(
+            "text",
+            Rect::from_min_size(Pos2::new(x, ty), Vec2::new(w - 22.0, 16.0)),
+        )
+        .text(&whole),
+    ));
     rect
 }
 
@@ -443,11 +468,12 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
                 });
                 d.insert_temp(off_id(), list);
             });
-            data::request_reload(ctx);
             close(ctx, st);
         }
         Err(e) => ctx.data_mut(|d| {
             let mut r = run.clone();
+            // one write per opening: Cancel and open the dialog again to try once more
+            r.sent = true;
             r.write_error = Some(e);
             d.insert_temp(run_id(), r);
         }),
@@ -489,13 +515,23 @@ fn body(
     let after = ". Chưa ghi gì cho tới khi anh xác nhận.";
     let whole = format!("{before} {after}");
     let mut y = 34.0;
-    text::paint(ui, at(y), Align2::LEFT_TOP, before, &theme::T_BODY, theme::INK);
+    text::paint(
+        ui,
+        at(y),
+        Align2::LEFT_TOP,
+        before,
+        &theme::T_BODY,
+        theme::INK,
+    );
     y += 24.0;
     let cw = text::width(ui, &cmd, &MONO15);
     text::paint(ui, at(y), Align2::LEFT_TOP, &cmd, &MONO15, theme::INK);
-    rec(Element::new("text", Rect::from_min_size(at(y + 2.0), Vec2::new(cw, 20.0)))
-        .text(&cmd)
-        .font(MONO15.face.css_family(), MONO15.size, MONO15.face.weight()));
+    rec(Element::new(
+        "text",
+        Rect::from_min_size(at(y + 2.0), Vec2::new(cw, 20.0)),
+    )
+    .text(&cmd)
+    .font(MONO15.face.css_family(), MONO15.size, MONO15.face.weight()));
     let rest = flow(ui, after, &theme::T_BODY, w - cw, w);
     for (i, l) in rest.iter().enumerate() {
         let x = if i == 0 { o.x + cw } else { o.x };
@@ -509,13 +545,15 @@ fn body(
             theme::INK,
         );
     }
-    rec(Element::new("text", Rect::from_min_size(at(34.0), Vec2::new(w, 72.0)))
-        .text(&whole)
-        .font(
-            theme::T_BODY.face.css_family(),
-            theme::T_BODY.size,
-            theme::T_BODY.face.weight(),
-        ));
+    rec(
+        Element::new("text", Rect::from_min_size(at(34.0), Vec2::new(w, 72.0)))
+            .text(&whole)
+            .font(
+                theme::T_BODY.face.css_family(),
+                theme::T_BODY.size,
+                theme::T_BODY.face.weight(),
+            ),
+    );
 
     // the scope
     let lw = text::width(ui, "Phạm vi", &theme::T_LABEL);
@@ -563,13 +601,15 @@ fn body(
         );
     }
     if !note.is_empty() {
-        rec(Element::new("text", Rect::from_min_size(at(154.0), Vec2::new(w, 40.0)))
-            .text(&note)
-            .font(
-                theme::T_BODY_SM.face.css_family(),
-                theme::T_BODY_SM.size,
-                theme::T_BODY_SM.face.weight(),
-            ));
+        rec(
+            Element::new("text", Rect::from_min_size(at(154.0), Vec2::new(w, 40.0)))
+                .text(&note)
+                .font(
+                    theme::T_BODY_SM.face.css_family(),
+                    theme::T_BODY_SM.size,
+                    theme::T_BODY_SM.face.weight(),
+                ),
+        );
     }
 
     // the diff, line by line
@@ -604,7 +644,11 @@ fn body(
                     ui,
                     Pos2::new(x, py),
                     &loaded::fmt_k(b),
-                    &format!("{}, {side} {}", loaded::fmt_k(a), loaded::fmt_limit(d.limit)),
+                    &format!(
+                        "{}, {side} {}",
+                        loaded::fmt_k(a),
+                        loaded::fmt_limit(d.limit)
+                    ),
                 )
             }
             None => pill::draw(
@@ -642,27 +686,35 @@ fn body(
         None => tilde(&backup_dir()),
     };
     let first = "Chỉ sửa đúng mục này, các khóa khác giữ nguyên. Bản sao lưu:";
-    text::left(ui, at(501.0), first, &theme::T_BODY_SM, theme::INK_SECONDARY);
+    text::left(
+        ui,
+        at(501.0),
+        first,
+        &theme::T_BODY_SM,
+        theme::INK_SECONDARY,
+    );
     text::left(ui, at(523.0), &backup, &MONO13, theme::INK_SECONDARY);
 
     // Hủy and the confirm button
     let can = matches!(&run.preview, Ok(p) if p.changed) && !run.sent;
-    let bw = button::width(ui, "Tắt mục này");
-    let cw2 = button::width(ui, "Hủy");
+    let bw = CONFIRM_W;
+    let cw2 = CANCEL_W;
     let right = o.x + w;
     let by = o.y + 558.0;
-    let confirm = button::draw(
+    let at_btn =
+        |x: f32, w: f32| Rect::from_min_size(Pos2::new(x, by), Vec2::new(w, button::HEIGHT));
+    let confirm = button::draw_in(
         ui,
         "turnoff-confirm",
-        Pos2::new(right - bw, by),
+        at_btn(right - bw, bw),
         "Tắt mục này",
         Tint::Coral,
         can,
     );
-    let cancel = button::draw(
+    let cancel = button::draw_in(
         ui,
         "turnoff-cancel",
-        Pos2::new(right - bw - 10.0 - cw2, by),
+        at_btn(right - bw - 10.0 - cw2, cw2),
         "Hủy",
         Tint::Secondary,
         true,
@@ -708,7 +760,11 @@ fn diff_lines(ui: &mut Ui, o: Pos2, w: f32, files: &[FileDiff]) {
             paint_box(ui, r, c, 0.0, 0.0, 0.0);
             rec(Element::new("shape", r).fill(c).named("diff-line"));
         }
-        let color = if head { theme::INK_SECONDARY } else { theme::INK };
+        let color = if head {
+            theme::INK_SECONDARY
+        } else {
+            theme::INK
+        };
         let cut = loaded::fit(ui, line, &DIFF, w);
         text::paint(ui, r.min, Align2::LEFT_TOP, &cut, &DIFF, color);
         rec(Element::new("text", r).text(line.trim()).font(

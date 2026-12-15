@@ -138,17 +138,8 @@ fn slot_id() -> egui::Id {
     egui::Id::unique("loaded-live")
 }
 
-fn reload_id() -> egui::Id {
-    egui::Id::unique("loaded-reload")
-}
-
-/// Ask for a fresh read at the next frame (after a write).
-pub fn request_reload(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(reload_id(), true));
-}
-
 /// The data of this frame: the sample under `--sample`, else the real folders, read at the first
-/// frame, again after `REFRESH_SECONDS` and after `request_reload`.
+/// frame and again after `REFRESH_SECONDS`.
 pub fn data_for(ui: &egui::Ui, st: &State) -> Arc<Data> {
     if let Some(s) = &st.data.sample {
         return Arc::new(s.loaded.clone());
@@ -164,14 +155,11 @@ pub fn data_for(ui: &egui::Ui, st: &State) -> Arc<Data> {
         d.get_temp_mut_or_insert_with(slot_id(), || Slot(Arc::new(Mutex::new(None))))
             .clone()
     });
-    let forced = ctx
-        .data_mut(|d| d.remove_temp::<bool>(reload_id()))
-        .unwrap_or(false);
     let now = ui.input(|i| i.time);
     let mut live = slot.0.lock().unwrap_or_else(|p| p.into_inner());
     let stale = live
         .as_ref()
-        .is_none_or(|l| l.key != key || forced || now - l.at >= REFRESH_SECONDS);
+        .is_none_or(|l| l.key != key || now - l.at >= REFRESH_SECONDS);
     if stale {
         let mut loader = match live.take().filter(|l| l.key == key) {
             Some(l) => l.loader,
@@ -183,6 +171,8 @@ pub fn data_for(ui: &egui::Ui, st: &State) -> Arc<Data> {
             }),
         };
         let data = Arc::new(read(&mut loader, &st.project_dir));
+        // the list was read again: what was turned off is no longer in it
+        crate::screens::turnoff::forget_offs(ctx);
         *live = Some(Live {
             key,
             loader,
