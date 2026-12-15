@@ -511,7 +511,11 @@ mod tests {
             let _h = testing::app_harness(Route::Overview);
             record::take()
         };
-        let p = list.iter().find(|e| e.kind == "pill").unwrap();
+        // the screen draws pills of its own: take the top bar's
+        let p = list
+            .iter()
+            .find(|e| e.kind == "pill" && e.text.as_deref() == Some("Sample data"))
+            .unwrap();
         assert!((p.w - 98.2).abs() <= 1.0, "width {}", p.w);
     }
 
@@ -587,7 +591,10 @@ mod tests {
             boxes.contains(&(258.0, 43.0, 420.0, 40.0)),
             "search field: {boxes:?}"
         );
-        let pill = list.iter().find(|e| e.kind == "pill").unwrap();
+        let pill = list
+            .iter()
+            .find(|e| e.kind == "pill" && e.text.as_deref() == Some("Sample data"))
+            .unwrap();
         assert_eq!((pill.y, pill.h, pill.x + pill.w), (51.0, 24.0, 1414.0));
     }
 }

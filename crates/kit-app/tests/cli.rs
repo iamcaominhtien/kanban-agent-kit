@@ -10,6 +10,14 @@ const NAMES: [&str; 14] = [
     "Live", "Settings", "States", "Palette", "Turnoff", "AiRun",
 ];
 
+/// A HOME of its own for every call, so a screen that reads real data never reads or writes the
+/// `~/.claude*` of whoever runs the tests.
+fn sandbox_home() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("kit-app-cli-test-home-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp HOME");
+    dir
+}
+
 fn app(args: &[&str]) -> Output {
     let headless = args
         .iter()
@@ -20,7 +28,10 @@ fn app(args: &[&str]) -> Output {
         headless || bad_usage,
         "refusing to start the app without a headless flag (it would open a window): {args:?}"
     );
+    let home = sandbox_home();
     Command::new(env!("CARGO_BIN_EXE_kanban-kit-app"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
         .args(args)
         .output()
         .expect("the binary runs")
@@ -59,7 +70,11 @@ fn dump_text_prints_the_strings_of_the_overview_as_authored() {
             "missing line {want:?} in {lines:?}"
         );
     }
-    assert!(lines.iter().any(|l| l == "Not built yet: KAK-30"));
+    assert!(
+        lines.iter().any(|l| l == "24.6M tokens"),
+        "the overview is drawn"
+    );
+    assert!(!lines.iter().any(|l| l.starts_with("Not built yet")));
 }
 
 #[test]
