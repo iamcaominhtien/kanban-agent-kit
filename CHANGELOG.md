@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.17.0] - 2026-12-15
+
+### Added
+
+- Add the Projects screen ([#25](https://github.com/iamcaominhtien/kanban-agent-kit/pull/25))
+
+  The usage app has a Projects screen: tokens, cost and sessions per repository with its git worktrees grouped under it, and a click that opens that project's sessions.
+
 ## [0.16.0] - 2026-12-15
 
 ### Added
