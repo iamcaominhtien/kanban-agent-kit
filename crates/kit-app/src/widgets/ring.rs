@@ -56,7 +56,10 @@ pub fn draw(ui: &Ui, ring: &Ring) {
             Element::new("ring", rect)
                 .fill(color)
                 .radius(outer)
-                .named(&format!("{:.3}", frac)),
+                .named(&format!(
+                    "{} percent",
+                    (frac.clamp(0.0, 1.0) * 100.0).round()
+                )),
         );
     }
 }
@@ -64,6 +67,35 @@ pub fn draw(ui: &Ui, ring: &Ring) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_record_carries_the_boards_label() {
+        // The board's inventory names the ring `89 percent` (its aria-label).
+        let ring = |frac: f32| Ring {
+            center: egui::pos2(50.0, 50.0),
+            outer: 40.0,
+            thickness: 10.0,
+            frac,
+            color: crate::theme::LAVENDER,
+            track: crate::theme::BG_MUTED,
+            progress: 1.0,
+        };
+        for (frac, name) in [
+            (0.89, "89 percent"),
+            (0.0, "0 percent"),
+            (1.5, "100 percent"),
+        ] {
+            record::begin();
+            let r = ring(frac);
+            render!(egui::vec2(100.0, 100.0), |ui| draw(ui, &r));
+            let list = record::take();
+            let e = list
+                .iter()
+                .find(|e| e.kind == "ring")
+                .expect("a ring element");
+            assert_eq!(e.name.as_deref(), Some(name));
+        }
+    }
 
     #[test]
     fn the_arc_starts_at_the_top_and_goes_clockwise() {
