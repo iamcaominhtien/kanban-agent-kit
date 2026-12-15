@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.21.0] - 2026-12-16
+
+### Added
+
+- Add the Context screen ([#31](https://github.com/iamcaominhtien/kanban-agent-kit/pull/31))
+
+  The monitor app has a Start context screen: compare two stored runs, see which source grew, set the limit and save the current start context as a run.
+
 ## [0.20.0] - 2026-12-16
 
 ### Added
