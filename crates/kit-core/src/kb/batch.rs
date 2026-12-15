@@ -11,6 +11,7 @@
 //! - There is no transaction: lines that ran stay written.
 
 use super::args::{split_line, Args};
+use super::cli;
 use super::ctx::Cx;
 use super::{exec, Outcome};
 use crate::error::{KitError, Result};
@@ -144,8 +145,20 @@ fn substitute(word: &str, vars: &HashMap<String, String>) -> Result<String> {
 
 /// Commands that write; two of them on one ticket in one parallel group are refused.
 const WRITERS: [&str; 14] = [
-    "new", "edit", "status", "start", "finish", "rm", "comment", "log", "ac", "task", "test",
-    "ac-add", "task-add", "test-add",
+    "new",
+    "edit",
+    cli::STATUS,
+    "start",
+    "finish",
+    "rm",
+    "comment",
+    "log",
+    "ac",
+    "task",
+    "test",
+    "ac-add",
+    "task-add",
+    "test-add",
 ];
 
 fn is_read(cmd: &str, w: &[String]) -> bool {

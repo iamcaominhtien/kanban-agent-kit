@@ -8,6 +8,14 @@ use crate::error::{KitError, Result};
 use serde_json::{json, Value};
 use std::io::Read;
 
+/// Keywords of the JSON Schema the board publishes for each tool (not fields of a ticket).
+mod schema {
+    /// What a property or tool is for.
+    pub const DESCRIPTION: &str = "description";
+    /// The kind of value a property holds.
+    pub const TYPE: &str = "type";
+}
+
 /// The tools of the board this kit was written against (board 5.6.0, MCP server 1.27).
 pub const EXPECTED_TOOLS: [&str; 13] = [
     "get_projects",
@@ -205,7 +213,7 @@ pub fn tools(t: &dyn Transport, a: &Args) -> Result<Outcome> {
             lines.push(format!(
                 "{name}: {}",
                 first_line(
-                    tool.get("description")
+                    tool.get(schema::DESCRIPTION)
                         .and_then(Value::as_str)
                         .unwrap_or(""),
                     90
@@ -222,14 +230,14 @@ pub fn tools(t: &dyn Transport, a: &Args) -> Result<Outcome> {
 }
 
 fn type_of(p: &Value) -> String {
-    if let Some(t) = p.get("type").and_then(Value::as_str) {
+    if let Some(t) = p.get(schema::TYPE).and_then(Value::as_str) {
         return t.to_string();
     }
     p.get("anyOf")
         .and_then(Value::as_array)
         .and_then(|a| {
             a.iter().find_map(|x| {
-                x.get("type")
+                x.get(schema::TYPE)
                     .and_then(Value::as_str)
                     .filter(|t| *t != "null")
                     .map(str::to_string)
@@ -278,7 +286,7 @@ pub fn tool(t: &dyn Transport, a: &Args) -> Result<Outcome> {
         ));
     }
     let mut lines = vec![first_line(
-        tool.get("description")
+        tool.get(schema::DESCRIPTION)
             .and_then(Value::as_str)
             .unwrap_or(""),
         160,
@@ -300,7 +308,9 @@ pub fn tool(t: &dyn Transport, a: &Args) -> Result<Outcome> {
             };
             let en = enum_of(p).map(|e| format!(" [{e}]")).unwrap_or_default();
             let d = first_line(
-                p.get("description").and_then(Value::as_str).unwrap_or(""),
+                p.get(schema::DESCRIPTION)
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
                 110,
             );
             lines.push(format!("  {k}{star} ({}){en}: {d}", type_of(p)));
@@ -309,7 +319,7 @@ pub fn tool(t: &dyn Transport, a: &Args) -> Result<Outcome> {
     if a.has("full") {
         lines.push(String::new());
         lines.push(
-            tool.get("description")
+            tool.get(schema::DESCRIPTION)
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
@@ -531,9 +541,9 @@ mod drift_tests {
                 let mut props = serde_json::Map::new();
                 for p in s["props"].as_array().unwrap() {
                     let k = p.as_str().unwrap();
-                    let mut def = json!({"type": "string"});
+                    let mut def = json!({schema::TYPE: "string"});
                     if let Some(e) = s["enums"].get(k) {
-                        def = json!({"type": "string", "enum": e});
+                        def = json!({schema::TYPE: "string", "enum": e});
                     }
                     props.insert(k.to_string(), def);
                 }

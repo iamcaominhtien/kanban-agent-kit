@@ -5,6 +5,7 @@
 //! `doc update`, which the board checks against a `base_version`.
 
 use super::args::Args;
+use super::cli;
 use super::ctx::{one_text, Cx};
 use super::fields;
 use super::render::cut;
@@ -91,7 +92,7 @@ pub fn tree(cx: &Cx, a: &Args) -> Result<Outcome> {
             id = pages
                 .iter()
                 .find(|x| x.get("id").and_then(Value::as_str) == Some(pid.as_str()))
-                .and_then(|x| x.get("parent_id").and_then(Value::as_str))
+                .and_then(|x| x.get(fields::PARENT_ID).and_then(Value::as_str))
                 .map(str::to_string);
             if d > 12 {
                 break;
@@ -105,7 +106,7 @@ pub fn tree(cx: &Cx, a: &Args) -> Result<Outcome> {
             let s = |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("");
             format!(
                 "{}{}  {}  [{}]",
-                "  ".repeat(depth(x.get("parent_id").and_then(Value::as_str))),
+                "  ".repeat(depth(x.get(fields::PARENT_ID).and_then(Value::as_str))),
                 s(fields::TITLE),
                 s("id"),
                 s(fields::STATUS)
@@ -130,7 +131,7 @@ pub fn read(cx: &Cx, a: &Args) -> Result<Outcome> {
     if let Some(b) = a.get("block") {
         let v = cx.call_json(
             "docs_read",
-            json!({fields::ACTION: "block", "page_id": id, "block_id": b}),
+            json!({fields::ACTION: "block", fields::PAGE_ID: id, "block_id": b}),
         )?;
         return Ok(Outcome::text(
             v.get("markdown")
@@ -141,7 +142,7 @@ pub fn read(cx: &Cx, a: &Args) -> Result<Outcome> {
     }
     let mut m = Map::new();
     m.insert(fields::ACTION.into(), json!("get"));
-    m.insert("page_id".into(), json!(id));
+    m.insert(fields::PAGE_ID.into(), json!(id));
     if let Some(s) = a.get("section") {
         m.insert("section".into(), json!(s));
     }
@@ -262,7 +263,7 @@ fn bare(s: &str) -> String {
 fn verify_kept(cx: &Cx, id: &str, written: &str) -> Result<()> {
     let page = cx.call_json(
         "docs_read",
-        json!({fields::ACTION: "get", "page_id": id, "plain": true}),
+        json!({fields::ACTION: "get", fields::PAGE_ID: id, "plain": true}),
     )?;
     let have = bare(page.get("markdown").and_then(Value::as_str).unwrap_or(""));
     let lines: Vec<String> = written
@@ -301,7 +302,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
                 m.insert("markdown".into(), json!(body(a, 4, "doc new", stdin)?));
             }
             if let Some(pa) = a.get("parent") {
-                m.insert("parent_id".into(), json!(page_id(cx, a, Some(&pa.to_string()))?));
+                m.insert(fields::PARENT_ID.into(), json!(page_id(cx, a, Some(&pa.to_string()))?));
             }
             call(cx, m, a, "created")
         }
@@ -325,7 +326,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             }
             let mut m = Map::new();
             m.insert(fields::ACTION.into(), json!("edit"));
-            m.insert("page_id".into(), json!(id));
+            m.insert(fields::PAGE_ID.into(), json!(id));
             for (f, k) in [("section", "section"), ("find", "find"), ("block", "block_id")] {
                 if let Some(v) = a.get(f) {
                     m.insert(k.into(), json!(v));
@@ -381,7 +382,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             Ok(out)
         }
         "update" => {
-            known.extend(["text", "file", "base", "note", "title", "draft"]);
+            known.extend(["text", "file", "base", "note", cli::TITLE, "draft"]);
             check(a, &known)?;
             let id = page_id(cx, a, a.pos.get(2))?;
             let base = a.number("base")?.ok_or_else(|| {
@@ -389,7 +390,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             })?;
             let mut m = Map::new();
             m.insert(fields::ACTION.into(), json!("update"));
-            m.insert("page_id".into(), json!(id));
+            m.insert(fields::PAGE_ID.into(), json!(id));
             let text = body(a, 3, "doc update", stdin)?;
             if text.trim().is_empty() {
                 return Err(KitError::User(
@@ -401,7 +402,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             if let Some(n) = a.get("note") {
                 m.insert("note".into(), json!(n));
             }
-            if let Some(t) = a.get("title") {
+            if let Some(t) = a.get(cli::TITLE) {
                 m.insert(fields::TITLE.into(), json!(t));
             }
             if a.has("draft") {
@@ -415,8 +416,8 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             let id = page_id(cx, a, a.pos.get(2))?;
             let mut m = Map::new();
             m.insert(fields::ACTION.into(), json!("move"));
-            m.insert("page_id".into(), json!(id));
-            for (f, k) in [("parent", "parent_id"), ("after", "after_id"), ("before", "before_id")] {
+            m.insert(fields::PAGE_ID.into(), json!(id));
+            for (f, k) in [("parent", fields::PARENT_ID), ("after", "after_id"), ("before", "before_id")] {
                 if let Some(v) = a.get(f) {
                     m.insert(k.into(), json!(page_id(cx, a, Some(&v.to_string()))?));
                 }
@@ -424,11 +425,11 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             call(cx, m, a, "moved")
         }
         "copy" => {
-            known.extend(["title", "children"]);
+            known.extend([cli::TITLE, "children"]);
             check(a, &known)?;
             let id = page_id(cx, a, a.pos.get(2))?;
-            let mut m = obj(&[(fields::ACTION, json!("duplicate")), ("page_id", json!(id))]);
-            if let Some(t) = a.get("title") {
+            let mut m = obj(&[(fields::ACTION, json!("duplicate")), (fields::PAGE_ID, json!(id))]);
+            if let Some(t) = a.get(cli::TITLE) {
                 m.insert(fields::TITLE.into(), json!(t));
             }
             if a.has("children") {
@@ -443,19 +444,19 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             if verb == "rm" && !a.has("yes") {
                 return Err(KitError::User("deleting a page moves it to the recycle bin for 30 days: add --yes (`doc restore PAGE` brings it back)".into()));
             }
-            call(cx, obj(&[(fields::ACTION, json!(if verb == "rm" { "delete" } else { "restore" })), ("page_id", json!(id))]), a, if verb == "rm" { "deleted" } else { "restored" })
+            call(cx, obj(&[(fields::ACTION, json!(if verb == "rm" { "delete" } else { "restore" })), (fields::PAGE_ID, json!(id))]), a, if verb == "rm" { "deleted" } else { "restored" })
         }
         "restore-version" => {
             check(a, &known)?;
             let id = page_id(cx, a, a.pos.get(2))?;
             let n: u64 = a.pos.get(3).and_then(|x| x.parse().ok()).ok_or_else(|| KitError::User("doc restore-version PAGE N".into()))?;
-            call(cx, obj(&[(fields::ACTION, json!("restore_version")), ("page_id", json!(id)), ("version", json!(n))]), a, "restored")
+            call(cx, obj(&[(fields::ACTION, json!("restore_version")), (fields::PAGE_ID, json!(id)), ("version", json!(n))]), a, "restored")
         }
         "comment" => {
             known.extend(["quote", "text", "body", "file"]);
             check(a, &known)?;
             let id = page_id(cx, a, a.pos.get(2))?;
-            let mut m = obj(&[(fields::ACTION, json!("comment")), ("page_id", json!(id)), ("body", json!(body(a, 3, "doc comment", stdin)?))]);
+            let mut m = obj(&[(fields::ACTION, json!("comment")), (fields::PAGE_ID, json!(id)), ("body", json!(body(a, 3, "doc comment", stdin)?))]);
             if let Some(q) = a.get("quote") {
                 m.insert("quote".into(), json!(q));
             }
@@ -480,7 +481,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             let abs = std::fs::canonicalize(path).map_err(|e| KitError::User(format!("cannot find {path}: {e}")))?;
             let mut m = obj(&[(fields::ACTION, json!("import")), (fields::PROJECT_ID, json!(p.id)), ("path", json!(abs.to_string_lossy()))]);
             if let Some(pa) = a.get("parent") {
-                m.insert("parent_id".into(), json!(page_id(cx, a, Some(&pa.to_string()))?));
+                m.insert(fields::PARENT_ID.into(), json!(page_id(cx, a, Some(&pa.to_string()))?));
             }
             if a.has("draft") {
                 m.insert("publish".into(), json!(false));
@@ -493,7 +494,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
         "versions" => {
             check(a, &["project", "limit"])?;
             let id = page_id(cx, a, a.pos.get(2))?;
-            let v = cx.call_json("docs_read", json!({fields::ACTION: "versions", "page_id": id, "limit": a.number("limit")?.unwrap_or(10)}))?;
+            let v = cx.call_json("docs_read", json!({fields::ACTION: "versions", fields::PAGE_ID: id, "limit": a.number("limit")?.unwrap_or(10)}))?;
             let lines: Vec<String> = v
                 .as_array()
                 .map(|l| {
@@ -556,7 +557,7 @@ pub fn search(cx: &Cx, a: &Args) -> Result<Outcome> {
         let s = |k: &str| pg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         lines.push(format!(
             "page {}  {}",
-            s("page_id"),
+            s(fields::PAGE_ID),
             if s(fields::TITLE).is_empty() {
                 s("path")
             } else {

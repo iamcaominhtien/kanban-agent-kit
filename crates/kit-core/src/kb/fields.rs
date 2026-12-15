@@ -5,6 +5,12 @@
 pub const PROJECT_ID: &str = "project_id";
 /// The ticket a request is about.
 pub const TICKET_ID: &str = "ticket_id";
+/// The page a request is about.
+pub const PAGE_ID: &str = "page_id";
+/// The parent of a ticket or page.
+pub const PARENT_ID: &str = "parent_id";
+/// The ticket (or page) the other end of a link points at.
+pub const TARGET_ID: &str = "target_id";
 /// What a tool call does (`create`, `update`, `link`, ...).
 pub const ACTION: &str = "action";
 /// A ticket's or page's title.
@@ -38,6 +44,9 @@ mod tests {
             PRIORITY,
             TYPE,
             STATUS,
+            PAGE_ID,
+            PARENT_ID,
+            TARGET_ID,
         ] {
             assert!(
                 props.iter().any(|p| p == key),

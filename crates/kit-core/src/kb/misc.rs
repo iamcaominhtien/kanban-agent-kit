@@ -1,9 +1,10 @@
 //! Relations, reopen/pend/resume, projects, members, branches, wait.
 
 use super::args::Args;
+use super::cli;
 use super::ctx::{key, Cx};
 use super::fields;
-use super::words::{Relation, Word};
+use super::words::{BranchStatus, Relation, Word};
 use super::Outcome;
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
@@ -69,7 +70,7 @@ fn need<'a>(a: &'a Args, i: usize, what: &str) -> Result<&'a String> {
 
 /// `rel KEY block|unblock|link|unlink TARGET [--type T]`
 pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
-    check(a, &["type", "dry-run", "project"])?;
+    check(a, &[cli::TYPE, "dry-run", "project"])?;
     let k = key(a.pos.get(1))?;
     let verb = need(a, 2, "the verb (block, unblock, link, unlink, doc, undoc)")?.as_str();
     if verb == "doc" || verb == "undoc" {
@@ -87,7 +88,7 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
                     }),
                 ),
                 (fields::TICKET_ID, json!(k)),
-                ("page_id", json!(page)),
+                (fields::PAGE_ID, json!(page)),
             ]),
             a,
         );
@@ -100,12 +101,12 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
             obj(&[
                 (fields::ACTION, json!(verb)),
                 (fields::TICKET_ID, json!(k)),
-                ("target_id", json!(target)),
+                (fields::TARGET_ID, json!(target)),
             ]),
             a,
         ),
         "link" => {
-            let t = a.get("type").unwrap_or(Relation::RelatesTo.as_str());
+            let t = a.get(cli::TYPE).unwrap_or(Relation::RelatesTo.as_str());
             let ok = Relation::names();
             if !ok.contains(&t) {
                 return Err(KitError::User(format!(
@@ -119,7 +120,7 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
                 obj(&[
                     (fields::ACTION, json!("link")),
                     (fields::TICKET_ID, json!(k)),
-                    ("target_id", json!(target)),
+                    (fields::TARGET_ID, json!(target)),
                     ("relation_type", json!(t)),
                 ]),
                 a,
@@ -135,7 +136,7 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
                 .and_then(Value::as_array)
                 .and_then(|l| {
                     l.iter().find(|x| {
-                        x.get("target_id").and_then(Value::as_str) == Some(target.as_str())
+                        x.get(fields::TARGET_ID).and_then(Value::as_str) == Some(target.as_str())
                     })
                 })
                 .and_then(|x| x.get("id").and_then(Value::as_str))
@@ -225,7 +226,7 @@ pub fn pend(cx: &Cx, a: &Args) -> Result<Outcome> {
     match (a.get("ticket"), a.get("person"), a.get("party")) {
         (Some(t), None, None) => {
             m.insert("reason_type".into(), json!("ticket"));
-            m.insert("target_id".into(), json!(key(Some(&t.to_string()))?));
+            m.insert(fields::TARGET_ID.into(), json!(key(Some(&t.to_string()))?));
         }
         (None, Some(p), None) => {
             m.insert("reason_type".into(), json!("person"));
@@ -418,7 +419,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
         a,
         &[
             "from",
-            "status",
+            cli::STATUS,
             "pr",
             "commit",
             "worktree",
@@ -435,8 +436,8 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
     let verb = need(a, 2, "the verb (add, update, rm, checkout)")?.as_str();
     let name = need(a, 3, "the branch name")?;
     let mut m = obj(&[(fields::TICKET_ID, json!(k))]);
-    let status_ok = ["baseline", "open", "merged", "stale", "archived"];
-    if let Some(s) = a.get("status") {
+    let status_ok = BranchStatus::names();
+    if let Some(s) = a.get(cli::STATUS) {
         if !status_ok.contains(&s) {
             return Err(KitError::User(format!(
                 "--status is one of: {}",

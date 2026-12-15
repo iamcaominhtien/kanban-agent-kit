@@ -4,6 +4,7 @@
 
 pub mod args;
 mod batch;
+pub mod cli;
 pub mod client;
 pub mod ctx;
 mod docs;
@@ -81,7 +82,15 @@ impl Who {
 
 /// Flags whose value is a text: `--desc -` reads it from standard input (once).
 const TEXT_FLAGS: &[&str] = &[
-    "desc", "steps", "expected", "proof", "text", "body", "note", "notes", "title",
+    "desc",
+    "steps",
+    "expected",
+    "proof",
+    "text",
+    "body",
+    "note",
+    "notes",
+    cli::TITLE,
 ];
 
 fn dash_to_stdin(a: &mut Args, stdin: &mut dyn Read) -> Result<()> {
@@ -121,7 +130,7 @@ const COMMANDS: &[&str] = &[
     "show",
     "new",
     "edit",
-    "status",
+    cli::STATUS,
     "start",
     "finish",
     "rm",
@@ -210,7 +219,7 @@ pub fn exec(cx: &ctx::Cx, argv: &[String], stdin: &mut dyn Read) -> Result<Outco
         "show" => tickets::show(cx, &a),
         "new" => tickets::new(cx, &a, stdin),
         "edit" => tickets::edit(cx, &a, stdin),
-        "status" | "start" | "finish" => tickets::status(cx, &a, &cmd),
+        cli::STATUS | "start" | "finish" => tickets::status(cx, &a, &cmd),
         "rm" => tickets::rm(cx, &a),
         "batch" => batch::run(cx, &a, stdin),
         "rel" => misc::rel(cx, &a),

@@ -4,6 +4,7 @@
 //! takes; nothing here decides anything the board decides.
 
 use super::args::Args;
+use super::cli;
 use super::ctx::{key, Cx};
 use super::fields;
 use super::render::compact;
@@ -89,8 +90,9 @@ const TABLE: &[C] = &[
             p("PROJECT", fields::PROJECT_ID, Project, true),
             p("FILE.drawio", "path", Abs, true),
         ],
+        // Each flag is `p(the word typed after --, the key the board takes, kind, required)`.
         flags: &[
-            p("title", fields::TITLE, Str, true),
+            p(cli::TITLE, fields::TITLE, Str, true),
             p("summary", "summary", Str, false),
             p("svg", "svg_path", Abs, false),
         ],
@@ -154,7 +156,7 @@ const TABLE: &[C] = &[
         action: "sketch_create",
         pos: &[p("FILE.png", "path", Abs, true)],
         flags: &[
-            p("title", fields::TITLE, Str, true),
+            p(cli::TITLE, fields::TITLE, Str, true),
             p("owner-kind", "owner_kind", Str, true),
             p("owner", "owner_id", Str, true),
             p("source", "source_path", Abs, false),
@@ -259,7 +261,7 @@ const TABLE: &[C] = &[
         action: "upload",
         pos: &[p("FILE", "path", Abs, true)],
         flags: &[
-            p("page", "page_id", Str, false),
+            p("page", fields::PAGE_ID, Str, false),
             p("ticket", fields::TICKET_ID, Key, false),
             p("alt", "alt", Str, false),
             p("body", "body", Str, false),
@@ -442,7 +444,7 @@ const TABLE: &[C] = &[
         words: "doc comments",
         tool: "docs_read",
         action: "comments",
-        pos: &[p("PAGE", "page_id", Str, true)],
+        pos: &[p("PAGE", fields::PAGE_ID, Str, true)],
         flags: &[p("state", "state", Str, false)],
         yes: false,
         who: false,

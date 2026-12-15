@@ -1,5 +1,6 @@
-//! The closed sets of words the board knows: ticket statuses, types, priorities and the kinds of
-//! link between tickets. Each is an enum, so a word is typed once and a misspelling cannot compile.
+//! The closed sets of words the board knows: ticket statuses, types and priorities, the kinds of
+//! link between tickets, branch statuses and test run results. Each is an enum, so a word is typed
+//! once and a misspelling cannot compile.
 
 /// A closed set of words with a fixed order.
 pub trait Word: Sized + Copy + 'static {
@@ -104,6 +105,33 @@ words! {
         Duplicates => "duplicates",
         /// The first is duplicated by the second.
         DuplicatedBy => "duplicated_by",
+    }
+}
+
+words! {
+    /// Where a branch of a ticket stands.
+    BranchStatus {
+        /// The branch work started from.
+        Baseline => "baseline",
+        /// Being worked on.
+        Open => "open",
+        /// Merged.
+        Merged => "merged",
+        /// Left behind.
+        Stale => "stale",
+        /// Put away.
+        Archived => "archived",
+    }
+}
+
+words! {
+    /// How a test case run ended (the board also knows `pending` and `running`, which the user
+    /// does not record).
+    RunResult {
+        /// The case passed.
+        Pass => "pass",
+        /// The case failed.
+        Fail => "fail",
     }
 }
 
@@ -212,5 +240,18 @@ mod tests {
             ours::<Relation>(),
             board_words("manage_ticket", "relation_type")
         );
+        assert_eq!(
+            ours::<BranchStatus>(),
+            board_words("ticket_branches", "status")
+        );
+        // The board also lists `pending` and `running`; a user records only the two that end a run.
+        let board = board_words("ticket_items", "status");
+        for w in RunResult::names() {
+            assert!(
+                board.iter().any(|b| b == w),
+                "ticket_items has no status {w}"
+            );
+        }
+        assert_eq!(RunResult::names(), ["pass", "fail"]);
     }
 }

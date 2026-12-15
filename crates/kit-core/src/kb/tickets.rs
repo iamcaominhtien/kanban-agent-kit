@@ -1,10 +1,11 @@
 //! Tickets: find, read, create, change, move, delete.
 
 use super::args::Args;
+use super::cli;
 use super::ctx::{key, one_text, Cx};
 use super::fields;
 use super::render::cut;
-use super::words::{Priority, Status, TicketType, Word};
+use super::words::{Priority, RunResult, Status, TicketType, Word};
 use super::Outcome;
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
@@ -106,27 +107,43 @@ pub fn list(cx: &Cx, a: &Args) -> Result<Outcome> {
     check_flags(
         a,
         &[
-            "status", "type", "priority", "parent", "q", "limit", "offset", "pending", "reopened",
-            "all", "json", "full",
+            cli::STATUS,
+            cli::TYPE,
+            cli::PRIORITY,
+            "parent",
+            "q",
+            "limit",
+            "offset",
+            "pending",
+            "reopened",
+            "all",
+            "json",
+            "full",
         ],
     )?;
     let p = cx.project(a.pos.get(1).map(String::as_str))?;
     let mut m = Map::new();
     m.insert(fields::PROJECT_ID.into(), json!(p.id));
-    if let Some(s) = a.get("status") {
-        m.insert(fields::STATUS.into(), json!(one_of::<Status>("status", s)?));
+    if let Some(s) = a.get(cli::STATUS) {
+        m.insert(
+            fields::STATUS.into(),
+            json!(one_of::<Status>(cli::STATUS, s)?),
+        );
     }
-    if let Some(s) = a.get("type") {
-        m.insert(fields::TYPE.into(), json!(one_of::<TicketType>("type", s)?));
+    if let Some(s) = a.get(cli::TYPE) {
+        m.insert(
+            fields::TYPE.into(),
+            json!(one_of::<TicketType>(cli::TYPE, s)?),
+        );
     }
-    if let Some(s) = a.get("priority") {
+    if let Some(s) = a.get(cli::PRIORITY) {
         m.insert(
             fields::PRIORITY.into(),
-            json!(one_of::<Priority>("priority", s)?),
+            json!(one_of::<Priority>(cli::PRIORITY, s)?),
         );
     }
     if let Some(s) = a.get("parent") {
-        m.insert("parent_id".into(), json!(key(Some(&s.to_string()))?));
+        m.insert(fields::PARENT_ID.into(), json!(key(Some(&s.to_string()))?));
     }
     if let Some(s) = a.get("q") {
         m.insert("q".into(), json!(s));
@@ -247,7 +264,7 @@ pub fn show(cx: &Cx, a: &Args) -> Result<Outcome> {
         fields::TYPE,
         fields::PRIORITY,
         "assignee",
-        "parent_id",
+        fields::PARENT_ID,
         "tags",
         "blocked_by",
         "pending",
@@ -285,7 +302,7 @@ fn ref_of(v: &Value) -> String {
     if let Some(s) = v.as_str() {
         return s.to_string();
     }
-    for k in ["id", fields::TICKET_ID, "target_id", "key"] {
+    for k in ["id", fields::TICKET_ID, fields::TARGET_ID, "key"] {
         if let Some(s) = v.get(k).and_then(Value::as_str) {
             return s.to_string();
         }
@@ -323,7 +340,7 @@ pub fn render_ticket(
         str_of(v, fields::TYPE),
         flat(str_of(v, fields::TITLE))
     );
-    if let Some(p) = v.get("parent_id").and_then(Value::as_str) {
+    if let Some(p) = v.get(fields::PARENT_ID).and_then(Value::as_str) {
         head.push_str(&format!(" (in {p})"));
     }
     out.push(head);
@@ -396,7 +413,7 @@ pub fn render_ticket(
             ));
             let bad: Vec<&Value> = tcs
                 .iter()
-                .filter(|t| str_of(t, fields::STATUS) != "pass")
+                .filter(|t| str_of(t, fields::STATUS) != RunResult::Pass.as_str())
                 .collect();
             let cap = if all { bad.len() } else { 10 };
             for t in bad.iter().take(cap) {
@@ -460,7 +477,7 @@ pub fn render_ticket(
                 out.push(format!(
                     "link {} {}",
                     str_of(l, "relation_type"),
-                    str_of(l, "target_id")
+                    str_of(l, fields::TARGET_ID)
                 ));
             }
         }
@@ -468,7 +485,7 @@ pub fn render_ticket(
             for d in a {
                 out.push(format!(
                     "doc {} {}",
-                    str_of(d, "page_id"),
+                    str_of(d, fields::PAGE_ID),
                     cut(str_of(d, fields::TITLE), width)
                 ));
             }
@@ -493,8 +510,21 @@ pub fn new(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     check_flags(
         a,
         &[
-            "type", "priority", "desc", "file", "parent", "status", "estimate", "due", "start",
-            "tag", "assignee", "ac", "dry-run", "json", "full",
+            cli::TYPE,
+            cli::PRIORITY,
+            "desc",
+            "file",
+            "parent",
+            cli::STATUS,
+            "estimate",
+            "due",
+            "start",
+            "tag",
+            "assignee",
+            "ac",
+            "dry-run",
+            "json",
+            "full",
         ],
     )?;
     let p = cx.project(a.pos.get(1).map(String::as_str))?;
@@ -511,17 +541,23 @@ pub fn new(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     m.insert(fields::ACTION.into(), json!("create"));
     m.insert(fields::PROJECT_ID.into(), json!(p.id));
     m.insert(fields::TITLE.into(), json!(title));
-    if let Some(t) = a.get("type") {
-        m.insert(fields::TYPE.into(), json!(one_of::<TicketType>("type", t)?));
-    }
-    if let Some(t) = a.get("priority") {
+    if let Some(t) = a.get(cli::TYPE) {
         m.insert(
-            fields::PRIORITY.into(),
-            json!(one_of::<Priority>("priority", t)?),
+            fields::TYPE.into(),
+            json!(one_of::<TicketType>(cli::TYPE, t)?),
         );
     }
-    if let Some(t) = a.get("status") {
-        m.insert(fields::STATUS.into(), json!(one_of::<Status>("status", t)?));
+    if let Some(t) = a.get(cli::PRIORITY) {
+        m.insert(
+            fields::PRIORITY.into(),
+            json!(one_of::<Priority>(cli::PRIORITY, t)?),
+        );
+    }
+    if let Some(t) = a.get(cli::STATUS) {
+        m.insert(
+            fields::STATUS.into(),
+            json!(one_of::<Status>(cli::STATUS, t)?),
+        );
     }
     if a.has("file") && a.has("desc") {
         return Err(KitError::User(
@@ -543,7 +579,7 @@ pub fn new(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
         );
     }
     if let Some(p) = a.get("parent") {
-        m.insert("parent_id".into(), json!(key(Some(&p.to_string()))?));
+        m.insert(fields::PARENT_ID.into(), json!(key(Some(&p.to_string()))?));
     }
     if let Some(e) = a.get("estimate") {
         m.insert(
@@ -599,13 +635,13 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     check_flags(
         a,
         &[
-            "title",
+            cli::TITLE,
             "desc",
             "file",
             "append-desc",
-            "type",
-            "priority",
-            "status",
+            cli::TYPE,
+            cli::PRIORITY,
+            cli::STATUS,
             "tags",
             "assignee",
             "estimate",
@@ -622,7 +658,7 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     let mut m = Map::new();
     m.insert(fields::ACTION.into(), json!("update"));
     m.insert(fields::TICKET_ID.into(), json!(k));
-    if let Some(t) = a.get("title") {
+    if let Some(t) = a.get(cli::TITLE) {
         m.insert(fields::TITLE.into(), json!(t));
     }
     if ["file", "desc", "append-desc"]
@@ -663,16 +699,19 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             }),
         );
     }
-    if let Some(t) = a.get("type") {
-        m.insert(fields::TYPE.into(), json!(one_of::<TicketType>("type", t)?));
-    }
-    if let Some(t) = a.get("priority") {
+    if let Some(t) = a.get(cli::TYPE) {
         m.insert(
-            fields::PRIORITY.into(),
-            json!(one_of::<Priority>("priority", t)?),
+            fields::TYPE.into(),
+            json!(one_of::<TicketType>(cli::TYPE, t)?),
         );
     }
-    if let Some(s) = a.get("status") {
+    if let Some(t) = a.get(cli::PRIORITY) {
+        m.insert(
+            fields::PRIORITY.into(),
+            json!(one_of::<Priority>(cli::PRIORITY, t)?),
+        );
+    }
+    if let Some(s) = a.get(cli::STATUS) {
         status_into(&mut m, s, a)?;
     }
     if let Some(t) = a.get("tags") {
@@ -689,7 +728,7 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
         ("assignee", "assignee"),
         ("due", "due_date"),
         ("start", "start_date"),
-        ("parent", "parent_id"),
+        ("parent", fields::PARENT_ID),
     ] {
         if let Some(v) = a.get(flag) {
             let val = if flag == "parent" {
@@ -713,7 +752,7 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             "estimate",
             "due_date",
             "start_date",
-            "parent_id",
+            fields::PARENT_ID,
             "assignee",
             "repo_path",
             "wont_do_reason",
@@ -723,7 +762,7 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             .map(|x| match x.trim() {
                 "due" => "due_date".to_string(),
                 "start" => "start_date".to_string(),
-                "parent" => "parent_id".to_string(),
+                "parent" => fields::PARENT_ID.to_string(),
                 other => other.to_string(),
             })
             .collect();
@@ -752,7 +791,7 @@ pub fn edit(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
 }
 
 fn status_into(m: &mut Map<String, Value>, s: &str, a: &Args) -> Result<()> {
-    let s = one_of::<Status>("status", s)?;
+    let s = one_of::<Status>(cli::STATUS, s)?;
     if s == Status::Done.as_str() && !a.has("force") {
         return Err(KitError::User(
             "the user closes tickets: use `finish` (review) and say what is left; `--force` if you are the user".into(),
