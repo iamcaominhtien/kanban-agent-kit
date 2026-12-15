@@ -157,6 +157,8 @@ mod tests {
         round_trip::<TicketType>();
         round_trip::<Priority>();
         round_trip::<Relation>();
+        round_trip::<BranchStatus>();
+        round_trip::<RunResult>();
     }
 
     #[test]
