@@ -1,12 +1,33 @@
-# Kanban Agent Kit
+<!-- logo: put <p align="center"><img ...></p> here -->
+<h1 align="center">kanban-kit</h1>
 
-`kanban-kit`: a terminal tool (CLI and TUI) for [Claude Code](https://claude.com/claude-code) that shows what a session loads at the start (plugins, MCP servers, skills, agents, desktop-app tools, built-in tools) and switches each one on or off, for you or for one project. It also installs context-saving skills, subagents and hooks, and works a [Kanban Board MCP](https://github.com/iamcaominhtien/kanban-board-mcp) board with short commands (`kanban-kit kb`).
+---
+
+<p align="center"><b>See what Claude Code loads at the start of a session, and switch it on or off.</b></p>
+
+<p align="center">
+  <a href="https://github.com/iamcaominhtien/kanban-agent-kit/releases"><img alt="release" src="https://img.shields.io/github/v/release/iamcaominhtien/kanban-agent-kit"></a>
+  <a href="https://github.com/iamcaominhtien/kanban-agent-kit/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/iamcaominhtien/kanban-agent-kit/ci.yml"></a>
+  <a href="https://www.npmjs.com/package/kanban-kit"><img alt="npm" src="https://img.shields.io/npm/v/kanban-kit"></a>
+  <a href="https://github.com/iamcaominhtien/kanban-agent-kit/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/iamcaominhtien/kanban-agent-kit"></a>
+</p>
+
+`kanban-kit` is a terminal tool (CLI and TUI) for [Claude Code](https://claude.com/claude-code).
+
+- It shows what a session loads at the start: plugins, MCP servers, skills, agents, desktop-app tools and built-in tools.
+- It switches each of them on or off, for you or for one project.
+- It installs skills, subagents, rules and hooks that save context.
+- It reads your session transcripts for tokens and cost (`usage`).
+- It works a [Kanban Board MCP](https://github.com/iamcaominhtien/kanban-board-mcp) board with short commands (`kb`).
 
 > **Status:** early. Claude Code is the only supported agent. Codex, Antigravity and others are plans only; the bundle sources in `bundles/` are plain text so versions for them can be generated later.
 
 ## Why
 
-A fresh Claude Code session spent about 87k tokens on what is loaded at start, about half of it MCP servers, plugins and desktop tools (measured from Claude Code's own session transcripts, see `docs/research/`). `kanban-kit` shows that and lets you cut it.
+- In one measured session of the Claude Code desktop app, the first request was 80,380 tokens.
+- About 4 in 10 of them came from MCP servers and desktop tools: tool schemas 30%, server instructions 8%.
+- The numbers come from Claude Code's own transcripts: [docs/research/06-first-request-breakdown.md](docs/research/06-first-request-breakdown.md).
+- `kanban-kit` shows that cost per piece and lets you cut it.
 
 ## Install
 
@@ -15,7 +36,9 @@ npm i -g kanban-kit      # macOS (arm64, x64), Linux x64, Windows x64; needs Nod
 npx kanban-kit tui       # or just try it, without installing
 ```
 
-Install it with `-g` before `kanban-kit install` adds a hook: `npx` keeps the binary in a cache it cleans, and `install` refuses to name a binary there. Without Node: download the archive for your system from the [releases](https://github.com/iamcaominhtien/kanban-agent-kit/releases) (a Windows archive comes with the first release after the Windows build is merged), or `cargo build --release` (`target/release/kanban-kit`).
+- Install with `-g` before `kanban-kit install` adds a Claude Code hook (a command Claude Code runs on an event). `npx` keeps the binary in a cache it cleans, and `install` refuses to name a binary there.
+- Without Node: download the archive for your system from the [releases](https://github.com/iamcaominhtien/kanban-agent-kit/releases), or run `cargo build --release` (`target/release/kanban-kit`).
+- The usage window (`kanban-kit app`) is a separate program, `kanban-kit-app`. The release archives and the npm package do not ship it yet. Build it with `cargo build --release -p kit-app` and put it next to `kanban-kit` or on `PATH`.
 
 ## Use
 
@@ -23,6 +46,7 @@ Install it with `-g` before `kanban-kit install` adds a hook: `npx` keeps the bi
 kanban-kit tui                                       # the interactive screen (most people only need this)
 kanban-kit list --scope project                      # what is on, with estimated tokens
 kanban-kit disable plugin flow@flow --scope project  # turn one piece off for this project
+kanban-kit usage report --by model                   # tokens and cost per model, from your transcripts
 kanban-kit bundles                                   # what the kit can install
 kanban-kit install lean-agents --scope user          # install a bundle
 kanban-kit doctor                                    # check the kit's own records
@@ -30,32 +54,53 @@ kanban-kit doctor                                    # check the kit's own recor
 
 | Command | What it does |
 |---|---|
+| `tui` | The interactive screen; the default when you run `kanban-kit` in a terminal |
 | `list`, `status`, `context` | What is on, how big the start context is, and what it would be after a change |
 | `enable` / `disable KIND NAME` | Plugins, MCP servers, skills, agents, connectors, desktop tools, built-in tools |
 | `bundles`, `install`, `uninstall` | Skills, agents, rules and hooks the kit ships |
 | `agent`, `subagent-model`, `limits` | Subagent models, deny lists and per-session caps (user or project) |
 | `kanban skill` / `kanban mcp`, `kb` | Work a Kanban board by skill + CLI or by MCP |
 | `memory`, `doctor` | Your CLAUDE.md files; the kit's records |
-| `setups`, `jobs`, `inbox` | Small reversible flows (a git hook, a job), jobs that run by themselves with a budget and a history, and an inbox of proposals the learner makes from your finished sessions, for you to approve one by one |
-| `wiki` | A catalog of your documents, a search that ignores diacritics, and short pages a model distills from them with a passage from the document checked for every sentence (`wiki catalog`, `search`, `distill`, `undo`) |
+| `setups`, `jobs`, `inbox` | Small reversible flows (a git hook, a job), jobs that run by themselves with a budget and a history, and an inbox of proposals for you to approve one by one |
+| `wiki` | A catalog of your documents, a search that ignores diacritics, and short pages a model distills from them (`wiki catalog`, `search`, `distill`, `undo`) |
+| `usage` | Tokens and cost from your transcripts: `sessions`, `report`, `loaded`, `insights`, `context`, `ai` |
+| `app` | Opens the usage window (`kanban-kit-app`, see Install) |
 
-`--scope user|project` (default project), `--shared`, `--dry-run`, `--json`. Every command, flag and the TUI keys: [docs/usage.md](docs/usage.md).
+- Flags: `--scope user|project` (default project), `--shared`, `--dry-run`, `--json`.
+- Every command, flag and TUI key: [docs/usage.md](docs/usage.md).
 
 ## Bundles
 
-- **`kanban-ticket`**: a skill that calls `kanban-kit kb`, instead of loading the MCP server's instructions and tool schemas.
-- **`lean-agents`**: subagents (test runner, tester, adviser, explorer), skills (`kk-ship`, `kk-no-slop`, `kk-delegate`, `kk-verify`, `kk-breakdown`, which breaks a ticket whose outcome, criteria and scope are known into a story with child tickets or one task with sub-tasks, each written so a newcomer can build it (steps, examples, edge cases, diagrams and data where they help), has an adviser review the plan, and ships it with `kk-ship` if you agree, each child of a story in a session of its own; `kk-idea`, which agrees a brief with you (what the result is for, your fixed constraints, your bar), then develops the idea into a researched, debated report; two runs of the bundle 2.1 text on sonnet cost 3.09 and 2.59 USD each (about 4.5 and 7 minutes), the current text is not measured; an earlier draft cost 1.08 to 2.17 USD) and a rule file, so work that floods the context runs in a clean one. Whether it saves tokens is not measured: `docs/research/10-lean-agents-trials.md`.
-- **`limit-agents`**: hooks that cap parallel subagents per session and per model. They never block your work because of their own error.
+`kanban-kit bundles` lists them; `kanban-kit install NAME` installs one.
 
-Three options aimed at an agent that asks permission to finish its own work. All are **off until you switch them on** (`kanban-kit install <name> --scope user`, or the Bundles tab), and none of them is proven to change the agent's behaviour: [the research](docs/research/11-finish-your-own-work.md).
+**Work the board**
 
-- **`finish-rule`**: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, real choices and facts only you have, and to show evidence per requirement before it says a task is done.
-- **`ownership`**: a rule file with one sentence that makes the agent act as owner of the codebase. Anthropic reports that this changes behaviour (duplicated code is combined, extra tests and notes appear, summaries can miss small changes). At user scope it applies to every project. Your instructions and rules files still come first.
-- **`end-check`**: a `Stop` hook of kind `prompt`. After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work that was already part of the task (3 of 9 in a small test of version 1.0.0; 4 of 4 normal endings let through). It adds one extra model call and up to 30 seconds per reply, at user scope runs in every session (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
+- `kanban-ticket`: a skill that calls `kanban-kit kb`, instead of loading the MCP server's instructions and tool schemas.
 
-One option aimed at test runs that cost time and prove nothing new. It is **off until you switch it on** (`kanban-kit install test-scope --scope user`), and not proven to change the agent's behaviour.
+**Keep big runs out of the main context**
 
-- **`test-scope`**: a rule file that tells the agent to run the tests of what it changed, none after a changelog or docs edit, and not to repeat a green run when nothing changed since; the whole suite is left to CI, or run once at the end.
+- `lean-agents`: five subagents, six skills and a rule, so work that floods the context runs in a clean one.
+  - Subagents: a test runner, a test writer, a test executor, an adviser, an explorer.
+  - Skills: `kk-ship`, `kk-delegate`, `kk-verify`, `kk-no-slop`, `kk-breakdown`, `kk-idea`.
+  - Whether it saves tokens is not measured: [docs/research/10-lean-agents-trials.md](docs/research/10-lean-agents-trials.md).
+- `limit-agents`: hooks that cap parallel subagents per session and per model (`kanban-kit limits`). They never block your work because of their own error.
+
+**Run by themselves**
+
+- `session-tick`: when a session opens, starts your jobs that are set to run then (at most once a day each, in the background) and says how many proposals wait in the inbox. Nothing runs until you install it and enable a job.
+- `kk-setup`: a skill you start yourself (`/kk-setup`). It turns a pain point into a setup file (a note, a git hook, a job), or says plainly that it cannot.
+
+**Rules for an agent that asks permission to finish its own work**
+
+- All four are **off until you switch them on** (`kanban-kit install NAME --scope user`, or the Bundles tab). None is proven to change the agent's behaviour: [docs/research/11-finish-your-own-work.md](docs/research/11-finish-your-own-work.md).
+- `finish-rule`: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, real choices and facts only you have, and to show evidence per requirement before it says a task is done.
+- `ownership`: a rule file with one sentence that makes the agent act as owner of the codebase.
+  - Anthropic reports that this changes behaviour: duplicated code is combined, extra tests and notes appear, summaries can miss small changes.
+  - At user scope it applies to every project. Your instructions and rules files still come first.
+- `end-check`: a `Stop` hook of kind `prompt`. After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work that was already part of the task.
+  - In a small test of version 1.0.0 it caught 3 of 9 such endings and let 4 of 4 normal endings through.
+  - It adds one model call and up to 30 seconds per reply, runs in every session at user scope (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
+- `test-scope`: a rule file that tells the agent to run the tests of what it changed, none after a changelog or docs edit, and not to repeat a green run when nothing changed since. The whole suite is left to CI, or run once at the end.
 
 ## Safety
 
@@ -63,6 +108,22 @@ One option aimed at test runs that cost time and prove nothing new. It is **off 
 - Files it did not write are never overwritten or removed. Invalid JSON and read-only files are refused.
 - Claude Code rewrites `~/.claude.json` itself: a change made while `claude` runs can be overwritten.
 - Windows: the tests pass in CI, but how Claude Code runs the kit's hook command there is not verified.
+
+## Develop
+
+- The checks CI runs on Linux, macOS and Windows for every pull request:
+
+  ```bash
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+  cargo clippy --workspace --locked -- -D missing_docs -D clippy::missing_docs_in_private_items
+  cargo test --workspace --locked
+  python3 -m unittest discover -s tools -p 'test_*.py'
+  ```
+
+- Every function, type, field and module has a one-line doc comment; the second clippy command keeps it that way.
+- If you use Claude Code here, two hooks in `.claude/settings.json` run `rustfmt` after each edit of a `.rs` file and one `cargo clippy` check when a reply that edited Rust ends. Switch them off with `KANBAN_KIT_RUST_HOOKS=0`.
+- Commit and pull request rules, and the release flow: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## More
 
