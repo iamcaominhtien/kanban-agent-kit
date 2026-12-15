@@ -348,7 +348,8 @@ pub fn short_model(m: &str) -> String {
     }
 }
 
-/// The name of a project: the last folder of its working directory, else of its transcripts folder.
+/// The name of a project: the last folder of its working directory (of the repository, for a
+/// Claude worktree), else of its transcripts folder.
 pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
     let from = |p: &str| {
         p.trim_end_matches(['/', '\\'])
@@ -357,7 +358,13 @@ pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
             .unwrap_or("")
             .to_string()
     };
-    match cwd.map(from).filter(|n| !n.is_empty()) {
+    // a Claude worktree `<repo>/.claude/worktrees/<name>` belongs to its repository, as in
+    // `kanban-kit usage report --by project` (`report::project_key`)
+    let repo = cwd.map(|c| match c.find("/.claude/worktrees/") {
+        Some(i) if i > 0 => &c[..i],
+        _ => c,
+    });
+    match repo.map(from).filter(|n| !n.is_empty()) {
         Some(n) => n,
         // the folder name encodes the path with `-` for `/`: it cannot be turned back into a name
         // (`my-app` and `my/app` look alike), so it is shown as it is
