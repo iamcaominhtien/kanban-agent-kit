@@ -292,7 +292,7 @@ pub fn match_elements(board: &[Element], app: &[Element]) -> Report {
             Kind::Box => (0..app.len())
                 .find(|&k| free(k) && app[k].text.is_none() && box_ok(b, &app[k]))
                 .map(|k| vec![k]),
-            Kind::Bare => Some(Vec::new()).filter(|_| app.iter().any(|a| rect_ok(b, a))),
+            Kind::Bare => app.iter().any(|a| rect_ok(b, a)).then(Vec::new),
         };
         if let Some(ks) = pick {
             for k in ks {
