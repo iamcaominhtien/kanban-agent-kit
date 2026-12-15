@@ -285,7 +285,9 @@ def run(name, shot_dir, regions=(), design=DESIGN, out=print):
     count_ok = len(app_cards) == len(cards)
     lowest, label = ink_score(board, app, cards)
     out(f"{name} whole={whole:.3f}")
-    out(f"{name} cards matched={matched}/{len(cards)} (app drew {len(app_cards)})")
+    out(f"{name} cards matched={matched}/{len(cards)}")
+    if not count_ok:
+        out(f"{name} app drew {len(app_cards)} cards, the board has {len(cards)}")
     out(f"{name} ink={lowest:.3f} ({label})")
     write_pictures(name, shot_dir, board, app, missed, extra)
     ok = whole >= PASS_LIMIT and matched == len(cards) and count_ok

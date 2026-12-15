@@ -132,6 +132,9 @@ class CompareTests(unittest.TestCase):
         code, out, _ = self.shot("Overview", cards=near).run()
         self.assertEqual(code, 0, out)
         self.assertIn(f"cards matched={len(cards)}/{len(cards)}", out)
+        # The contract line is exactly `NAME cards matched=K/N`: no suffix when the counts agree.
+        self.assertIn(f"Overview cards matched={len(cards)}/{len(cards)}\n", out + "\n")
+        self.assertNotIn("app drew", out)
 
     def test_extra_card_fails(self):
         cards = self.cards_of("Overview")
