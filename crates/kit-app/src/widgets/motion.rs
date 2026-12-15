@@ -25,8 +25,26 @@ pub fn bezier_out(t: f32) -> f32 {
     at((lo + hi) / 2.0, P1.1, P2.1)
 }
 
-/// 0..1 progress toward `on` over `seconds`, eased like the stylesheet.
+fn reduce_id() -> Id {
+    Id::unique("reduce-motion")
+}
+
+/// Turn reduced motion on or off for every widget (the app copies `Settings.reduce_motion` here
+/// each frame).
+pub fn set_reduced(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(reduce_id(), on));
+}
+
+pub fn reduced(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(reduce_id()))
+        .unwrap_or(false)
+}
+
+/// 0..1 progress toward `on` over `seconds`, eased like the stylesheet; at once when motion is reduced.
 pub fn ease_bool(ui: &Ui, id: Id, on: bool, seconds: f32) -> f32 {
+    if reduced(ui.ctx()) {
+        return if on { 1.0 } else { 0.0 };
+    }
     ui.ctx()
         .animate_bool_with_time_and_easing(id, on, seconds, bezier_out)
 }
@@ -87,6 +105,27 @@ mod tests {
             |i: &image::RgbaImage| i.pixels().filter(|p| p.0[..3] == [139, 114, 255]).count();
         assert!(ring(&with) > 200, "ring pixels {}", ring(&with));
         assert_eq!(ring(&without), 0);
+    }
+
+    #[test]
+    fn reduced_motion_is_instant_for_press_offsets_and_switch() {
+        use crate::testing;
+        testing::with_ui(|ui| {
+            set_reduced(ui.ctx(), true);
+            assert!(reduced(ui.ctx()));
+            let id = Id::unique("p");
+            assert_eq!(
+                crate::widgets::press_offsets(ui, id, true, false, 4.0),
+                (-1.0, 5.0)
+            );
+            assert_eq!(
+                crate::widgets::press_offsets(ui, id, true, true, 4.0),
+                (4.0, 0.0)
+            );
+            assert_eq!(ease_bool(ui, id, true, 1.0), 1.0);
+            set_reduced(ui.ctx(), false);
+            assert_ne!(ease_bool(ui, Id::unique("q"), true, 1.0), 0.5);
+        });
     }
 
     #[test]

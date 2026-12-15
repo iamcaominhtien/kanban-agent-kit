@@ -293,15 +293,23 @@ def run(name, shot_dir, regions=(), design=DESIGN, out=print):
     return 0 if ok else 1
 
 
+class _Parser(argparse.ArgumentParser):
+    """Argument mistakes are usage errors of this tool (exit 2) that say what is accepted."""
+
+    def error(self, message):
+        allowed = " and ".join(",".join(map(str, r)) for r in ALLOWED_REGIONS)
+        raise UsageError(f"{message} (usage: NAME DIR [--region=x,y,w,h]; the only regions accepted are {allowed})")
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Compare a screen of the usage app with its design board.")
+    ap = _Parser(description="Compare a screen of the usage app with its design board.")
     ap.add_argument("name", nargs="?")
     ap.add_argument("dir", nargs="?")
     ap.add_argument("--region", action="append", default=[], help="x,y,w,h; only the two shell regions")
     ap.add_argument("--check-manifest", action="store_true", help="verify the sha256 of the board files")
     ap.add_argument("--check-src", action="store_true", help="fail if the app source mentions the board folder")
-    args = ap.parse_args(argv)
     try:
+        args = ap.parse_args(argv)
         if args.check_manifest:
             bad = check_manifest()
             for b in bad:
@@ -315,7 +323,7 @@ def main(argv=None):
             print("no board read OK" if not hits else "no board read FAIL")
             return 1 if hits else 0
         if not args.name or not args.dir:
-            raise UsageError("usage: design_compare.py NAME DIR [--region x,y,w,h]")
+            ap.error("NAME and DIR are required")
         regions = [parse_region(r) for r in args.region]
         return run(args.name, args.dir, regions)
     except UsageError as e:

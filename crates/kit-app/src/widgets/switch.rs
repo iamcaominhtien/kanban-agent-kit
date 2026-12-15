@@ -22,7 +22,7 @@ pub fn draw(
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool_with_time(id, *on, 0.09);
+    let t = super::motion::ease_bool(ui, id, *on, theme::PRESS_SECONDS);
     let fill = if *on { theme::MINT } else { theme::BG_MUTED };
     paint_box(ui, rect, fill, theme::BORDER_BASE, theme::RADIUS_PILL, 0.0);
     let c = egui::pos2(rect.min.x + 2.0 + 2.0 + 9.0 + 20.0 * t, rect.center().y);

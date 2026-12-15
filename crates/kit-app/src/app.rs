@@ -92,6 +92,7 @@ impl App {
     /// Draw the whole frame into `ui` (its rectangle is the window, 1440 x 810 for a board).
     pub fn draw(&mut self, ui: &mut Ui) {
         let frame = ui.ctx().content_rect();
+        crate::widgets::motion::set_reduced(ui.ctx(), self.state.settings.reduce_motion);
         crate::widgets::motion::track_focus_source(ui);
         self.keys(ui);
         ui.painter().rect_filled(frame, 0.0, theme::BG_CANVAS);
@@ -545,6 +546,15 @@ mod tests {
             focused.is_some(),
             "Tab moved the keyboard focus onto a control"
         );
+    }
+
+    #[test]
+    fn the_reduce_motion_setting_reaches_the_widgets() {
+        let mut h = testing::app_harness(Route::Overview);
+        assert!(!crate::widgets::motion::reduced(&h.ctx));
+        h.state_mut().state.settings.reduce_motion = true;
+        h.run();
+        assert!(crate::widgets::motion::reduced(&h.ctx));
     }
 
     #[test]

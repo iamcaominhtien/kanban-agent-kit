@@ -204,6 +204,14 @@ class CompareTests(unittest.TestCase):
             self.assertIn("0,0,1440,100", err)
             self.assertIn("0,0,240,810", err)
 
+    def test_argument_mistakes_exit_2_and_name_the_regions(self):
+        for argv in (["Overview", tempfile.gettempdir(), "--region"], ["Overview", tempfile.gettempdir(), "--bogus"], ["--region=1,2,3,4"]):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code = dc.main(argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("0,0,1440,100", err.getvalue())
+
     def test_the_limit_is_inclusive_and_exact(self):
         # 2880 tiles: 288 wrong is exactly 0.90 and passes; 289 wrong is 0.8997, prints 0.900 and fails
         board = board_array("Overview")

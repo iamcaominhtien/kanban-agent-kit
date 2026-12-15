@@ -15,7 +15,7 @@ pub const GROW_SECONDS: f32 = 0.8;
 
 /// Animated 0..1 progress of a growth animation that starts when the widget first draws.
 pub fn grow(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug, reduce_motion: bool) -> f32 {
-    if reduce_motion {
+    if reduce_motion || super::motion::reduced(ui.ctx()) {
         return 1.0;
     }
     let id = Id::unique(("grow", id));
