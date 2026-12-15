@@ -704,3 +704,78 @@ fn overview_the_real_binary_draws_fixtures_and_an_empty_folder() {
     // nothing was written under the fake HOME's .claude
     assert!(!home.join(".claude").exists());
 }
+
+#[test]
+fn overview_a_transcript_without_readable_records_is_the_empty_state_not_nonsense() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("-x");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("a.jsonl"), b"not json\n\0\n").unwrap();
+    let d = overview::load_from(&sources(dir.path(), false));
+    assert!(d.empty, "{d:?}");
+}
+
+#[test]
+fn overview_a_running_session_today_counts_for_the_streak() {
+    let mut src = sources(&fixtures(), false);
+    let idx = {
+        let mut i = kit_usage::index::Index {
+            version: kit_usage::index::INDEX_VERSION,
+            ..Default::default()
+        };
+        i.refresh(&src.projects).unwrap();
+        i
+    };
+    let newest = idx
+        .files
+        .values()
+        .filter(|e| !e.agg.is_subagent)
+        .filter_map(|e| e.agg.last_ts.clone())
+        .max()
+        .unwrap();
+    src.now = kit_core::timeutil::parse_iso(&newest).unwrap() + 10;
+    let d = overview::load_from(&src);
+    assert!(d.running_note);
+    assert!(
+        d.streak.is_some_and(|n| n >= 1),
+        "a running session is today's activity: {:?}",
+        d.streak
+    );
+}
+
+#[test]
+fn overview_a_long_agent_name_ends_in_an_ellipsis_before_the_status_pill() {
+    let agents = vec![Agent {
+        icon: "agent-main".into(),
+        name: "x".repeat(160),
+        status: Status::Running,
+    }];
+    let list = draw_data(&Data { agents, ..base() });
+    let name = list
+        .iter()
+        .find(|e| e.kind == "text" && e.text.as_deref().is_some_and(|t| t.starts_with("xxx")))
+        .expect("the name");
+    assert!(name.text.as_deref().unwrap().ends_with('…'));
+    let pill = list
+        .iter()
+        .find(|e| e.kind == "pill" && e.text.as_deref() == Some("Đang chạy"))
+        .unwrap();
+    assert!(name.x + name.w <= pill.x, "{name:?} reaches {pill:?}");
+}
+
+#[test]
+fn overview_tab_gives_the_tiles_a_focus_ring_path() {
+    // keyboard: Tab reaches a tile and Enter opens it
+    let mut h = sample_harness();
+    for _ in 0..12 {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+    }
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_ne!(
+        h.state().state.route,
+        Route::Overview,
+        "Tab then Enter opened something"
+    );
+}

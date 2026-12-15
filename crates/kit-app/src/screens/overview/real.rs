@@ -151,6 +151,9 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
     let rows: Vec<_> = report::sessions(idx, &now, 120)
         .into_iter()
         .filter(|r| src.include_sandbox || !r.sandbox)
+        // a transcript with no readable usage is not a session of the week (the CLI says
+        // "no transcripts found" for it)
+        .filter(|r| r.tokens.total() > 0 || r.running)
         .collect();
     if rows.is_empty() {
         return Data {
@@ -234,7 +237,8 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
         None
     } else {
         let yesterday = add_days(&today, -1).unwrap_or_default();
-        let start = if active.contains(today.as_str()) {
+        // a session that runs now makes today an active day
+        let start = if active.contains(today.as_str()) || excluded > 0 {
             Some(today.clone())
         } else if active.contains(yesterday.as_str()) {
             Some(yesterday)
@@ -243,7 +247,7 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
         };
         start.map(|mut d| {
             let mut n = 0u32;
-            while active.contains(d.as_str()) {
+            while active.contains(d.as_str()) || (excluded > 0 && d == today) {
                 n += 1;
                 match add_days(&d, -1) {
                     Some(p) => d = p,

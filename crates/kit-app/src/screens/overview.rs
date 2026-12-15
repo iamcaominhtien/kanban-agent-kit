@@ -435,6 +435,7 @@ pub fn draw(ui: &mut Ui, data: &Data, content: Rect) -> Option<Route> {
             .fill(fill)
             .clickable()
             .show(ui, id.to_string(), rect);
+        motion::focus_ring(ui, &resp, rect, theme::RADIUS_LG);
         let (shift, lift_shadow) = press_offsets(
             ui,
             Id::unique(("overview-lift", id)),
@@ -566,11 +567,12 @@ fn tokens_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
         let tw = text::width(ui, label, &theme::T_BODY_SM);
         let sw = 12.0 + space + tw;
         let dot = Rect::from_min_size(egui::pos2(lx, legend_y + 4.0), vec2(12.0, 12.0));
+        // the 1 px border sits inside the 12 px box, as on the board
         ui.painter().circle(
             dot.center(),
-            6.0,
+            5.5,
             color,
-            theme::ink_stroke(theme::BORDER_THIN),
+            theme::ink_stroke(crate::widgets::snap_border(theme::BORDER_THIN)),
         );
         rec_box("shape", dot, Some(color), theme::BORDER_THIN, 6.0, 0.0);
         span_text(
@@ -960,12 +962,37 @@ fn cache_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     );
 }
 
+fn status_label(status: Status) -> &'static str {
+    match status {
+        Status::Running => "Đang chạy",
+        Status::Done => "Xong",
+        Status::Failed => "Lỗi",
+    }
+}
+
+/// `s` cut to fit `max_w` px, ending in `…` when it had to be cut.
+pub fn fit(ui: &Ui, s: &str, style: &TextStyle, max_w: f32) -> String {
+    if text::width(ui, s, style) <= max_w {
+        return s.to_string();
+    }
+    let mut chars: Vec<char> = s.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let cut: String = chars.iter().collect::<String>() + "…";
+        if text::width(ui, &cut, style) <= max_w {
+            return cut;
+        }
+    }
+    "…".to_string()
+}
+
 fn agent_pill(ui: &Ui, right: f32, y: f32, status: Status) {
-    let (label, tone) = match status {
-        Status::Running => ("Đang chạy", pill::Tone::Info),
-        Status::Done => ("Xong", pill::Tone::Success),
-        Status::Failed => ("Lỗi", pill::Tone::Danger),
+    let tone = match status {
+        Status::Running => pill::Tone::Info,
+        Status::Done => pill::Tone::Success,
+        Status::Failed => pill::Tone::Danger,
     };
+    let label = status_label(status);
     let w = pill::width(ui, label, true).round();
     let rect = pill::draw(ui, egui::pos2(right - w, y), label, tone, true);
     // the pill widget paints its dot; the board lists it as a box of its own
@@ -1007,10 +1034,13 @@ fn agents_card(ui: &mut Ui, d: &Data, r: Rect) {
             Rect::from_min_size(egui::pos2(x, row + 5.0), vec2(24.0, 24.0)),
             ic,
         );
+        // the name stops 10 px before the status pill; a longer one ends in an ellipsis
+        let pill_w = pill::width(ui, status_label(*status), true).round();
+        let name = fit(ui, name, &T_MONO_14, right - pill_w - 10.0 - (x + 34.0));
         text::left(
             ui,
             egui::pos2(x + 34.0, row + 5.0),
-            name,
+            &name,
             &T_MONO_14,
             theme::INK,
         );
@@ -1204,6 +1234,8 @@ mod tests {
             println!("unmatched: {u}");
         }
         design_test::assert_report("Overview", &report, 0.95);
+        // the rule is 95 per cent; this screen holds itself to all of them
+        assert!(report.unmatched.is_empty(), "{:?}", report.unmatched);
     }
 
     /// Every animation of the board's own markup has its constant here, with the board's duration
