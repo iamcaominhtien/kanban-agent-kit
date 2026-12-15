@@ -48,7 +48,11 @@ pub fn width(ui: &Ui, label: &str, dot: bool) -> f32 {
 
 /// Draw a pill with its top left corner at `pos`; returns its rectangle.
 pub fn draw(ui: &Ui, pos: Pos2, label: &str, tone: Tone, dot: bool) -> Rect {
-    let rect = Rect::from_min_size(pos, egui::vec2(width(ui, label, dot), HEIGHT));
+    // on whole pixels, as Chrome snaps a box (the board's pill starts at x 1315.8, drawn at 1316)
+    let rect = Rect::from_min_size(
+        pos.round(),
+        egui::vec2(width(ui, label, dot).round(), HEIGHT),
+    );
     paint_box(
         ui,
         rect,
@@ -109,6 +113,21 @@ mod tests {
         assert_eq!(p.fill, Some([255, 243, 204]));
         assert_eq!(p.text.as_deref(), Some("Sample data"));
         assert_eq!(record::texts(&list), vec!["Sample data".to_string()]);
+    }
+
+    #[test]
+    fn the_pill_sits_on_whole_pixels() {
+        let list = testing::record_ui(|ui| {
+            draw(
+                ui,
+                egui::pos2(1315.8, 51.0),
+                "Sample data",
+                Tone::Warning,
+                false,
+            );
+        });
+        let p = list.iter().find(|e| e.kind == "pill").unwrap();
+        assert_eq!((p.x.fract(), p.w.fract(), p.y.fract()), (0.0, 0.0, 0.0));
     }
 
     #[test]
