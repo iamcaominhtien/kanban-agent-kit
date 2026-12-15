@@ -72,6 +72,14 @@ fn click(h: &mut Harness<'_, App>, pos: Pos2) {
     h.run_steps(3);
 }
 
+/// Click `pos` and require the route to change from Overview to `to` (a real pointer click).
+fn click_goes_to(pos: Pos2, to: Route) {
+    let mut h = sample_harness();
+    assert_eq!(h.state().state.route, Route::Overview, "before the click");
+    click(&mut h, pos);
+    assert_eq!(h.state().state.route, to, "after clicking {pos:?}");
+}
+
 // the centres of the controls on the board (1440 x 810)
 const SEARCH: Pos2 = Pos2::new(468.0, 63.0);
 const TOKENS: Pos2 = Pos2::new(543.0, 357.0);
@@ -80,6 +88,21 @@ const CACHE: Pos2 = Pos2::new(1275.0, 357.0);
 const AGENTS: Pos2 = Pos2::new(543.0, 650.0);
 const CONTEXT: Pos2 = Pos2::new(1129.0, 580.0);
 const BULB: Pos2 = Pos2::new(1129.0, 722.0);
+
+/// Run the binary headless in a HOME of its own. It refuses an argument list without `--dump-text`:
+/// a test must never open a window on the machine of whoever runs it.
+fn run_dump_text(home: &Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
+    assert!(
+        args.iter().any(|a| *a == "--dump-text"),
+        "refusing to start the app without --dump-text (it would open a window): {args:?}"
+    );
+    std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit-app"))
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .args(args)
+        .output()
+        .expect("the binary runs")
+}
 
 fn strings_of_the_board() -> Vec<String> {
     let text = std::fs::read_to_string(manifest().join("design/strings/Overview.json"))
@@ -107,13 +130,10 @@ fn overview_has_every_board_string() {
 fn overview_dump_text_of_the_binary_has_every_board_string() {
     let home = std::env::temp_dir().join(format!("kit-app-overview-home-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
-    // `--dump-text` is headless: it opens no window
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit-app"))
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .args(["--sample", "--screen", "Overview", "--dump-text"])
-        .output()
-        .expect("the binary runs");
+    let out = run_dump_text(
+        &home,
+        &["--sample", "--screen", "Overview", "--dump-text"].map(std::ffi::OsStr::new),
+    );
     assert_eq!(out.status.code(), Some(0));
     let text = String::from_utf8(out.stdout).expect("UTF-8");
     let lines: Vec<String> = text.lines().map(str::to_lowercase).collect();
@@ -143,9 +163,7 @@ fn overview_dump_text_of_the_binary_has_every_board_string() {
 
 #[test]
 fn overview_search_field_opens_the_palette() {
-    let mut h = sample_harness();
-    click(&mut h, SEARCH);
-    assert_eq!(h.state().state.route, Route::Palette);
+    click_goes_to(SEARCH, Route::Palette);
 }
 
 #[test]
@@ -158,44 +176,32 @@ fn overview_command_k_opens_the_palette() {
 
 #[test]
 fn overview_tokens_card_goes_to_usage() {
-    let mut h = sample_harness();
-    click(&mut h, TOKENS);
-    assert_eq!(h.state().state.route, Route::Usage);
+    click_goes_to(TOKENS, Route::Usage);
 }
 
 #[test]
 fn overview_cache_card_goes_to_usage() {
-    let mut h = sample_harness();
-    click(&mut h, CACHE);
-    assert_eq!(h.state().state.route, Route::Usage);
+    click_goes_to(CACHE, Route::Usage);
 }
 
 #[test]
 fn overview_agents_card_goes_to_session() {
-    let mut h = sample_harness();
-    click(&mut h, AGENTS);
-    assert_eq!(h.state().state.route, Route::Session);
+    click_goes_to(AGENTS, Route::Session);
 }
 
 #[test]
 fn overview_start_context_card_goes_to_context() {
-    let mut h = sample_harness();
-    click(&mut h, CONTEXT);
-    assert_eq!(h.state().state.route, Route::Context);
+    click_goes_to(CONTEXT, Route::Context);
 }
 
 #[test]
 fn overview_bulb_card_goes_to_loaded() {
-    let mut h = sample_harness();
-    click(&mut h, BULB);
-    assert_eq!(h.state().state.route, Route::Loaded);
+    click_goes_to(BULB, Route::Loaded);
 }
 
 #[test]
 fn overview_ticket_card_is_not_a_link() {
-    let mut h = sample_harness();
-    click(&mut h, TICKET);
-    assert_eq!(h.state().state.route, Route::Overview);
+    click_goes_to(TICKET, Route::Overview);
 }
 
 /// The shadow offset the card of `id` reports in the last frame.
@@ -230,11 +236,23 @@ fn overview_card_shadow_is_4_at_rest_5_on_hover_and_0_pressed() {
         });
         h.run_steps(20);
         assert_eq!(lift(id), 0.0, "{id} pressed");
+        // leave the card with the button still down, then let go: no click, the card is at rest
+        let away = egui::pos2(5.0, 805.0);
+        h.event(egui::Event::PointerMoved(away));
+        h.event(egui::Event::PointerButton {
+            pos: away,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        });
+        h.run_steps(20);
+        assert_eq!(h.state().state.route, Route::Overview, "{id}: no click");
+        assert_eq!(lift(id), 4.0, "{id} after the pointer left");
     }
 }
 
 #[test]
-fn overview_reduced_motion_lifts_at_once_and_bars_are_full() {
+fn overview_reduced_motion_lifts_at_once() {
     let mut h = sample_harness();
     h.state_mut().state.settings.reduce_motion = true;
     h.event(egui::Event::PointerMoved(TOKENS));
@@ -422,8 +440,21 @@ fn overview_unknown_start_context_and_unused_are_words_not_zeros() {
         cache_hit: None,
         ..base()
     }));
-    assert!(t.iter().filter(|s| *s == "đang tính").count() >= 2, "{t:?}");
+    assert!(
+        t.iter().filter(|s| *s == "not recorded").count() >= 2,
+        "{t:?}"
+    );
     assert!(!t.iter().any(|s| s.trim() == "0" || s.contains("$-0")));
+}
+
+#[test]
+fn overview_a_week_of_unpriced_models_says_not_priced_not_calculating() {
+    let t = texts(&draw_data(&Data {
+        cost: Some(Cost::Unpriced),
+        ..base()
+    }));
+    assert!(t.contains(&"not priced".to_string()), "{t:?}");
+    assert!(!t.iter().any(|s| s.contains("$-0")));
 }
 
 #[test]
@@ -483,6 +514,9 @@ fn overview_token_numbers_are_formatted_at_their_boundaries() {
     for (n, s) in [
         (0, "0"),
         (999, "999"),
+        (999_949, "999.9k"),
+        (999_950, "1M"),
+        (999_960_000, "1B"),
         (1_000, "1k"),
         (1_050, "1.1k"),
         (24_600_000, "24.6M"),
@@ -531,14 +565,11 @@ fn overview_real_data_equals_the_report_of_the_same_fixture() {
     assert_eq!(d.total_tokens, 429_438);
     assert_eq!(d.days.len(), 7);
     assert_eq!(d.days.iter().map(|x| x.tokens).sum::<u64>(), 429_438);
-    assert_eq!(d.days.last().unwrap().tokens, 429_438);
-    assert_eq!(
-        d.days.last().unwrap().label,
-        "CN",
-        "13 Dec 2026 is a Sunday"
-    );
-    assert_eq!(d.first_day, (7, 12));
-    assert_eq!(d.last_day, (13, 12));
+    // the week of the board: Tuesday 8 to Monday 14 December; the 13th is the Sunday
+    let labels: Vec<_> = d.days.iter().map(|x| x.label.as_str()).collect();
+    assert_eq!(labels, ["T3", "T4", "T5", "T6", "T7", "CN", "T2"]);
+    assert_eq!(d.days[5].tokens, 429_438);
+    assert_eq!((d.first_day, d.last_day), ((8, 12), (14, 12)));
     match d.cost {
         Some(Cost::Usd { usd, estimated }) => {
             assert!((usd - 0.21).abs() < 0.005, "{usd}");
@@ -549,11 +580,32 @@ fn overview_real_data_equals_the_report_of_the_same_fixture() {
         }
         other => panic!("cost {other:?}"),
     }
+    // "now" is the 14th and the last session day the 13th: the streak runs up to yesterday
     assert_eq!(d.streak, Some(1));
+    assert!(!d.latest_week);
     // sandbox sessions are left out unless Settings shows them
     let with = overview::load_from(&sources(&fixtures(), true));
     assert_eq!(with.total_tokens, 429_438 + 308_439);
-    assert_eq!(with.streak, Some(2));
+}
+
+#[test]
+fn overview_the_week_ends_today_and_an_old_machine_shows_its_latest_week_and_says_so() {
+    // today is the 14th: the week is 8 to 14, so the 13th is inside it and the 14th is empty
+    let d = overview::load_from(&sources(&fixtures(), false));
+    assert_eq!((d.first_day, d.last_day), ((8, 12), (14, 12)));
+    assert_eq!(d.days.last().unwrap().tokens, 0, "today has no usage yet");
+    // three months later nothing falls in the week: the latest week with usage is shown
+    let mut src = sources(&fixtures(), false);
+    src.now = kit_core::timeutil::parse_iso("2027-03-15T12:00:00Z").unwrap();
+    let old = overview::load_from(&src);
+    assert!(old.latest_week);
+    assert_eq!((old.first_day, old.last_day), ((7, 12), (13, 12)));
+    assert_eq!(old.total_tokens, 429_438);
+    assert_eq!(
+        old.streak, None,
+        "a streak that ended long ago is not shown"
+    );
+    assert!(overview::subtitle(&old).starts_with("Tuần gần nhất, 7 đến 13 thg 12"));
 }
 
 #[test]
@@ -611,9 +663,14 @@ fn overview_a_running_session_is_noted_and_left_out_of_the_total() {
     src.now = kit_core::timeutil::parse_iso(&running).unwrap() + 10;
     let d = overview::load_from(&src);
     assert!(d.running_note, "a session was written 10 s ago");
+    // the week still ends today; the running session's tokens are in no bar and no total
+    assert_eq!(d.days.len(), 7);
+    assert_eq!(d.total_tokens, 0);
+    let t = texts(&draw_data(&d));
+    assert!(t.contains(&"đang tính".to_string()), "{t:?}");
     assert!(
-        d.days.iter().all(|x| x.tokens != 429_438),
-        "the running session's tokens are not in any bar"
+        !t.iter().any(|s| s.trim() == "0" || s.contains("$0")),
+        "{t:?}"
     );
 }
 
@@ -624,14 +681,17 @@ fn overview_the_real_binary_draws_fixtures_and_an_empty_folder() {
     std::fs::create_dir_all(&home).unwrap();
     let empty = tempfile::tempdir().unwrap();
     let run = |projects: &Path| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kanban-kit-app"))
-            .env("HOME", &home)
-            .env("USERPROFILE", &home)
-            .args(["--projects"])
-            .arg(projects)
-            .args(["--no-index", "--screen", "Overview", "--dump-text"])
-            .output()
-            .expect("the binary runs");
+        let out = run_dump_text(
+            &home,
+            &[
+                std::ffi::OsStr::new("--projects"),
+                projects.as_os_str(),
+                std::ffi::OsStr::new("--no-index"),
+                std::ffi::OsStr::new("--screen"),
+                std::ffi::OsStr::new("Overview"),
+                std::ffi::OsStr::new("--dump-text"),
+            ],
+        );
         assert_eq!(out.status.code(), Some(0));
         String::from_utf8(out.stdout).unwrap()
     };

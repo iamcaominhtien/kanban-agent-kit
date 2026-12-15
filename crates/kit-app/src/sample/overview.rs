@@ -11,6 +11,8 @@ pub enum Cost {
     Usd { usd: f64, estimated: bool },
     /// Nothing is priced yet (a running session): "đang tính", never `$0.00`.
     Pending,
+    /// Every model of the week is missing from the price table: `not priced`.
+    Unpriced,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +56,8 @@ pub type Date = (u32, u32);
 pub struct Data {
     /// No session at all: the screen shows the empty-project card and no bars.
     pub empty: bool,
+    /// The week shown is the latest one with usage, not this week: the sub line says so.
+    pub latest_week: bool,
     pub first_day: Date,
     pub last_day: Date,
     pub projects: usize,
@@ -95,6 +99,7 @@ pub fn sample() -> Data {
     };
     Data {
         empty: false,
+        latest_week: false,
         first_day: (8, 12),
         last_day: (14, 12),
         projects: 6,

@@ -43,30 +43,34 @@ fn default_index_path(home: &std::path::Path, root: &std::path::Path) -> PathBuf
 
 impl Sources {
     pub fn from_state(st: &State) -> Sources {
-        let home = kit_core::paths::home_dir().unwrap_or_default();
+        // without a HOME nothing is read or written under a made-up folder: the CLI stops with an
+        // error there, the screen shows the empty state
+        let home = kit_core::paths::home_dir();
         let projects = st
             .data
             .projects
             .clone()
-            .unwrap_or_else(|| home.join(".claude/projects"));
+            .or_else(|| home.as_ref().map(|h| h.join(".claude/projects")))
+            .unwrap_or_default();
         let index = if st.data.no_index {
             None
         } else {
-            Some(
-                st.data
-                    .index
-                    .clone()
-                    .unwrap_or_else(|| default_index_path(&home, &projects)),
-            )
+            st.data
+                .index
+                .clone()
+                .or_else(|| home.as_ref().map(|h| default_index_path(h, &projects)))
         };
-        let items = kit_core::paths::Env::new(home.clone(), &st.project_dir);
-        let items = kit_core::plan::Engine::new(items)
-            .items(kit_core::Scope::Project)
-            .ok();
+        let items = home.as_ref().and_then(|h| {
+            kit_core::plan::Engine::new(kit_core::paths::Env::new(h.clone(), &st.project_dir))
+                .items(kit_core::Scope::Project)
+                .ok()
+        });
         Sources {
             projects,
             index,
-            limit_file: Some(home.join(".claude/kanban-kit/start-context-runs.json")),
+            limit_file: home
+                .as_ref()
+                .map(|h| h.join(".claude/kanban-kit/start-context-runs.json")),
             items,
             include_sandbox: st.filters.show_sandbox,
             now: timeutil::now_secs(),
@@ -88,9 +92,14 @@ pub fn load_from(src: &Sources) -> Data {
             ..Default::default()
         },
     };
-    if src.projects.is_dir() && idx.refresh(&src.projects).is_ok() {
-        if let Some(p) = &src.index {
-            let _ = idx.save(p);
+    if src.projects.is_dir() {
+        if let Ok(stats) = idx.refresh(&src.projects) {
+            if let Some(p) = &src.index {
+                // rewrite the index only when this read changed it
+                if stats.files_changed > 0 || stats.files_deleted > 0 || !p.exists() {
+                    let _ = idx.save(p);
+                }
+            }
         }
     }
     week_from_index(&idx, src)
@@ -159,12 +168,28 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
         .filter(|(d, t)| is_date(d) && t.total() > 0)
         .map(|(d, _)| d.as_str())
         .collect();
-    let today = timeutil::day(src.now);
-    let last = active
-        .iter()
-        .next_back()
-        .map(|d| d.to_string())
-        .unwrap_or(today);
+    // the week ends today (the machine's local day, as the report cuts days); a machine that has
+    // had no usage for a week shows its latest week with usage instead, and says so
+    let today = kit_usage::transcript::local_day(&now).unwrap_or_else(|| timeutil::day(src.now));
+    let week_of = |end: &str| -> Vec<String> {
+        (0..7)
+            .rev()
+            .filter_map(|i| add_days(end, -i))
+            .collect::<Vec<_>>()
+    };
+    let this_week = week_of(&today);
+    // a session that runs right now means the user is working today, whatever is final so far
+    let current =
+        active.is_empty() || excluded > 0 || this_week.iter().any(|d| active.contains(d.as_str()));
+    let last = if current {
+        today.clone()
+    } else {
+        active
+            .iter()
+            .next_back()
+            .map(|d| d.to_string())
+            .unwrap_or_else(|| today.clone())
+    };
     let first = add_days(&last, -6).unwrap_or_else(|| last.clone());
     let window: Vec<String> = (0..7).filter_map(|i| add_days(&first, i)).collect();
 
@@ -197,24 +222,36 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
     }
     let cost = if priced {
         Cost::Usd { usd, estimated }
-    } else {
+    } else if total == 0 {
         Cost::Pending
+    } else {
+        Cost::Unpriced
     };
 
-    // the streak: consecutive days with usage, back from the last day
-    let streak = if active.is_empty() {
+    // the streak: consecutive days with usage, back from today (or from yesterday while today has
+    // none yet); unknown when the week shown is an old one
+    let streak = if !current {
         None
     } else {
-        let mut n = 0u32;
-        let mut d = last.clone();
-        while active.contains(d.as_str()) {
-            n += 1;
-            match add_days(&d, -1) {
-                Some(p) => d = p,
-                None => break,
+        let yesterday = add_days(&today, -1).unwrap_or_default();
+        let start = if active.contains(today.as_str()) {
+            Some(today.clone())
+        } else if active.contains(yesterday.as_str()) {
+            Some(yesterday)
+        } else {
+            None
+        };
+        start.map(|mut d| {
+            let mut n = 0u32;
+            while active.contains(d.as_str()) {
+                n += 1;
+                match add_days(&d, -1) {
+                    Some(p) => d = p,
+                    None => break,
+                }
             }
-        }
-        Some(n)
+            n
+        })
     };
 
     let denom = input + cache_read + cache_write;
@@ -298,6 +335,7 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
 
     Data {
         empty: false,
+        latest_week: !current,
         first_day: md(&first),
         last_day: md(&last),
         projects: projects.len(),

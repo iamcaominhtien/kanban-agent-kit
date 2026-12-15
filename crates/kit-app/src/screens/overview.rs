@@ -15,8 +15,7 @@ use crate::widgets::{
     ring, text,
 };
 use egui::{
-    emath::TSTransform, epaint::StrokeKind, vec2, Align2, Color32, CornerRadius, Id, Pos2, Rect,
-    Sense, Ui,
+    emath::TSTransform, epaint::StrokeKind, vec2, Align2, Color32, CornerRadius, Id, Pos2, Rect, Ui,
 };
 use std::sync::Arc;
 
@@ -36,6 +35,13 @@ pub const RING_DRAW_DELAY_SECONDS: f32 = 1.1;
 pub const FLAME_SECONDS: f32 = 1.1;
 pub const FLAME2_SECONDS: f32 = 0.8;
 pub const FLAME_DELAY_SECONDS: f32 = 2.3;
+/// The keyframes of `nb-flick` (`scaleY(1.07) rotate(-2deg)` at 30 %, `scaleY(.97) rotate(2deg)`
+/// at 60 %) and `nb-flick2` (`scale(1.12, 1.18)` at 50 %).
+pub const FLICK_SCALE_UP: f32 = 1.07;
+pub const FLICK_SCALE_DOWN: f32 = 0.97;
+pub const FLICK_TURN_DEG: f32 = 2.0;
+pub const FLICK2_SCALE_X: f32 = 1.12;
+pub const FLICK2_SCALE_Y: f32 = 1.18;
 
 // ---- type styles that the board sets on a span ----
 /// `.num` in a span whose line box is 39 px (inline content in a 34 px line).
@@ -92,6 +98,9 @@ const T_RING: TextStyle = TextStyle {
     ..theme::T_NUM
 };
 
+/// What the screen says where a figure is missing from the transcripts (never a bare 0).
+const NOT_RECORDED: &str = "not recorded";
+
 const MID_GAP: f32 = 16.0;
 const PAD: f32 = 24.0;
 /// Inner padding of a card: 2 px border and 20 px of padding on the left, 18 on top.
@@ -115,9 +124,11 @@ pub fn fmt_tokens(n: u64) -> String {
         let t = format!("{v:.1}");
         format!("{}{unit}", t.strip_suffix(".0").unwrap_or(&t))
     };
-    if n >= 1_000_000_000 {
+    // pick the unit after rounding, so 999,960 is `1M` and not `1000k`
+    let rounded = |v: f64| (v * 10.0).round() / 10.0;
+    if rounded(n as f64 / 1e6) >= 1000.0 {
         one(n as f64 / 1e9, "B")
-    } else if n >= 1_000_000 {
+    } else if rounded(n as f64 / 1e3) >= 1000.0 {
         one(n as f64 / 1e6, "M")
     } else if n >= 1_000 {
         one(n as f64 / 1e3, "k")
@@ -135,8 +146,14 @@ pub fn subtitle(d: &Data) -> String {
         format!("{d0} thg {m0} đến {d1} thg {m1}")
     };
     format!(
-        "Tuần này, {range} · {} dự án · {} phiên",
-        d.projects, d.sessions
+        "{}, {range} · {} dự án · {} phiên",
+        if d.latest_week {
+            "Tuần gần nhất"
+        } else {
+            "Tuần này"
+        },
+        d.projects,
+        d.sessions
     )
 }
 
@@ -303,26 +320,55 @@ fn paragraph(ui: &Ui, pos: Pos2, w: f32, s: &str, style: &TextStyle, color: Colo
 
 // ---- screen ----
 
-/// The data of this frame: the fixtures under `--sample`, else what `kit-usage` reads (read once,
-/// then again every 10 s).
+/// How often real data is read again, in seconds.
+const RELOAD_SECONDS: f64 = 10.0;
+
+#[derive(Default)]
+struct Loader {
+    data: Option<Arc<Data>>,
+    /// `ui.input(|i| i.time)` of the last start of a read.
+    started: f64,
+    reading: bool,
+}
+
+/// The data of this frame: the fixtures under `--sample`, else what `kit-usage` reads. The first
+/// read happens before the first frame is drawn; later reads run on a thread of their own, so a
+/// large index never stalls a frame, and the screen keeps showing the last data until the new
+/// one is in.
 fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     if let Some(s) = &st.data.sample {
         return Arc::new(s.overview.clone());
     }
-    let id = Id::unique("overview-data");
+    let id = Id::unique("overview-loader");
     let now = ui.input(|i| i.time);
-    if let Some((at, d)) = ui
-        .ctx()
-        .data(|d| d.get_temp::<(f64, Arc<Data>)>(id))
-        .filter(|(at, _)| now - at < 10.0)
-    {
-        let _ = at;
-        return d;
+    let shared: Arc<std::sync::Mutex<Loader>> = ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_insert_with(id, || Arc::new(std::sync::Mutex::new(Loader::default())))
+            .clone()
+    });
+    let mut l = shared.lock().unwrap_or_else(|e| e.into_inner());
+    match l.data.clone() {
+        None => {
+            let data = Arc::new(real::load(st));
+            l.data = Some(data.clone());
+            l.started = now;
+            data
+        }
+        Some(data) => {
+            if !l.reading && now - l.started >= RELOAD_SECONDS {
+                l.reading = true;
+                l.started = now;
+                let (st, ctx, shared) = (st.clone(), ui.ctx().clone(), shared.clone());
+                std::thread::spawn(move || {
+                    let fresh = Arc::new(real::load(&st));
+                    let mut l = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    l.data = Some(fresh);
+                    l.reading = false;
+                    ctx.request_repaint();
+                });
+            }
+            data
+        }
     }
-    let data = Arc::new(real::load(st));
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(id, (now, data.clone())));
-    data
 }
 
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
@@ -498,16 +544,20 @@ fn tokens_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
     text::left(
         ui,
         egui::pos2(x, y + 15.0),
-        &format!("{} tokens", fmt_tokens(d.total_tokens)),
+        &if d.days.iter().all(|day| day.tokens == 0) {
+            // every session of the week is still running: nothing is final yet, not zero
+            "đang tính".to_string()
+        } else {
+            format!("{} tokens", fmt_tokens(d.total_tokens))
+        },
         &T_NUM_SPAN,
         theme::INK,
     );
     // legend: a dot and a label, 14 px apart
     let legend_y = y + 58.0;
     let mut lx = x;
+    // the space between a dot and its label, as the board's 89.08 px legend item measures it
     let space = 4.0_f32;
-    let _unused_space =
-        text::width(ui, "a b", &theme::T_BODY_SM) - text::width(ui, "ab", &theme::T_BODY_SM);
     for (color, label) in [
         (theme::LAVENDER_SOFT, "ít (dưới 3M)"),
         (theme::LAVENDER, "vừa (3 đến 5M)"),
@@ -541,6 +591,7 @@ fn tokens_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
                 format!("${usd:.2}")
             }
         }
+        Some(Cost::Unpriced) => kit_usage::NOT_PRICED.to_string(),
         _ => "đang tính".to_string(),
     };
     let cw = (text::width(ui, &cost_label, &T_COST) + 28.0).round();
@@ -694,22 +745,43 @@ fn flame(ui: &Ui, rect: Rect, at: f32) {
     let t = at - FLAME_DELAY_SECONDS;
     let (mut rot, mut sy, mut s2x, mut s2y) = (0.0f32, 1.0f32, 1.0f32, 1.0f32);
     if !motion::reduced(ui.ctx()) {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+        // an unfocused window keeps still: no 30 fps redraw behind another window
+        if ui.input(|i| i.viewport().focused) != Some(false) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
         if t > 0.0 {
             sy = flick(
                 t,
                 FLAME_SECONDS,
-                &[(0.0, 1.0), (0.3, 1.07), (0.6, 0.97), (1.0, 1.0)],
+                &[
+                    (0.0, 1.0),
+                    (0.3, FLICK_SCALE_UP),
+                    (0.6, FLICK_SCALE_DOWN),
+                    (1.0, 1.0),
+                ],
             );
             rot = flick(
                 t,
                 FLAME_SECONDS,
-                &[(0.0, 0.0), (0.3, -2.0), (0.6, 2.0), (1.0, 0.0)],
+                &[
+                    (0.0, 0.0),
+                    (0.3, -FLICK_TURN_DEG),
+                    (0.6, FLICK_TURN_DEG),
+                    (1.0, 0.0),
+                ],
             )
             .to_radians();
-            s2x = flick(t, FLAME2_SECONDS, &[(0.0, 1.0), (0.5, 1.12), (1.0, 1.0)]);
-            s2y = flick(t, FLAME2_SECONDS, &[(0.0, 1.0), (0.5, 1.18), (1.0, 1.0)]);
+            s2x = flick(
+                t,
+                FLAME2_SECONDS,
+                &[(0.0, 1.0), (0.5, FLICK2_SCALE_X), (1.0, 1.0)],
+            );
+            s2y = flick(
+                t,
+                FLAME2_SECONDS,
+                &[(0.0, 1.0), (0.5, FLICK2_SCALE_Y), (1.0, 1.0)],
+            );
         }
     }
     let unit = rect.width() / 48.0;
@@ -961,7 +1033,7 @@ fn context_card(ui: &mut Ui, d: &Data, r: Rect, at: f32) {
             ui,
             egui::pos2(right, y + 17.0),
             Align2::RIGHT_TOP,
-            "đang tính",
+            NOT_RECORDED,
             &T_MONO_20,
             theme::INK,
         );
@@ -1097,16 +1169,13 @@ fn bulb_card(ui: &mut Ui, d: &Data, r: Rect) {
             text::left(
                 ui,
                 egui::pos2(tx, mid - 12.0),
-                "đang tính",
+                NOT_RECORDED,
                 &theme::T_H3,
                 theme::INK,
             );
         }
     }
 }
-
-#[allow(dead_code)]
-fn _unused(_: Sense) {}
 
 #[cfg(test)]
 mod tests {
@@ -1179,10 +1248,23 @@ mod tests {
             "the start-context fill (nb-grow)",
         );
         // the keyframes the flame runs
-        need("@keyframes nb-flick{0%,100%{transform:scaleY(1) rotate(0)}30%{transform:scaleY(1.07) rotate(-2deg)}60%{transform:scaleY(.97) rotate(2deg)}}".into(), "nb-flick keyframes");
+        let css = |v: f32| format!("{v}").replace("0.", ".");
         need(
-            "@keyframes nb-flick2{0%,100%{transform:scale(1)}50%{transform:scale(1.12,1.18)}}"
-                .into(),
+            format!(
+                "@keyframes nb-flick{{0%,100%{{transform:scaleY(1) rotate(0)}}30%{{transform:scaleY({}) rotate(-{}deg)}}60%{{transform:scaleY({}) rotate({}deg)}}}}",
+                css(FLICK_SCALE_UP),
+                css(FLICK_TURN_DEG),
+                css(FLICK_SCALE_DOWN),
+                css(FLICK_TURN_DEG)
+            ),
+            "nb-flick keyframes",
+        );
+        need(
+            format!(
+                "@keyframes nb-flick2{{0%,100%{{transform:scale(1)}}50%{{transform:scale({},{})}}}}",
+                css(FLICK2_SCALE_X),
+                css(FLICK2_SCALE_Y)
+            ),
             "nb-flick2 keyframes",
         );
     }
