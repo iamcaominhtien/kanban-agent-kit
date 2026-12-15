@@ -118,9 +118,10 @@ fn cost_text(p: &Project) -> String {
     // `đang tính` only while no session of the project has finished
     let finished = p.sessions.saturating_sub(p.running);
     match p.cost {
-        Some(c) if p.unpriced > 0 => {
-            format!("${c:.2} + {} chưa có giá", p.unpriced)
+        Some(c) if p.unpriced > 0 && p.estimated => {
+            format!("${c:.2} est. + {} chưa có giá", p.unpriced)
         }
+        Some(c) if p.unpriced > 0 => format!("${c:.2} + {} chưa có giá", p.unpriced),
         Some(c) if p.estimated => format!("${c:.2} est."),
         Some(c) => format!("${c:.2}"),
         None if p.running > 0 && finished == 0 => "đang tính".to_string(),

@@ -897,6 +897,14 @@ fn projects_two_repositories_with_one_folder_name_are_told_apart_by_their_folder
         ..Default::default()
     };
     assert!(kit_app::screens::sessions::passes(&st, &row(&k)));
+    // the row that Sessions builds from the same transcripts carries the same key
+    let idx2 = index_of(root.path());
+    let now_rows = report::sessions(&idx2, NOW, 120);
+    let built: Vec<String> = now_rows
+        .iter()
+        .map(|r| kit_app::screens::sessions::row_from(r, false, None, 0).repo)
+        .collect();
+    assert!(built.contains(&k), "{built:?} lacks {k}");
     let other = if k == "/w1/app" { "/w2/app" } else { "/w1/app" };
     assert!(!kit_app::screens::sessions::passes(&st, &row(other)));
 }
@@ -923,6 +931,11 @@ fn projects_a_cost_with_unpriced_sessions_says_so() {
     assert_eq!(p.unpriced, 1, "{p:?}");
     let t = texts(&draw_data(&d));
     assert!(t.iter().any(|s| s.ends_with("+ 1 chưa có giá")), "{t:?}");
+    assert_eq!(
+        kit_app::screens::sessions::short_project("/Users/x/work/app"),
+        "…/work/app"
+    );
+    assert_eq!(kit_app::screens::sessions::short_project("app"), "app");
 }
 
 #[test]

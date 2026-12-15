@@ -365,6 +365,16 @@ pub fn repo_key(cwd: Option<&str>, project_dir: &str) -> String {
     }
 }
 
+/// A project filter for the screen: a repository path (two repositories of one name are told
+/// apart by their folder) shows its last two folders, `…/parent/name`.
+pub fn short_project(filter: &str) -> String {
+    if !filter.contains('/') {
+        return filter.to_string();
+    }
+    let parts: Vec<&str> = filter.trim_end_matches('/').rsplit('/').take(2).collect();
+    format!("…/{}/{}", parts.get(1).unwrap_or(&""), parts[0])
+}
+
 /// The name of a project: the last folder of its working directory (of the repository, for a
 /// Claude worktree), else of its transcripts folder.
 pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
@@ -1039,7 +1049,7 @@ pub fn show_loaded(ui: &mut Ui, st: &mut State, content: Rect, l: &Loaded) {
     }
     if let Some(name) = st.filters.project.clone() {
         // a long project name is cut so the chip never covers the title
-        let name = crate::screens::overview::fit(ui, &name, &theme::T_SEG, 320.0);
+        let name = crate::screens::overview::fit(ui, &short_project(&name), &theme::T_SEG, 320.0);
         let label = format!("Dự án: {name} ✕");
         let w = pillbtn::width(ui, &label);
         let r = pillbtn::draw(
@@ -1430,7 +1440,10 @@ fn no_match(ui: &mut Ui, st: &mut State, inner: Rect, shown_of: usize) {
         theme::INK,
     );
     let what = match &st.filters.project {
-        Some(p) => format!("{p} có {shown_of} phiên, không phiên nào khớp bộ lọc."),
+        Some(p) => format!(
+            "{} có {shown_of} phiên, không phiên nào khớp bộ lọc.",
+            short_project(p)
+        ),
         None => format!("{shown_of} phiên, không phiên nào khớp bộ lọc."),
     };
     let ww = text::width(ui, &what, &theme::T_BODY_SM);
