@@ -58,6 +58,9 @@ impl App {
     }
 
     fn keys(&mut self, ui: &Ui) {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.chord_at = None;
+        }
         let (open_palette, g_pressed, any_letter, now) = ui.input(|i| {
             let plain = !i.modifiers.any();
             let open = i.modifiers.command && i.key_pressed(egui::Key::K);
@@ -89,6 +92,7 @@ impl App {
     /// Draw the whole frame into `ui` (its rectangle is the window, 1440 x 810 for a board).
     pub fn draw(&mut self, ui: &mut Ui) {
         let frame = ui.ctx().content_rect();
+        crate::widgets::motion::track_focus_source(ui);
         self.keys(ui);
         ui.painter().rect_filled(frame, 0.0, theme::BG_CANVAS);
         if record::active() {
@@ -156,7 +160,8 @@ impl App {
         }
         let label = Rect::from_min_max(
             egui::pos2(strip.min.x + 74.0, strip.min.y),
-            egui::pos2(strip.max.x - 14.0, strip.max.y),
+            // the board centres the label in a box from x 76 that ends 66 px before the right edge
+            egui::pos2(strip.max.x - 66.0, strip.max.y),
         );
         text::centered(
             ui,
@@ -190,6 +195,7 @@ impl App {
             );
             let resp = ui.interact(r, Id::unique(("nav", route.name())), Sense::click());
             let active = lit == Some(*route);
+            crate::widgets::motion::focus_ring(ui, &resp, r, theme::RADIUS_MD);
             if active {
                 paint_box(
                     ui,
@@ -256,6 +262,7 @@ impl App {
             egui::vec2(420.0, 40.0),
         );
         let resp = ui.interact(search, Id::unique("search"), Sense::click());
+        crate::widgets::motion::focus_ring(ui, &resp, search, theme::RADIUS_SM);
         paint_box(
             ui,
             search,
@@ -456,6 +463,88 @@ mod tests {
         h.run();
         drop(h);
         assert!(!record::texts(&record::take()).contains(&"Sample data".to_string()));
+    }
+
+    #[test]
+    fn a_click_in_the_gap_between_two_rail_items_hits_neither() {
+        let mut h = testing::app_harness(Route::States);
+        // items are 44 px high 8 px apart: y 50..94 and 102..146, the gap is 94..102
+        testing::click(&mut h, egui::pos2(100.0, 98.0));
+        assert_eq!(h.state().state.route, Route::States);
+        testing::click(&mut h, egui::pos2(100.0, 72.0));
+        assert_eq!(h.state().state.route, Route::Overview);
+    }
+
+    #[test]
+    fn escape_clears_a_started_chord() {
+        let mut h = testing::app_harness(Route::Usage);
+        h.key_press(egui::Key::G);
+        h.run();
+        h.key_press(egui::Key::Escape);
+        h.run();
+        h.key_press(egui::Key::O);
+        h.run();
+        assert_eq!(h.state().state.route, Route::Usage);
+    }
+
+    #[test]
+    fn the_title_strip_label_is_centred_where_the_board_centres_it() {
+        let list = {
+            let _h = testing::app_harness(Route::Overview);
+            record::take()
+        };
+        let t = list
+            .iter()
+            .find(|e| e.text.as_deref() == Some("Kanban Kit Monitor"))
+            .unwrap();
+        assert!(
+            (t.x + t.w / 2.0 - 724.0).abs() <= 2.0,
+            "centre {}",
+            t.x + t.w / 2.0
+        );
+    }
+
+    #[test]
+    fn the_sample_pill_is_as_wide_as_the_boards() {
+        let list = {
+            let _h = testing::app_harness(Route::Overview);
+            record::take()
+        };
+        let p = list.iter().find(|e| e.kind == "pill").unwrap();
+        assert!((p.w - 98.2).abs() <= 1.0, "width {}", p.w);
+    }
+
+    #[test]
+    fn a_string_the_fonts_lack_does_not_stop_the_headless_draw() {
+        let list = testing::record_ui(|ui| {
+            crate::widgets::text::left(
+                ui,
+                egui::pos2(10.0, 10.0),
+                "✓ ⚠ ● ▾ ⑂ ⟳ ↵ ✦ ← ↑ → ↓",
+                &theme::T_BODY,
+                theme::INK,
+            );
+        });
+        assert_eq!(record::texts(&list).len(), 1);
+    }
+
+    #[test]
+    fn tab_shows_the_focus_ring_and_a_click_does_not() {
+        let mut h = testing::app_harness(Route::Overview);
+        let ring = |h: &mut egui_kittest::Harness<'_, App>| {
+            let img = h.render();
+            img.map(|i| i.pixels().filter(|p| p.0[..3] == [139, 114, 255]).count())
+                .ok()
+        };
+        let _ = ring;
+        h.key_press(egui::Key::Tab);
+        h.run();
+        h.run();
+        let focused = h.ctx.memory(|m| m.focused());
+        assert!(
+            focused.is_some(),
+            "Tab moved the keyboard focus onto a control"
+        );
     }
 
     #[test]

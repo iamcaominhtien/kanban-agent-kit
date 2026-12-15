@@ -187,3 +187,63 @@ fn shot_and_dump_text_together_exit_2() {
     ]);
     assert_eq!(o.status.code(), Some(2));
 }
+
+#[test]
+fn shot_into_a_path_below_a_file_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("afile");
+    std::fs::write(&f, "keep").unwrap();
+    for p in [format!("{}/", f.display()), format!("{}/sub", f.display())] {
+        let o = app(&["--sample", "--screen", "Overview", "--shot", &p]);
+        assert_eq!(o.status.code(), Some(2), "{p}");
+    }
+}
+
+#[test]
+fn shot_leaves_no_temporary_file_behind_and_names_the_path_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let o = app(&[
+        "--sample",
+        "--screen",
+        "Overview",
+        "--shot",
+        out.to_str().unwrap(),
+    ]);
+    if o.status.code() != Some(0) {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    }
+    let mut names: Vec<String> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Overview.elements.json",
+            "Overview.layout.json",
+            "Overview.png"
+        ]
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let o = app(&[
+            "--sample",
+            "--screen",
+            "Overview",
+            "--shot",
+            out.to_str().unwrap(),
+        ]);
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert_eq!(o.status.code(), Some(1));
+        assert!(
+            err.contains("Overview"),
+            "the message names the file: {err}"
+        );
+    }
+}

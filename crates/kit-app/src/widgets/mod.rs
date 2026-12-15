@@ -9,6 +9,7 @@ pub mod dialog;
 pub mod header;
 pub mod icon;
 pub mod meter;
+pub mod motion;
 pub mod pill;
 pub mod record;
 pub mod ring;
@@ -37,7 +38,8 @@ pub fn paint_box(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32, s
 }
 
 /// How far a pressable box is lifted: `(box offset, shadow offset)` for rest, hover and press, with
-/// the 90 ms transition of the stylesheet. `rest_shadow` is 4 for a card and 2 for a small control.
+/// the 90 ms `cubic-bezier(.2,.8,.2,1)` transition of the stylesheet. `rest_shadow` is 4 for a card
+/// and 2 for a small control.
 pub fn press_offsets(
     ui: &Ui,
     id: egui::Id,
@@ -45,20 +47,18 @@ pub fn press_offsets(
     pressed: bool,
     rest_shadow: f32,
 ) -> (f32, f32) {
-    let t = theme::PRESS_SECONDS;
-    let (shift, shadow) = if pressed {
-        (theme::PRESS_SHIFT, theme::SHADOW_PRESSED)
-    } else if hovered {
-        (theme::HOVER_SHIFT, rest_shadow + 1.0)
-    } else {
-        (0.0, rest_shadow)
-    };
     if rest_shadow <= 0.0 {
         return (0.0, 0.0);
     }
-    (
-        ui.ctx().animate_value_with_time(id.with("shift"), shift, t),
-        ui.ctx()
-            .animate_value_with_time(id.with("shadow"), shadow, t),
-    )
+    let t = theme::PRESS_SECONDS;
+    let th = motion::ease_bool(ui, id.with("hover"), hovered, t);
+    let tp = motion::ease_bool(ui, id.with("press"), pressed, t);
+    let lerp = |a: f32, b: f32, k: f32| a + (b - a) * k;
+    let shift = lerp(lerp(0.0, theme::HOVER_SHIFT, th), theme::PRESS_SHIFT, tp);
+    let shadow = lerp(
+        lerp(rest_shadow, rest_shadow + 1.0, th),
+        theme::SHADOW_PRESSED,
+        tp,
+    );
+    (shift, shadow)
 }

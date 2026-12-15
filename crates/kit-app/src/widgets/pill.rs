@@ -42,7 +42,8 @@ pub const HEIGHT: f32 = 24.0;
 
 /// Width the pill takes for `label` (with its dot when `dot`).
 pub fn width(ui: &Ui, label: &str, dot: bool) -> f32 {
-    2.0 * 10.0 + text::width(ui, label, &theme::T_PILL) + if dot { 8.0 + 6.0 } else { 0.0 }
+    // 10 px padding and a border on each side (the border counts as one whole pixel in the board)
+    2.0 * (10.0 + 1.0) + text::width(ui, label, &theme::T_PILL) + if dot { 8.0 + 6.0 } else { 0.0 }
 }
 
 /// Draw a pill with its top left corner at `pos`; returns its rectangle.
@@ -56,7 +57,7 @@ pub fn draw(ui: &Ui, pos: Pos2, label: &str, tone: Tone, dot: bool) -> Rect {
         theme::RADIUS_PILL,
         0.0,
     );
-    let mut x = rect.min.x + 10.0;
+    let mut x = rect.min.x + 11.0;
     if dot {
         let c = egui::pos2(x + 4.0, rect.center().y);
         ui.painter()

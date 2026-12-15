@@ -86,6 +86,7 @@ pub fn draw_in(
             Sense::hover()
         },
     );
+    super::motion::focus_ring(ui, &resp, rect, theme::RADIUS_MD);
     if enabled {
         let (shift, shadow) = press_offsets(
             ui,

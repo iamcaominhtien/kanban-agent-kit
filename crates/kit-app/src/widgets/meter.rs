@@ -27,7 +27,7 @@ pub fn grow(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug, reduce_motion: 
     if t < 1.0 {
         ui.ctx().request_repaint();
     }
-    egui::emath::easing::cubic_out(t)
+    super::motion::bezier_out(t)
 }
 
 /// `rect` is the whole track; `frac` is the filled share of its inner width (0..1).

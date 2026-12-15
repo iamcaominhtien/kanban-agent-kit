@@ -18,6 +18,8 @@ pub const HEIGHT: u32 = 810;
 pub fn setup(ctx: &egui::Context) {
     crate::fonts::install(ctx);
     egui_extras::install_image_loaders(ctx);
+    // a click in the 8 px gap between two rail items belongs to neither
+    ctx.all_styles_mut(|s| s.interaction.interact_radius = 0.0);
 }
 
 pub struct Rendered {
@@ -33,6 +35,7 @@ pub fn draw(cfg: &Config, route: Route, pixels: bool) -> Result<Rendered, String
         .with_size(vec2(WIDTH as f32, HEIGHT as f32))
         .with_pixels_per_point(1.0)
         .with_theme(egui::Theme::Light)
+        .allow_missing_glyphs()
         .with_max_steps(200)
         .with_context_setup(setup);
     if pixels {
@@ -70,13 +73,24 @@ struct LayoutCard<'a> {
     label: &'a str,
 }
 
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    // write beside, then rename: a run that is killed leaves the old file, never half a picture
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let result = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
 /// Write `NAME.png`, `NAME.layout.json` and `NAME.elements.json` into `dir` (created if needed).
 pub fn write(dir: &Path, route: Route, r: &Rendered) -> Result<(), String> {
     let name = route.name();
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let image = r.image.as_ref().ok_or("no picture was drawn")?;
+    let mut png = Vec::new();
     image
-        .save(dir.join(format!("{name}.png")))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
     let cards = record::cards(&r.elements)
         .into_iter()
@@ -89,11 +103,16 @@ pub fn write(dir: &Path, route: Route, r: &Rendered) -> Result<(), String> {
         })
         .collect();
     let layout = serde_json::to_string_pretty(&Layout { cards }).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{name}.layout.json")), layout + "\n")
-        .map_err(|e| e.to_string())?;
     let elements = serde_json::to_string_pretty(&r.elements).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{name}.elements.json")), elements + "\n")
-        .map_err(|e| e.to_string())?;
+    write_file(&dir.join(format!("{name}.png")), &png)?;
+    write_file(
+        &dir.join(format!("{name}.layout.json")),
+        (layout + "\n").as_bytes(),
+    )?;
+    write_file(
+        &dir.join(format!("{name}.elements.json")),
+        (elements + "\n").as_bytes(),
+    )?;
     Ok(())
 }
 

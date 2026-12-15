@@ -11,6 +11,9 @@ fn builder<S>(size: Vec2) -> HarnessBuilder<S> {
         .with_size(size)
         .with_pixels_per_point(1.0)
         .with_theme(egui::Theme::Light)
+        .allow_missing_glyphs()
+        // a short step, so a chord (1.5 s) does not run out between two key presses of a test
+        .with_step_dt(1.0 / 60.0)
         .with_max_steps(200)
         .with_context_setup(shot::setup)
 }

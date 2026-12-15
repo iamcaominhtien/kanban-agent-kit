@@ -52,7 +52,7 @@ class Shot:
         out = io.StringIO()
         err = io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = dc.main([self.name, str(self.dir)] + [a for r in regions for a in ("--region", r)])
+            code = dc.main([self.name, str(self.dir)] + [f"--region={r}" for r in regions])
         return code, out.getvalue(), err.getvalue()
 
     def close(self):
@@ -184,6 +184,44 @@ class CompareTests(unittest.TestCase):
             self.assertEqual(code, 2, bad)
             self.assertIn("layout", err)
 
+    def test_unreadable_pictures_exit_2(self):
+        s = self.shot("Overview")
+        for junk in (b"", b"not a picture", (s.dir / "Overview.png").read_bytes()[:200]):
+            (s.dir / "Overview.png").write_bytes(junk)
+            code, _, err = s.run()
+            self.assertEqual(code, 2)
+            self.assertIn("cannot be read", err)
+
+    def test_a_negative_card_size_exits_2(self):
+        s = self.shot("Overview", cards=[{"x": 10, "y": 10, "w": 200, "h": -5}])
+        self.assertEqual(s.run()[0], 2)
+
+    def test_every_bad_region_names_the_two_allowed_ones(self):
+        s = self.shot("Overview")
+        for bad in ("abc", "1,2,3", "0,0,1440", "-1,0,1440,100", "0,0,240,811"):
+            code, _, err = s.run(bad)
+            self.assertEqual(code, 2, bad)
+            self.assertIn("0,0,1440,100", err)
+            self.assertIn("0,0,240,810", err)
+
+    def test_the_limit_is_inclusive_and_exact(self):
+        # 2880 tiles: 288 wrong is exactly 0.90 and passes; 289 wrong is 0.8997, prints 0.900 and fails
+        board = board_array("Overview")
+        wrong = []
+        for r in range(40):
+            for c in range(72):
+                t = board[r * 20 : r * 20 + 20, c * 20 : c * 20 + 20].mean(axis=(0, 1))
+                if (np.abs((255 - t) - t) > 40).any():
+                    wrong.append((r, c))
+        self.assertGreater(len(wrong), 300)
+        for n, verdict in ((288, 0), (289, 1)):
+            app = board.copy()
+            for r, c in wrong[:n]:
+                app[r * 20 : r * 20 + 20, c * 20 : c * 20 + 20] = 255 - app[r * 20 : r * 20 + 20, c * 20 : c * 20 + 20]
+            code, out, _ = self.shot("Overview", arr=app).run()
+            self.assertEqual(number(out, "whole"), 0.9, out)
+            self.assertEqual(code, verdict, (n, out))
+
     def test_region_scores_only_its_tiles(self):
         a = board_array("Overview")
         b = a.copy()
@@ -238,6 +276,13 @@ class GateCannotBeBentTests(unittest.TestCase):
             data[-2] ^= 1
             p.write_bytes(bytes(data))
             self.assertEqual(dc.check_manifest(design), ["boards/Overview.rects.json"])
+            data[-2] ^= 1  # back to the original byte
+            p.write_bytes(bytes(data))
+            (design / "boards" / "Extra.png").write_bytes(b"x")
+            self.assertEqual(dc.check_manifest(design), ["boards/Extra.png (not in the manifest)"])
+            (design / "boards" / "Extra.png").unlink()
+            data[-2] ^= 1
+            p.write_bytes(bytes(data))
             with self.assertRaises(dc.UsageError):
                 dc.run("Overview", t, design=design, out=lambda *_: None)
 

@@ -196,8 +196,11 @@ fn text_ok(b: &Element, a: &Element) -> bool {
     if rect_ok(b, a) {
         return true;
     }
+    // left-aligned in the box, or centred in it: the position inside the box is still checked
     let inside = a.x >= b.x - RECT_TOLERANCE && a.x + a.w <= b.x + b.w + RECT_TOLERANCE;
-    inside && near(b.y, a.y, RECT_TOLERANCE) && near(b.h, a.h, RECT_TOLERANCE)
+    let left = near(b.x, a.x, RECT_TOLERANCE);
+    let centred = near(b.x + b.w / 2.0, a.x + a.w / 2.0, RECT_TOLERANCE);
+    inside && (left || centred) && near(b.y, a.y, RECT_TOLERANCE) && near(b.h, a.h, RECT_TOLERANCE)
 }
 
 fn icon_ok(b: &Element, a: &Element) -> bool {
@@ -626,6 +629,54 @@ mod tests {
             .iter()
             .filter(|e| e.text.as_deref() == Some("Dự án"))
             .all(|e| e.border == 0.0));
+    }
+
+    #[test]
+    fn a_text_inside_a_wide_board_span_must_sit_where_the_span_puts_it() {
+        let span = Element {
+            kind: "board".into(),
+            x: 76.0,
+            y: 7.0,
+            w: 1296.0,
+            h: 20.0,
+            text: Some("Kanban Kit Monitor".into()),
+            font: Some("Be Vietnam Pro".into()),
+            size: 13.0,
+            weight: 600,
+            ..Default::default()
+        };
+        let at = |x: f32| Element {
+            kind: "text".into(),
+            x,
+            y: 7.0,
+            w: 124.0,
+            h: 20.0,
+            text: span.text.clone(),
+            font: span.font.clone(),
+            size: 13.0,
+            weight: 600,
+            ..Default::default()
+        };
+        assert_eq!(
+            match_elements(std::slice::from_ref(&span), &[at(662.0)]).matched,
+            1,
+            "centred"
+        );
+        assert_eq!(
+            match_elements(std::slice::from_ref(&span), &[at(76.0)]).matched,
+            1,
+            "left aligned"
+        );
+        assert_eq!(
+            match_elements(std::slice::from_ref(&span), &[at(688.0)]).matched,
+            0,
+            "26 px off the centre"
+        );
+        assert_eq!(
+            match_elements(std::slice::from_ref(&span), &[at(400.0)]).matched,
+            0,
+            "somewhere inside the box"
+        );
     }
 
     #[test]

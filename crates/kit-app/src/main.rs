@@ -45,7 +45,13 @@ fn fail(msg: String) -> ExitCode {
 }
 
 fn run_shot(cfg: &cli::Config, dir: &std::path::Path) -> ExitCode {
-    if dir.exists() && !dir.is_dir() {
+    // a file at the path, or anywhere above it (`afile/` or `afile/sub`), is not a folder
+    let mut walked = std::path::PathBuf::new();
+    let below_a_file = dir.components().any(|c| {
+        walked.push(c);
+        walked.is_file()
+    });
+    if below_a_file {
         eprintln!("error: --shot {} is a file, not a folder", dir.display());
         return ExitCode::from(2);
     }

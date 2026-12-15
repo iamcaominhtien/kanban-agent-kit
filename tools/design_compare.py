@@ -84,7 +84,12 @@ def check_manifest(design=DESIGN):
     """Names of the board files whose sha256 differs from the manifest (or are missing)."""
     design = Path(design)
     bad = []
-    for name, digest in manifest_entries(design).items():
+    entries = manifest_entries(design)
+    # a board file that the manifest does not list is as wrong as one that changed
+    for p in sorted((design / "boards").iterdir()):
+        if p.suffix in (".png", ".json") and f"boards/{p.name}" not in entries:
+            bad.append(f"boards/{p.name} (not in the manifest)")
+    for name, digest in entries.items():
         p = design / name
         if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != digest:
             bad.append(name)
@@ -117,8 +122,11 @@ def load_pictures(name, shot_dir, design=DESIGN):
     for p in (app_png, app_layout):
         if not p.is_file():
             raise UsageError(f"app file missing: {p} (run kanban-kit-app --sample --screen {name} --shot {shot_dir})")
-    board_img = Image.open(board_png).convert("RGB")
-    app_img = Image.open(app_png).convert("RGB")
+    try:
+        board_img = Image.open(board_png).convert("RGB")
+        app_img = Image.open(app_png).convert("RGB")
+    except (OSError, ValueError) as e:
+        raise UsageError(f"a picture cannot be read ({board_png} or {app_png}): {e}")
     for label, img in (("board", board_img), ("app", app_img)):
         if img.size != (WIDTH, HEIGHT):
             raise UsageError(
@@ -132,6 +140,8 @@ def load_pictures(name, shot_dir, design=DESIGN):
         for c in cards:
             for k in "xywh":
                 float(c[k])
+            if float(c["w"]) < 0 or float(c["h"]) < 0:
+                raise ValueError("a card has a negative size")
     except (ValueError, KeyError, TypeError) as e:
         raise UsageError(f"{app_layout} is not a layout file ({{\"cards\": [{{x, y, w, h}}, ...]}}): {e!r}")
     return np.asarray(board_img, dtype=np.float64), np.asarray(app_img, dtype=np.float64), rects, cards
@@ -239,12 +249,12 @@ def write_pictures(name, shot_dir, board, app, missed, extra):
 # ---------------------------------------------------------------- run
 
 def parse_region(text):
+    allowed = " and ".join(",".join(map(str, r)) for r in ALLOWED_REGIONS)
     try:
         region = tuple(int(p) for p in text.split(","))
     except ValueError:
-        raise UsageError(f"bad --region {text!r}: want x,y,w,h")
+        raise UsageError(f"bad --region {text!r}: want x,y,w,h; the only regions accepted are {allowed}")
     if region not in ALLOWED_REGIONS:
-        allowed = " and ".join(",".join(map(str, r)) for r in ALLOWED_REGIONS)
         raise UsageError(f"--region is accepted only for {allowed} (the shell check), not {text}")
     return region
 
