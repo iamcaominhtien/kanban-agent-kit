@@ -395,11 +395,13 @@ pub fn set_grouped(ctx: &egui::Context, grouped: bool) {
     ctx.data_mut(|d| d.insert_temp(grouped_id(), grouped));
 }
 
+/// Whether worktrees are grouped, as `set_grouped` last said.
 fn grouped(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(grouped_id()))
         .unwrap_or(true)
 }
 
+/// The pill at the top right that says whether worktrees are grouped under their repository.
 fn grouped_pill(ui: &Ui, right_top: Pos2) {
     let label = if grouped(ui.ctx()) {
         "⑂ Grouped by repository"

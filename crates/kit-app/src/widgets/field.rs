@@ -11,9 +11,12 @@ use super::{
 use crate::theme;
 use egui::{Align2, Id, Pos2, Rect, Response, Sense, TextEdit, Ui};
 
+/// Height of a field.
 pub const HEIGHT: f32 = 40.0;
+/// Space between the border and the text.
 const PAD: f32 = 14.0;
 
+/// Where the text being typed is kept.
 fn buf_id(id: Id) -> Id {
     id.with("buffer")
 }
@@ -155,6 +158,7 @@ pub fn draw(
     done
 }
 
+/// Record the text of the box for the tests and `--dump-text`.
 fn record_text(rect: Rect, shown: &str) {
     if record::active() {
         let r = Rect::from_min_size(

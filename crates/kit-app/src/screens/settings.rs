@@ -19,18 +19,27 @@ use egui::{vec2, Context, Id, Pos2, Rect, Ui};
 use std::sync::{Arc, Mutex};
 
 // ---- the board's grid (spec/Settings.md) ----
+/// Padding of the content area, left, right and bottom.
 const PAD: f32 = 24.0;
+/// Gap between the cards.
 const GAP: f32 = 16.0;
 /// The grid starts 91 px under the top of the content (title 38 px at 30.5, then 16).
 const GRID_Y: f32 = 91.0;
+/// Distance from a card's edge to its text: 2 px border and 20 px padding.
 const CARD_X: f32 = 22.0;
+/// Distance from the top of a card to its title.
 const CARD_Y: f32 = 18.0;
 /// Centre of the first row inside a card, and the distance between rows.
 const ROW0: f32 = 72.0;
+/// Height of one row of a card.
 const ROW: f32 = 44.0;
+/// Width of the limit and warning fields.
 const INPUT_W: f32 = 190.0;
+/// Width of the box that shows the index path.
 const INDEX_W: f32 = 270.0;
+/// Width of the "Xem" button.
 const XEM_W: f32 = 67.02;
+/// Height of the AI note box.
 const NOTE_H: f32 = 98.0;
 
 /// `.toggle` and `.input` transitions, 90 ms `cubic-bezier(.2,.8,.2,1)` (the widgets own them).
@@ -38,6 +47,7 @@ pub const PRICE_DIALOG_W: f32 = 760.0;
 /// A price table read this many days ago or more is shown in the amber state.
 pub const STALE_DAYS: i64 = 90;
 
+/// The AI note: 14 px text on a 24 px line.
 const T_NOTE: TextStyle = TextStyle {
     face: Face::Sans400,
     size: 14.0,
@@ -49,13 +59,21 @@ const T_NOTE: TextStyle = TextStyle {
 /// What a click or an edit asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    /// The limit field was committed with this text.
     Limit(String),
+    /// The warning level field was committed with this text.
     Warning(String),
+    /// The sandbox switch changed; true hides sandbox sessions.
     Sandbox(bool),
+    /// The worktree switch changed; true groups them.
     Group(bool),
+    /// The AI opt-in switch changed.
     Ai(bool),
+    /// The reduce-motion switch changed.
     Motion(bool),
+    /// The "Xem" button was pressed.
     OpenPrices,
+    /// The price table was closed.
     ClosePrices,
 }
 
@@ -106,6 +124,7 @@ pub fn month_year(day: &str) -> String {
     }
 }
 
+/// Days since 1970-01-01 of a `YYYY-MM-DD` day, None when it is not one.
 fn days_of(day: &str) -> Option<i64> {
     let y: i64 = day.get(0..4)?.parse().ok()?;
     let m: i64 = day.get(5..7)?.parse().ok()?;
@@ -128,6 +147,7 @@ pub fn price_label(price_day: &str, today: &str) -> (String, bool) {
     }
 }
 
+/// The line under the sandbox switch: how many sessions are hidden or shown.
 fn sandbox_line(d: &Data, hide: bool) -> String {
     match (d.sandbox, hide) {
         (None, _) => "đang tính".to_string(),
@@ -144,14 +164,21 @@ pub fn fmt_percent(p: u32) -> String {
 
 // ---- data ----
 
+/// Sandbox sessions and all sessions.
 type Counts = Option<(usize, usize)>;
+/// What the counts were read from: projects folder, index file, `--no-index`.
 type CountKey = (Option<std::path::PathBuf>, Option<std::path::PathBuf>, bool);
 
 #[derive(Default)]
+/// The shared state of the thread that counts sessions.
 struct Counter {
+    /// What the current count belongs to.
     key: Option<CountKey>,
+    /// The count, once it is in.
     counts: Counts,
+    /// When the count was started, in seconds of the egui clock.
     started: f64,
+    /// A count is being read now.
     reading: bool,
 }
 
@@ -208,6 +235,7 @@ fn counts(ui: &Ui, st: &State) -> Counts {
     c.counts
 }
 
+/// A path with the home folder written as `~`.
 fn home_short(p: &std::path::Path, home: Option<std::path::PathBuf>) -> String {
     match home.and_then(|h| p.strip_prefix(&h).ok().map(|r| r.to_path_buf())) {
         Some(rest) => format!("~/{}", rest.display()).replace('\\', "/"),
@@ -215,6 +243,7 @@ fn home_short(p: &std::path::Path, home: Option<std::path::PathBuf>) -> String {
     }
 }
 
+/// The index path the screen shows: the real file, or why there is none.
 fn index_text(st: &State) -> String {
     if st.data.no_index {
         return "không dùng index (--no-index)".to_string();
@@ -242,6 +271,7 @@ fn day_month(iso: &str) -> Option<String> {
     Some(format!("{d} thg {m}"))
 }
 
+/// The line under the AI switch: the last run and how many sessions have labels.
 fn ai_last(dir: Option<&std::path::Path>, total: Option<usize>) -> String {
     let labels: Option<kit_usage::ai::Labels> = dir
         .and_then(|d| std::fs::read(d.join("ai-labels.json")).ok())
@@ -286,10 +316,12 @@ pub fn data_for(ui: &Ui, st: &State) -> Data {
 
 // ---- notes (what an edit that was refused says) ----
 
+/// Where the refusal note is kept.
 fn note_id() -> Id {
     Id::unique("settings-note")
 }
 
+/// Show `s` as the note of this screen, or clear it.
 fn set_note(ctx: &Context, s: Option<String>) {
     ctx.data_mut(|d| {
         match s {
@@ -303,14 +335,17 @@ fn set_note(ctx: &Context, s: Option<String>) {
     });
 }
 
+/// The note to show, if any.
 fn note(ctx: &Context) -> Option<String> {
     ctx.data(|d| d.get_temp::<String>(note_id()))
 }
 
+/// Where it is kept that the price table is open.
 fn prices_id() -> Id {
     Id::unique("settings-prices-open")
 }
 
+/// Whether the price table is open.
 pub fn prices_open(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(prices_id()))
         .unwrap_or(false)
@@ -343,6 +378,7 @@ fn persist(ctx: &Context, st: &mut State) {
     }
 }
 
+/// Carry out an action: validate, change the state and write the app's own files (not under `--sample`).
 pub fn apply(ctx: &Context, st: &mut State, a: Action) {
     match a {
         Action::Limit(s) => {
@@ -412,6 +448,7 @@ pub fn apply(ctx: &Context, st: &mut State, a: Action) {
 
 // ---- drawing ----
 
+/// Draw the screen of `st` in `content` and apply what the owner did.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let d = data_for(ui, st);
     let problem = st.settings_problem.clone();
@@ -424,6 +461,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     }
 }
 
+/// The card title at its place.
 fn title(ui: &Ui, x: f32, card: Rect, s: &str) {
     text::left(
         ui,
@@ -434,6 +472,7 @@ fn title(ui: &Ui, x: f32, card: Rect, s: &str) {
     );
 }
 
+/// A row label centred on `cy`.
 fn label(ui: &Ui, x: f32, cy: f32, s: &str) -> Rect {
     text::left(ui, Pos2::new(x, cy - 12.0), s, &theme::T_BODY, theme::INK)
 }
@@ -476,6 +515,7 @@ fn paragraph(ui: &Ui, pos: Pos2, w: f32, s: &str, style: &TextStyle) {
     }
 }
 
+/// A switch right-aligned at `right`; `Some(new value)` when it was clicked.
 fn switch_at(ui: &mut Ui, id: &str, right: f32, cy: f32, on: bool) -> Option<bool> {
     let mut v = on;
     let r = switch::draw(ui, id, Pos2::new(right - switch::SIZE.x, cy - 13.0), &mut v);
@@ -742,6 +782,7 @@ fn fit_left(ui: &Ui, s: &str, w: f32) -> String {
     s.to_string()
 }
 
+/// A price as `$1.50`.
 fn usd(v: f64) -> String {
     format!("${v:.2}")
 }

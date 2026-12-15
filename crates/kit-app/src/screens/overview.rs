@@ -188,6 +188,7 @@ pub fn limit_pill(tokens: u64, limit: u64) -> (String, pill::Tone) {
     }
 }
 
+/// Where the warning level is kept for the frame.
 fn warning_id() -> Id {
     Id::unique("overview-warning-percent")
 }

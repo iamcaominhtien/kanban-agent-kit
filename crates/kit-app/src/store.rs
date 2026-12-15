@@ -14,8 +14,11 @@ use serde_json::{json, Map, Value};
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The app's settings file.
 pub const SETTINGS_FILE: &str = "settings.json";
+/// The run store of `kit-usage`, which holds the limit.
 pub const RUNS_FILE: &str = "start-context-runs.json";
+/// The usage settings file, which holds the AI opt-in.
 pub const USAGE_SETTINGS_FILE: &str = "usage-settings.json";
 
 /// `<home>/.claude/kanban-kit`.
@@ -48,6 +51,7 @@ pub fn write_atomic(
     std::fs::rename(&tmp, path)
 }
 
+/// Write `bytes` to `path` the safe way, with nothing between the two steps.
 fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic(path, bytes, &|| Ok(()))
 }
@@ -57,15 +61,18 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// What `settings.json` held.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loaded {
+    /// The settings read, or the defaults.
     pub settings: Settings,
     /// The file exists but cannot be read as settings: it is named here and the defaults are used.
     pub problem: Option<String>,
 }
 
+/// The path of `settings.json` in `dir`.
 pub fn settings_path(dir: &Path) -> PathBuf {
     dir.join(SETTINGS_FILE)
 }
 
+/// The keys the app owns, as JSON.
 pub fn to_json(s: &Settings) -> Value {
     json!({
         "warning_percent": s.warning_percent,
@@ -133,6 +140,7 @@ pub fn save_settings(dir: &Path, s: &Settings) -> io::Result<()> {
     save_settings_with(dir, s, &|| Ok(()))
 }
 
+/// As `save_settings`, with `between` called after the temp file is written and before the rename.
 pub fn save_settings_with(
     dir: &Path,
     s: &Settings,
@@ -160,10 +168,12 @@ pub fn save_settings_with(
 
 // ------------------------------------------------------------------------- the start-context limit
 
+/// The path of the run store in `dir`.
 pub fn runs_path(dir: &Path) -> PathBuf {
     dir.join(RUNS_FILE)
 }
 
+/// The limit of the run store; the default when it is missing or unreadable.
 pub fn load_limit(dir: &Path) -> u64 {
     // read only: `RunStore::load` keeps a `.bad` copy of a corrupt file, and looking must not write
     std::fs::read(runs_path(dir))
@@ -187,6 +197,7 @@ pub fn set_limit(dir: &Path, limit: u64) -> Result<(), String> {
 
 // ------------------------------------------------------------------------------- the AI opt-in
 
+/// The path of the usage settings in `dir`.
 pub fn usage_settings_path(dir: &Path) -> PathBuf {
     dir.join(USAGE_SETTINGS_FILE)
 }

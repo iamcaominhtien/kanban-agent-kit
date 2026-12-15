@@ -8,16 +8,24 @@ use super::Sample;
 /// One row of the price table (USD per million tokens).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceRow {
+    /// The model name prefix the row applies to.
     pub model: String,
+    /// USD per million input tokens.
     pub input: f64,
+    /// USD per million output tokens.
     pub output: f64,
+    /// USD per million cache-read tokens.
     pub cache_read: f64,
+    /// USD per million tokens written to the 5-minute cache.
     pub cache_write_5m: f64,
+    /// USD per million tokens written to the 1-hour cache.
     pub cache_write_1h: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+/// Everything the Settings screen shows that is not a switch of `state::Settings`.
 pub struct Data {
+    /// The start-context limit in tokens.
     pub limit: u64,
     /// Sandbox sessions and all sessions; `None` while they are being counted.
     pub sandbox: Option<(usize, usize)>,
@@ -29,12 +37,15 @@ pub struct Data {
     pub ai_note: String,
     /// The sentence shown instead while the opt-in is off.
     pub ai_off_note: String,
+    /// The model the AI analysis uses.
     pub ai_model: String,
     /// The day the price table was read, `YYYY-MM-DD`.
     pub price_date: String,
     /// Today, `YYYY-MM-DD` (a parameter, so a test passes its own).
     pub today: String,
+    /// The rows of the price table.
     pub prices: Vec<PriceRow>,
+    /// The index file, as shown.
     pub index_path: String,
 }
 
@@ -56,11 +67,14 @@ impl Default for Data {
     }
 }
 
+/// Shown while no AI run has labelled a session.
 pub const AI_NEVER: &str = "Chưa chạy lần nào";
 /// What the code stores (the session id, the two labels, the model and the time; T09), as it is
 /// worded for the owner. The board's own sentence is `BOARD_AI_NOTE`, shown under `--sample`.
 pub const AI_NOTE: &str = "Mỗi lần chạy, một AI đọc tin nhắn của anh một lần và chỉ lưu id phiên, nhãn hài lòng, nhãn kết quả, model và thời gian. Không lưu nội dung. Anh thấy chi phí ước tính trước khi chạy.";
+/// The board's own sentence about what is stored (shown under `--sample` only).
 pub const BOARD_AI_NOTE: &str = "Mỗi lần chạy, một AI đọc tin nhắn của anh một lần và chỉ lưu nhãn, độ tin cậy và dấu vân tay. Không lưu nội dung. Anh thấy chi phí ước tính trước khi chạy.";
+/// Shown in the note box while the opt-in is off.
 pub const AI_OFF_NOTE: &str = "Đang tắt. Bật lên không chạy gì cả: mỗi lần chạy sẽ hiện chi phí ước tính trước, anh bấm mới chạy.";
 
 /// The rows of `kit-usage`'s price table.
@@ -78,6 +92,7 @@ pub fn price_rows() -> Vec<PriceRow> {
         .collect()
 }
 
+/// Add the board's settings figures to `sample`.
 pub fn fill(sample: &mut Sample) {
     sample.settings = Data {
         limit: 25_000,
