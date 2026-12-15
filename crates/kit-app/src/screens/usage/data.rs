@@ -139,7 +139,7 @@ fn projects_root(src: &Source) -> Option<PathBuf> {
 }
 
 /// Opens the saved index of `src` and refreshes it; an error sentence when that fails.
-fn open_index(src: &Source) -> Result<Index, String> {
+pub fn open_index(src: &Source) -> Result<Index, String> {
     let Some(root) = projects_root(src) else {
         return Ok(Index::default());
     };

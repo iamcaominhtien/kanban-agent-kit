@@ -142,6 +142,9 @@ pub struct Row {
     pub project: String,
     /// The folder under `projects/` (the project filter accepts either name).
     pub project_dir: String,
+    /// The repository the session belongs to (`repo_key`): what Projects filters by when two
+    /// repositories share a folder name.
+    pub repo: String,
     /// The model, shortened (for example opus-4), or not recorded.
     pub model: String,
     /// None: the Claude Code version did not record it.
@@ -174,6 +177,7 @@ impl Default for Row {
             when: String::new(),
             project: String::new(),
             project_dir: String::new(),
+            repo: String::new(),
             model: String::new(),
             effort: None,
             version: None,
@@ -396,7 +400,35 @@ pub fn short_model(m: &str) -> String {
     }
 }
 
-/// The name of a project: the last folder of its working directory, else of its transcripts folder.
+/// The repository a session belongs to, as `kit_usage::report::project_key` groups it: the
+/// working directory with a Claude worktree `<repo>/.claude/worktrees/<name>` counted as its
+/// repository, else the transcripts folder.
+pub fn repo_key(cwd: Option<&str>, project_dir: &str) -> String {
+    match cwd {
+        Some(c) if !c.is_empty() => match c.find("/.claude/worktrees/") {
+            Some(i) if i > 0 => c[..i].to_string(),
+            _ => c.to_string(),
+        },
+        _ => project_dir.to_string(),
+    }
+}
+
+/// A project filter for the screen: a repository path (two repositories of one name are told
+/// apart by their folder) shows its last two folders, `…/parent/name`.
+pub fn short_project(filter: &str) -> String {
+    if !filter.contains('/') {
+        return filter.to_string();
+    }
+    let parts: Vec<&str> = filter.trim_end_matches('/').rsplit('/').take(2).collect();
+    match parts.as_slice() {
+        [name, parent] if !parent.is_empty() => format!("…/{parent}/{name}"),
+        // a top-level folder (`/workspace`) has no parent to show
+        _ => filter.to_string(),
+    }
+}
+
+/// The name of a project: the last folder of its working directory (of the repository, for a
+/// Claude worktree), else of its transcripts folder.
 pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
     let from = |p: &str| {
         p.trim_end_matches(['/', '\\'])
@@ -405,7 +437,13 @@ pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
             .unwrap_or("")
             .to_string()
     };
-    match cwd.map(from).filter(|n| !n.is_empty()) {
+    // a Claude worktree `<repo>/.claude/worktrees/<name>` belongs to its repository, as in
+    // `kanban-kit usage report --by project` (`report::project_key`)
+    let repo = cwd.map(|c| match c.find("/.claude/worktrees/") {
+        Some(i) if i > 0 => &c[..i],
+        _ => c,
+    });
+    match repo.map(from).filter(|n| !n.is_empty()) {
         Some(n) => n,
         // the folder name encodes the path with `-` for `/`: it cannot be turned back into a name
         // (`my-app` and `my/app` look alike), so it is shown as it is
@@ -442,6 +480,7 @@ pub fn row_from(
         when: when_label(started, r.running, now),
         project: project_name(r.cwd.as_deref(), &r.project_dir),
         project_dir: r.project_dir.clone(),
+        repo: repo_key(r.cwd.as_deref(), &r.project_dir),
         model: model
             .map(short_model)
             .unwrap_or_else(|| "not recorded".into()),
@@ -686,7 +725,7 @@ pub fn passes(st: &State, r: &Row) -> bool {
         .filters
         .project
         .as_ref()
-        .is_none_or(|p| r.project == *p || r.project_dir == *p);
+        .is_none_or(|p| r.project == *p || r.project_dir == *p || r.repo == *p);
     let sandbox_ok = st.filters.show_sandbox || !r.sandbox;
     status_ok && project_ok && sandbox_ok
 }
@@ -1091,6 +1130,8 @@ pub fn show_loaded(ui: &mut Ui, st: &mut State, content: Rect, l: &Loaded) {
         x -= 10.0;
     }
     if let Some(name) = st.filters.project.clone() {
+        // a long project name is cut so the chip never covers the title
+        let name = crate::screens::overview::fit(ui, &short_project(&name), &theme::T_SEG, 320.0);
         let label = format!("Dự án: {name} ✕");
         let w = pillbtn::width(ui, &label);
         let r = pillbtn::draw(
@@ -1481,7 +1522,10 @@ fn no_match(ui: &mut Ui, st: &mut State, inner: Rect, shown_of: usize) {
         theme::INK,
     );
     let what = match &st.filters.project {
-        Some(p) => format!("{p} có {shown_of} phiên, không phiên nào khớp bộ lọc."),
+        Some(p) => format!(
+            "{} có {shown_of} phiên, không phiên nào khớp bộ lọc.",
+            short_project(p)
+        ),
         None => format!("{shown_of} phiên, không phiên nào khớp bộ lọc."),
     };
     let ww = text::width(ui, &what, &theme::T_BODY_SM);

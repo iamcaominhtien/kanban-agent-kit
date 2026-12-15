@@ -19,7 +19,8 @@ use egui::{epaint::StrokeKind, Align2, Color32, CornerRadius, Id, Pos2, Rect, Se
 use std::sync::Arc;
 
 pub use data::{
-    epoch_of, from_index, iso_of, load, now_iso, weekday_label, Loader, Source, PANIC_ON,
+    epoch_of, from_index, iso_of, load, now_iso, open_index, weekday_label, Loader, Source,
+    PANIC_ON, RUNNING_WINDOW_S,
 };
 
 /// `nb-up .7s cubic-bezier(.2,.8,.2,1)` with `animation-delay` 0.05 s more for each bar.
