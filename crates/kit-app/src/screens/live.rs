@@ -346,7 +346,7 @@ pub fn draw(ui: &mut Ui, d: &Data, view: &View, content: Rect) -> Vec<Action> {
     sticker(
         ui,
         Rect::from_min_size(Pos2::new(h.max.x + 10.0, h.min.y - 6.5), vec2(44.0, 44.0)),
-        view.active,
+        view.active && !view.paused,
     );
     let py = content.min.y + 91.0;
     let Some(b) = &d.banner else {
@@ -540,7 +540,11 @@ pub fn draw(ui: &mut Ui, d: &Data, view: &View, content: Rect) -> Vec<Action> {
 pub fn apply(ctx: &Context, st: &mut State, a: Action) {
     match a {
         Action::TogglePause => set_paused(ctx, !paused(ctx)),
-        Action::OpenSession(id) => sessions::open_session(ctx, st, &id),
+        Action::OpenSession(id) => {
+            // the Sessions data may predate this session: read it again so Session finds it
+            sessions::set_loaded(ctx, None);
+            sessions::open_session(ctx, st, &id)
+        }
     }
 }
 

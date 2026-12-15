@@ -323,8 +323,7 @@ fn live_a_deleted_file_says_transcript_gone_and_stops_following() {
         .iter()
         .any(|s| s.to_lowercase().contains("transcript gone"))));
     assert!(screen::status(&h.ctx).unwrap().gone);
-    // a file that comes back is not read by the stopped follower: it stays stopped
-    std::fs::write(&file, thinking_line(1)).unwrap();
+    // while the file is missing it stays stopped
     h.run_steps(5);
     std::thread::sleep(Duration::from_millis(1200));
     h.run_steps(5);
@@ -513,5 +512,95 @@ fn live_a_session_without_usage_says_not_recorded_never_zero() {
         !s.iter()
             .any(|x| x == "0 tokens" || x == "0" || x.contains("$-0.00")),
         "{s:?}"
+    );
+}
+
+#[test]
+fn live_switches_to_a_newer_running_session_in_another_project() {
+    let (d, _a) = projects_with_session();
+    let mut h = live_on(&d);
+    assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
+    let b = d
+        .path()
+        .join("projects/-other/bbbbbb11-0000-0000-0000-000000000000.jsonl");
+    std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(&b, thinking_line(1)).unwrap();
+    assert!(wait_for(&mut h, 6, |h| screen::status(&h.ctx)
+        .is_some_and(|s| s.path == b)));
+}
+
+#[test]
+fn live_a_file_written_again_at_the_same_path_after_gone_is_followed_again() {
+    let (d, file) = projects_with_session();
+    let mut h = live_on(&d);
+    assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
+    std::fs::remove_file(&file).unwrap();
+    assert!(wait_for(&mut h, 4, |h| screen::status(&h.ctx)
+        .is_some_and(|s| s.gone)));
+    std::fs::write(&file, thinking_line(1)).unwrap();
+    assert!(wait_for(&mut h, 6, |h| screen::status(&h.ctx)
+        .is_some_and(|s| !s.gone)));
+}
+
+#[test]
+fn live_a_forked_session_is_named_by_its_file_and_its_own_lines_count() {
+    // the fork copies its parent's records (session id 1f808ba2...): the file names the session
+    let d = tempfile::tempdir().unwrap();
+    let name = "9e0d09ab-2d35-b38d-e0b6-012f09208565";
+    let dst = d.path().join(format!("projects/-f/{name}.jsonl"));
+    std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+    std::fs::copy(
+        Path::new(FIXTURE).join(format!("-fixture-fork/{name}.jsonl")),
+        &dst,
+    )
+    .unwrap();
+    let f = std::fs::OpenOptions::new().write(true).open(&dst).unwrap();
+    f.set_modified(std::time::SystemTime::now()).unwrap();
+    drop(f);
+    let mut h = live_on(&d);
+    assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
+    let s = t(&frame(&mut h));
+    assert!(s.contains(&"Phiên đang chạy: 9e0d09".to_string()), "{s:?}");
+    append(
+        &dst,
+        &thinking_line(5).replace("ad665187-feec-f587-07cc-351a12cd872e", name),
+    );
+    assert!(
+        wait_for(&mut h, 3, |h| thinking_rows(h) == 1),
+        "the fork's own line shows"
+    );
+}
+
+#[test]
+fn live_settles_again_after_the_activity_window() {
+    let (d, file) = projects_with_session();
+    let mut h = live_on(&d);
+    assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
+    append(&file, &thinking_line(1));
+    assert!(wait_for(&mut h, 3, |h| thinking_rows(h) == 1));
+    assert!(screen::active(&h.ctx), "an event arrived: the dots move");
+    std::thread::sleep(screen::ACTIVE_FOR + Duration::from_millis(500));
+    h.run_steps(3);
+    assert!(!screen::active(&h.ctx));
+    h.run_steps(5);
+    let n = idle_frames(&mut h, 2.0);
+    assert!(n < 5, "{n} frames");
+}
+
+#[test]
+fn live_a_file_with_more_events_than_the_transcript_keeps_shows_none_as_news() {
+    let (d, file) = projects_with_session();
+    let mut big = String::new();
+    for n in 0..450u32 {
+        big.push_str(&thinking_line(n));
+    }
+    append(&file, &big);
+    let mut h = live_on(&d);
+    assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
+    assert_eq!(
+        thinking_rows(&mut h),
+        0,
+        "the oldest 400 are not recent events"
     );
 }

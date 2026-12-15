@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 pub const RUNNING_WINDOW_S: u64 = 120;
 /// How long the app waits between two polls of the followed file.
 pub const POLL_EVERY: Duration = Duration::from_secs(1);
-/// How long the app waits between two looks for a running session while it has none.
+/// How long the app waits before it reads the subagents of the followed session again.
+pub const SUBS_EVERY: Duration = Duration::from_secs(60);
+/// How long the app waits between two looks for a running session.
 pub const SCAN_EVERY: Duration = Duration::from_secs(2);
 /// Events newer than this keep the pulse and the sticker moving; after it the screen is still.
 pub const ACTIVE_FOR: Duration = Duration::from_secs(6);
@@ -33,8 +35,12 @@ struct Follow {
     follower: Follower,
     /// Every event so far, oldest first (`kind` from the transcript, local time of day).
     events: Vec<Event>,
-    /// The subagents of the session, as read when following started.
-    subs: Vec<Agent>,
+    /// The subagents of the session, read on a thread of their own and again now and then.
+    subs: Arc<Mutex<Vec<Agent>>>,
+    /// When the subagents were last asked for.
+    subs_at: Option<Instant>,
+    /// A read of the subagents is running.
+    subs_busy: Arc<std::sync::atomic::AtomicBool>,
     /// `restarted` or `transcript gone`, when the follower has said so.
     notice: Option<String>,
     /// The file was deleted: nothing is read any more.
@@ -209,43 +215,78 @@ pub fn fmt_duration(secs: i64) -> String {
     }
 }
 
-/// Starts following `path`: reads it once, and finds the subagents of its session in the
-/// transcripts the Sessions screen loads (read again, so a session that started after the app did
-/// is in it).
-fn start(ctx: &Context, st: &State, path: PathBuf) -> Follow {
+/// A follower for `path` whose session is named by the file, as the index names it: a fork or a
+/// resume copies its parent's records first, and the first record's id would be the parent's.
+fn fresh(path: &Path) -> Follower {
+    let mut f = Follower::new(path.to_path_buf());
+    f.agg.session_id = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    f
+}
+
+/// Starts following `path`: reads it once.
+fn start(path: PathBuf) -> Follow {
     let mut f = Follow {
-        path: path.clone(),
-        follower: Follower::new(path),
+        follower: fresh(&path),
+        path,
         events: Vec::new(),
-        subs: Vec::new(),
+        subs: Arc::default(),
+        subs_at: None,
+        subs_busy: Arc::default(),
         notice: None,
         gone: false,
         last_bytes: 0,
         last_write: None,
     };
     poll(&mut f);
-    sessions::set_loaded(ctx, None);
-    let l = sessions::loaded(ctx, st);
-    let id = f.follower.agg.session_id.clone();
-    if let crate::screens::session::Outcome::Found(d) =
-        crate::screens::session::detail_real(&l, &id)
-    {
-        f.subs = d
-            .agents
-            .iter()
-            .filter(|a| a.name != "main")
-            .map(|a| Agent {
-                name: a.name.clone(),
-                state: match a.status {
-                    Status::Running => AgentState::Running,
-                    Status::Done => AgentState::Done,
-                    Status::Error => AgentState::Failed,
-                },
-                tokens: a.tokens,
-            })
-            .collect();
-    }
     f
+}
+
+/// Reads the subagents of the followed session on a thread (the transcripts are read as the
+/// Sessions screen reads them, which takes a while on a big folder); the screen shows them when
+/// they are in.
+fn refresh_subs(ctx: &Context, st: &State, f: &mut Follow) {
+    use std::sync::atomic::Ordering;
+    if f.gone
+        || f.subs_busy.load(Ordering::SeqCst)
+        || f.subs_at.is_some_and(|t| t.elapsed() < SUBS_EVERY)
+    {
+        return;
+    }
+    f.subs_at = Some(Instant::now());
+    f.subs_busy.store(true, Ordering::SeqCst);
+    let (data, id) = (st.data.clone(), f.follower.agg.session_id.clone());
+    let (subs, busy, ctx) = (f.subs.clone(), f.subs_busy.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let l = sessions::load_real(&data);
+        let mut found: Vec<Agent> = Vec::new();
+        if let crate::screens::session::Outcome::Found(d) =
+            crate::screens::session::detail_real(&l, &id)
+        {
+            found = d
+                .agents
+                .iter()
+                .filter(|a| a.name != "main")
+                .map(|a| Agent {
+                    name: a.name.clone(),
+                    state: match a.status {
+                        Status::Running => AgentState::Running,
+                        Status::Done => AgentState::Done,
+                        Status::Error => AgentState::Failed,
+                    },
+                    tokens: a.tokens,
+                })
+                .collect();
+        }
+        let mut g = subs.lock().unwrap_or_else(|e| e.into_inner());
+        if *g != found {
+            *g = found;
+            ctx.request_repaint();
+        }
+        busy.store(false, Ordering::SeqCst);
+    });
 }
 
 /// One poll: what was appended becomes events; a replaced file starts again; a deleted one stops.
@@ -258,11 +299,20 @@ fn poll(f: &mut Follow) {
         Ok(d) => {
             f.last_bytes = d.bytes;
             if d.restarted {
+                // the follower started again from nothing: name its session by the file again
+                // and read the file once more
                 f.events.clear();
+                f.follower = fresh(&f.path);
                 f.notice = Some("restarted · đọc lại từ đầu".to_string());
+                if let Ok(d2) = f.follower.poll() {
+                    f.last_bytes = d2.bytes;
+                }
             }
             let new: Vec<(String, String)> = std::mem::take(&mut f.follower.agg.events);
-            f.events.extend(new.iter().map(|(t, k)| event_of(t, k)));
+            // a file with more events than the transcript keeps shows its oldest: that is not news
+            if new.len() < kit_usage::transcript::MAX_EVENTS {
+                f.events.extend(new.iter().map(|(t, k)| event_of(t, k)));
+            }
         }
         Err(PollError::Gone(_)) => {
             f.gone = true;
@@ -325,7 +375,13 @@ fn data_of(f: &Follow) -> Data {
         state: main_state,
         tokens,
     }];
-    agents.extend(f.subs.iter().cloned());
+    agents.extend(
+        f.subs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned(),
+    );
     let events = f.events.iter().rev().take(MAX_EVENTS).cloned().collect();
     Data {
         banner: Some(Banner {
@@ -363,21 +419,29 @@ pub fn data_for(ctx: &Context, st: &State) -> (Data, Option<Duration>) {
         g.last_scan = None;
         g.last_poll = None;
     }
+    // the file's own clock, also while paused: a quiet session is not one that is paused
+    if let Some(f) = g.follow.as_mut().filter(|f| !f.gone) {
+        f.last_write = std::fs::metadata(&f.path).and_then(|m| m.modified()).ok();
+    }
     let stale = g.follow.as_ref().is_some_and(|f| {
         f.gone
             || f.last_write
                 .and_then(|t| t.elapsed().ok())
                 .is_some_and(|e| e.as_secs() > RUNNING_WINDOW_S)
     });
-    // no session, or the one followed went quiet: look for one that is running
-    if (g.follow.is_none() || stale) && g.last_scan.is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
+    // look again every few seconds: the session to follow is the newest one written lately
+    if !g.paused && g.last_scan.is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
         g.last_scan = Some(Instant::now());
         if let Some(p) = newest_running(&root) {
-            let same = g.follow.as_ref().is_some_and(|f| f.path == p);
-            if !same {
-                drop(g);
-                let f = start(ctx, st, p);
-                g = c.lock().unwrap_or_else(|e| e.into_inner());
+            let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            let switch = match g.follow.as_ref() {
+                None => true,
+                // a file that was deleted and written again at the same path is a new start
+                Some(f) if f.path == p => f.gone,
+                Some(f) => f.gone || stale || modified(&p) > f.last_write,
+            };
+            if switch {
+                let f = start(p);
                 // what was already in the file is history, not news: the screen stays still until it grows
                 g.last_event = None;
                 g.follow = Some(f);
@@ -386,6 +450,11 @@ pub fn data_for(ctx: &Context, st: &State) -> (Data, Option<Duration>) {
         }
     }
     let paused = g.paused;
+    if !paused {
+        if let Some(f) = g.follow.as_mut() {
+            refresh_subs(ctx, st, f);
+        }
+    }
     let due = g.last_poll.is_none_or(|t| t.elapsed() >= POLL_EVERY);
     if !paused && due {
         let was = g.follow.as_ref().map_or(0, |f| f.events.len());
