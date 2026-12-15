@@ -1,0 +1,1440 @@
+{
+ "board": "Palette",
+ "viewport": [
+  1440,
+  810
+ ],
+ "source": "DOM getBoundingClientRect",
+ "fontsLoaded": [
+  "Be Vietnam Pro 400",
+  "Be Vietnam Pro 400",
+  "Be Vietnam Pro 400",
+  "Be Vietnam Pro 600",
+  "Be Vietnam Pro 600",
+  "Be Vietnam Pro 600",
+  "JetBrains Mono 500",
+  "Space Grotesk 600",
+  "Space Grotesk 600",
+  "Space Grotesk 600",
+  "Space Grotesk 700",
+  "Space Grotesk 700",
+  "Space Grotesk 700"
+ ],
+ "scrollSize": [
+  1440,
+  810
+ ],
+ "rects": [
+  {
+   "label": "div",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "bg": "rgb(255, 249, 240)",
+   "border": "2px rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 2,
+   "y": 2,
+   "w": 1436,
+   "h": 32,
+   "bg": "rgb(255, 253, 248)"
+  },
+  {
+   "label": "i",
+   "x": 16,
+   "y": 11,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "i",
+   "x": 36,
+   "y": 11,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "i",
+   "x": 56,
+   "y": 11,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 76,
+   "y": 7,
+   "w": 1296,
+   "h": 20,
+   "text": "Kanban Kit Monitor",
+   "font": "\"Be Vietnam Pro\" 13px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "nav.rail",
+   "x": 2,
+   "y": 34,
+   "w": 232,
+   "h": 774,
+   "bg": "rgb(255, 253, 248)"
+  },
+  {
+   "label": "a.nav.active -> Overview.dc.html",
+   "x": 18,
+   "y": 50,
+   "w": 198,
+   "h": 44,
+   "text": "Tổng quan",
+   "bg": "rgb(255, 216, 107)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-home",
+   "x": 32,
+   "y": 60,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Projects.dc.html",
+   "x": 18,
+   "y": 102,
+   "w": 198,
+   "h": 44,
+   "text": "Dự án",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-folder",
+   "x": 32,
+   "y": 112,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Sessions.dc.html",
+   "x": 18,
+   "y": 154,
+   "w": 198,
+   "h": 44,
+   "text": "Lịch sử phiên",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon agent-test-runner",
+   "x": 32,
+   "y": 164,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Usage.dc.html",
+   "x": 18,
+   "y": 206,
+   "w": 198,
+   "h": 44,
+   "text": "Usage & chi phí",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon metric-cost",
+   "x": 32,
+   "y": 216,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Loaded.dc.html",
+   "x": 18,
+   "y": 258,
+   "w": 198,
+   "h": 44,
+   "text": "Đã tải, chưa dùng",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-download",
+   "x": 32,
+   "y": 268,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Context.dc.html",
+   "x": 18,
+   "y": 310,
+   "w": 198,
+   "h": 44,
+   "text": "Start context",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-doc",
+   "x": 32,
+   "y": 320,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Insights.dc.html",
+   "x": 18,
+   "y": 362,
+   "w": 198,
+   "h": 44,
+   "text": "Insights",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon bulb",
+   "x": 32,
+   "y": 372,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Live.dc.html",
+   "x": 18,
+   "y": 414,
+   "w": 198,
+   "h": 44,
+   "text": "Live",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon action-live",
+   "x": 32,
+   "y": 424,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Settings.dc.html",
+   "x": 18,
+   "y": 748,
+   "w": 198,
+   "h": 44,
+   "text": "Cài đặt",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-settings",
+   "x": 32,
+   "y": 758,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a -> Palette.dc.html",
+   "x": 258,
+   "y": 43,
+   "w": 420,
+   "h": 40
+  },
+  {
+   "label": "input.input placeholder=\"Nhảy tới…\" type=text",
+   "x": 258,
+   "y": 43,
+   "w": 420,
+   "h": 40,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.kbd",
+   "x": 640.77,
+   "y": 52,
+   "w": 27.23,
+   "h": 18,
+   "text": "⌘K",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.warning",
+   "x": 1315.8,
+   "y": 51,
+   "w": 98.2,
+   "h": 24,
+   "text": "Sample data",
+   "bg": "rgb(255, 243, 204)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "h1.h",
+   "x": 258,
+   "y": 124.5,
+   "w": 183.67,
+   "h": 38,
+   "text": "Tổng quan",
+   "font": "\"Space Grotesk\" 34px/38px 700 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon sun",
+   "x": 451.67,
+   "y": 118,
+   "w": 44,
+   "h": 44
+  },
+  {
+   "label": "div.t-body",
+   "x": 258,
+   "y": 171,
+   "w": 321.8,
+   "h": 24,
+   "text": "Tuần này, 8 đến 14 thg 12 · 6 dự án · 112 phiên",
+   "font": "\"Be Vietnam Pro\" 15px/24px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.card.tile -> Usage.dc.html",
+   "x": 258,
+   "y": 211,
+   "w": 570,
+   "h": 291.75,
+   "bg": "rgb(255, 216, 107)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "span.num",
+   "x": 280,
+   "y": 226,
+   "w": 193.13,
+   "h": 39,
+   "text": "24.6M tokens",
+   "font": "\"Space Grotesk\" 30px/34px 700 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 280,
+   "y": 269,
+   "w": 89.08,
+   "h": 20,
+   "text": "ít (dưới 3M)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 280,
+   "y": 273,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(233, 228, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span",
+   "x": 383.08,
+   "y": 269,
+   "w": 111.13,
+   "h": 20,
+   "text": "vừa (3 đến 5M)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 383.08,
+   "y": 273,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span",
+   "x": 508.2,
+   "y": 269,
+   "w": 99.05,
+   "h": 20,
+   "text": "nhiều (từ 5M)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 508.2,
+   "y": 273,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(255, 158, 194)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.nb.pillbtn",
+   "x": 716.86,
+   "y": 229,
+   "w": 89.14,
+   "h": 36,
+   "text": "$38.40",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "10px",
+   "font": "\"Space Grotesk\" 18px/22px 700 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 634.98,
+   "y": 267,
+   "w": 171.02,
+   "h": 20,
+   "text": "chưa gồm phiên đang chạy",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 280,
+   "y": 388.92,
+   "w": 64.84,
+   "h": 67.83,
+   "bg": "rgb(139, 114, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 303.91,
+   "y": 462.75,
+   "w": 17.03,
+   "h": 20,
+   "text": "T3",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 356.84,
+   "y": 404.7,
+   "w": 64.86,
+   "h": 52.05,
+   "bg": "rgb(233, 228, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 381.14,
+   "y": 462.75,
+   "w": 16.25,
+   "h": 20,
+   "text": "T4",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 433.7,
+   "y": 362.11,
+   "w": 64.86,
+   "h": 94.64,
+   "bg": "rgb(139, 114, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 457.61,
+   "y": 462.75,
+   "w": 17.03,
+   "h": 20,
+   "text": "T5",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 510.56,
+   "y": 411.02,
+   "w": 64.86,
+   "h": 45.73,
+   "bg": "rgb(233, 228, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 534.92,
+   "y": 462.75,
+   "w": 16.13,
+   "h": 20,
+   "text": "T6",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 587.42,
+   "y": 377.88,
+   "w": 64.86,
+   "h": 78.88,
+   "bg": "rgb(139, 114, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 611.63,
+   "y": 462.75,
+   "w": 16.44,
+   "h": 20,
+   "text": "T7",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 664.28,
+   "y": 433.09,
+   "w": 64.86,
+   "h": 23.66,
+   "bg": "rgb(233, 228, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 686.91,
+   "y": 462.75,
+   "w": 19.59,
+   "h": 20,
+   "text": "CN",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.mono",
+   "x": 750.16,
+   "y": 302.56,
+   "w": 46.83,
+   "h": 24,
+   "text": "6.3M ✦",
+   "font": "\"JetBrains Mono\" 13px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.bar",
+   "x": 741.14,
+   "y": 330.56,
+   "w": 64.86,
+   "h": 126.19,
+   "bg": "rgb(255, 158, 194)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 765.11,
+   "y": 462.75,
+   "w": 16.92,
+   "h": 20,
+   "text": "T2",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.ticket",
+   "x": 844,
+   "y": 211,
+   "w": 277,
+   "h": 291.75,
+   "bg": "rgb(255, 122, 89)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "12px"
+  },
+  {
+   "label": "icon flame",
+   "x": 946.5,
+   "y": 284.38,
+   "w": 72,
+   "h": 72
+  },
+  {
+   "label": "div.num",
+   "x": 936.77,
+   "y": 367.38,
+   "w": 91.45,
+   "h": 34,
+   "text": "7 NGÀY",
+   "font": "\"Space Grotesk\" 28px/34px 700 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.t-body",
+   "x": 921.47,
+   "y": 405.38,
+   "w": 122.05,
+   "h": 24,
+   "text": "Chuỗi hoạt động",
+   "font": "\"Be Vietnam Pro\" 15px/24px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.card.tile -> Usage.dc.html",
+   "x": 1137,
+   "y": 211,
+   "w": 277,
+   "h": 291.75,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "icon 89 percent",
+   "x": 1209.5,
+   "y": 275.88,
+   "w": 132,
+   "h": 132
+  },
+  {
+   "label": "span.t-body",
+   "x": 1239.39,
+   "y": 413.88,
+   "w": 72.22,
+   "h": 24,
+   "text": "Cache hit",
+   "font": "\"Be Vietnam Pro\" 15px/24px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.card.tile -> Session.dc.html",
+   "x": 258,
+   "y": 518.75,
+   "w": 570,
+   "h": 265.25,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "span.t-h3",
+   "x": 280,
+   "y": 536.75,
+   "w": 61.84,
+   "h": 24,
+   "text": "Agents",
+   "font": "\"Space Grotesk\" 18px/24px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.info.mono",
+   "x": 740.8,
+   "y": 536.75,
+   "w": 65.2,
+   "h": 24,
+   "text": "3f9a21",
+   "bg": "rgb(233, 228, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"JetBrains Mono\" 12px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon agent-main",
+   "x": 280,
+   "y": 571.75,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span.mono",
+   "x": 314,
+   "y": 571.75,
+   "w": 381.36,
+   "h": 24,
+   "text": "main",
+   "font": "\"JetBrains Mono\" 14px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.info",
+   "x": 705.36,
+   "y": 571.75,
+   "w": 100.64,
+   "h": 24,
+   "text": "Đang chạy",
+   "bg": "rgb(233, 228, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.dot",
+   "x": 716.36,
+   "y": 579.75,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "icon agent-explorer",
+   "x": 280,
+   "y": 605.75,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span.mono",
+   "x": 314,
+   "y": 605.75,
+   "w": 381.36,
+   "h": 24,
+   "text": "explorer",
+   "font": "\"JetBrains Mono\" 14px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.info",
+   "x": 705.36,
+   "y": 605.75,
+   "w": 100.64,
+   "h": 24,
+   "text": "Đang chạy",
+   "bg": "rgb(233, 228, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.dot",
+   "x": 716.36,
+   "y": 613.75,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "icon agent-tester-writer",
+   "x": 280,
+   "y": 639.75,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span.mono",
+   "x": 314,
+   "y": 639.75,
+   "w": 414.78,
+   "h": 24,
+   "text": "tester-writer",
+   "font": "\"JetBrains Mono\" 14px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.success",
+   "x": 738.78,
+   "y": 639.75,
+   "w": 67.22,
+   "h": 24,
+   "text": "Xong",
+   "bg": "rgb(220, 249, 239)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.dot",
+   "x": 749.78,
+   "y": 647.75,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "icon agent-test-runner",
+   "x": 280,
+   "y": 673.75,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span.mono",
+   "x": 314,
+   "y": 673.75,
+   "w": 427.06,
+   "h": 24,
+   "text": "test-runner",
+   "font": "\"JetBrains Mono\" 14px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.danger",
+   "x": 751.06,
+   "y": 673.75,
+   "w": 54.94,
+   "h": 24,
+   "text": "Lỗi",
+   "bg": "rgb(255, 228, 220)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.dot",
+   "x": 762.06,
+   "y": 681.75,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "icon agent-advisor",
+   "x": 280,
+   "y": 707.75,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span.mono",
+   "x": 314,
+   "y": 707.75,
+   "w": 414.78,
+   "h": 24,
+   "text": "advisor",
+   "font": "\"JetBrains Mono\" 14px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.success",
+   "x": 738.78,
+   "y": 707.75,
+   "w": 67.22,
+   "h": 24,
+   "text": "Xong",
+   "bg": "rgb(220, 249, 239)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.dot",
+   "x": 749.78,
+   "y": 715.75,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "a.card.tile -> Context.dc.html",
+   "x": 844,
+   "y": 518.75,
+   "w": 570,
+   "h": 124.63,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "span.t-h3",
+   "x": 866,
+   "y": 537.75,
+   "w": 118.53,
+   "h": 24,
+   "text": "Start context",
+   "font": "\"Space Grotesk\" 18px/24px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "b.mono",
+   "x": 1241.8,
+   "y": 535.75,
+   "w": 60,
+   "h": 26,
+   "text": "27.9k",
+   "font": "\"JetBrains Mono\" 20px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.danger",
+   "x": 1311.25,
+   "y": 539.75,
+   "w": 80.75,
+   "h": 24,
+   "text": "Vượt 2.9k",
+   "bg": "rgb(255, 228, 220)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.track",
+   "x": 866,
+   "y": 571.75,
+   "w": 526,
+   "h": 18,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "9999px"
+  },
+  {
+   "label": "div.fill",
+   "x": 868,
+   "y": 573.75,
+   "w": 522,
+   "h": 14,
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "label": "div",
+   "x": 1336.77,
+   "y": 565.75,
+   "w": 2,
+   "h": 6,
+   "bg": "rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 1324.63,
+   "y": 595.75,
+   "w": 24.27,
+   "h": 20,
+   "text": "25k",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(74, 68, 63)"
+  },
+  {
+   "label": "div.t-body-sm",
+   "x": 866,
+   "y": 605.38,
+   "w": 526,
+   "h": 20,
+   "text": "Giới hạn 25k",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(74, 68, 63)"
+  },
+  {
+   "label": "a.card.tile -> Loaded.dc.html",
+   "x": 844,
+   "y": 659.38,
+   "w": 570,
+   "h": 124.63,
+   "bg": "rgb(255, 216, 107)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "icon bulb",
+   "x": 866,
+   "y": 685.69,
+   "w": 72,
+   "h": 72
+  },
+  {
+   "label": "div.t-h3",
+   "x": 958,
+   "y": 691.69,
+   "w": 217.22,
+   "h": 24,
+   "text": "9 mục đã tải, chưa dùng",
+   "font": "\"Space Grotesk\" 18px/24px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pillbtn",
+   "x": 958,
+   "y": 721.69,
+   "w": 217.22,
+   "h": 30,
+   "text": "Tiết kiệm được tới 6.9k token",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 2,
+   "y": 2,
+   "w": 1436,
+   "h": 806,
+   "bg": "rgba(28, 25, 23, 0.5)"
+  },
+  {
+   "label": "div.modal",
+   "x": 410,
+   "y": 78.5,
+   "w": 620,
+   "h": 653,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 6px 6px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "input.input placeholder=\"Gõ để tìm màn hình hoặc hành động…\" type=text",
+   "x": 426,
+   "y": 94.5,
+   "w": 588,
+   "h": 40,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "8px"
+  },
+  {
+   "label": "div.t-label",
+   "x": 426,
+   "y": 142.5,
+   "w": 588,
+   "h": 28,
+   "text": "ĐI TỚI",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(74, 68, 63)"
+  },
+  {
+   "label": "a.nav.active -> Overview.dc.html",
+   "x": 426,
+   "y": 170.5,
+   "w": 588,
+   "h": 42,
+   "bg": "rgb(255, 216, 107)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "12px"
+  },
+  {
+   "label": "icon nav-home",
+   "x": 440,
+   "y": 179.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 181.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Tổng quan",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 182.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G O",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Projects.dc.html",
+   "x": 426,
+   "y": 212.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon nav-folder",
+   "x": 440,
+   "y": 221.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 223.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Dự án",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 224.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G P",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Sessions.dc.html",
+   "x": 426,
+   "y": 254.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon agent-test-runner",
+   "x": 440,
+   "y": 263.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 265.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Lịch sử phiên",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 266.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G S",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Usage.dc.html",
+   "x": 426,
+   "y": 296.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon metric-cost",
+   "x": 440,
+   "y": 305.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 307.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Usage & chi phí",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 308.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G U",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Loaded.dc.html",
+   "x": 426,
+   "y": 338.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon nav-download",
+   "x": 440,
+   "y": 347.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 349.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Đã tải, chưa dùng",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 350.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G L",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Context.dc.html",
+   "x": 426,
+   "y": 380.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon nav-doc",
+   "x": 440,
+   "y": 389.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 391.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Start context",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 392.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G C",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Insights.dc.html",
+   "x": 426,
+   "y": 422.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon bulb",
+   "x": 440,
+   "y": 431.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 433.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Insights",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 434.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G I",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Live.dc.html",
+   "x": 426,
+   "y": 464.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon action-live",
+   "x": 440,
+   "y": 473.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 475.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Live",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 476.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G V",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Settings.dc.html",
+   "x": 426,
+   "y": 506.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon nav-settings",
+   "x": 440,
+   "y": 515.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 517.5,
+   "w": 478.19,
+   "h": 20,
+   "text": "Cài đặt",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kbd",
+   "x": 966.19,
+   "y": 518.5,
+   "w": 33.81,
+   "h": 18,
+   "text": "G ,",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> States.dc.html",
+   "x": 426,
+   "y": 548.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon tag",
+   "x": 440,
+   "y": 557.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 559.5,
+   "w": 524,
+   "h": 20,
+   "text": "Các trạng thái",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> Turnoff.dc.html",
+   "x": 426,
+   "y": 590.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon action-turn-off",
+   "x": 440,
+   "y": 599.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 601.5,
+   "w": 524,
+   "h": 20,
+   "text": "Tắt mục chưa dùng…",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a.nav -> AiRun.dc.html",
+   "x": 426,
+   "y": 632.5,
+   "w": 588,
+   "h": 42,
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px"
+  },
+  {
+   "label": "icon state-running",
+   "x": 440,
+   "y": 641.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "span",
+   "x": 476,
+   "y": 643.5,
+   "w": 524,
+   "h": 20,
+   "text": "Chạy phân tích AI…",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.t-body-sm",
+   "x": 426,
+   "y": 682.5,
+   "w": 588,
+   "h": 33,
+   "text": "↑↓ chọn · ↵ mở · esc đóng",
+   "border": "1px rgb(28, 25, 23)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(74, 68, 63)"
+  }
+ ]
+}

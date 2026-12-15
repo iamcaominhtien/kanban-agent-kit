@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50" width="50" height="50">
+  <g transform="translate(2.5 2.5)">
+    <path d="M7 17 H38" fill="none" stroke="#1C1917" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M7 17 H38" fill="none" stroke="#8B72FF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M31 9 L39 17 L31 25" fill="none" stroke="#1C1917" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M31 9 L39 17 L31 25" fill="none" stroke="#8B72FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M41 31 H10" fill="none" stroke="#1C1917" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M41 31 H10" fill="none" stroke="#FF7A59" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M17 23 L9 31 L17 39" fill="none" stroke="#1C1917" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M17 23 L9 31 L17 39" fill="none" stroke="#FF7A59" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <path d="M7 17 H38" fill="none" stroke="#1C1917" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M7 17 H38" fill="none" stroke="#8B72FF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M31 9 L39 17 L31 25" fill="none" stroke="#1C1917" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M31 9 L39 17 L31 25" fill="none" stroke="#8B72FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M41 31 H10" fill="none" stroke="#1C1917" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M41 31 H10" fill="none" stroke="#FF7A59" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M17 23 L9 31 L17 39" fill="none" stroke="#1C1917" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M17 23 L9 31 L17 39" fill="none" stroke="#FF7A59" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

@@ -3,7 +3,9 @@
 `kanban-kit`: a Rust CLI and TUI that shows what Claude Code loads at the start of a session
 and switches plugins, MCP servers, skills, agents, desktop-app tools and built-in tools, at
 user or project scope. Workspace: `crates/kit-core` (config model, safe writes, estimator) and
-`crates/kit-cli` (CLI, TUI, binary `kanban-kit`). Research notes: `docs/research/`.
+`crates/kit-cli` (CLI, TUI, binary `kanban-kit`), `crates/kit-usage` (usage data layer) and
+`crates/kit-app` (the usage window, binary `kanban-kit-app`, built screen by screen against the
+boards in `crates/kit-app/design/`). Research notes: `docs/research/`.
 
 ## Commands
 
@@ -25,6 +27,7 @@ Linux and macOS for every pull request. What to run for what changed:
 | `bundles/<name>` | `cargo test -p kit-core --test bundles`, `cargo test -p kit-cli --test install`, and every test file that names the bundle (`grep -l <name> crates/*/tests/*.rs`) |
 | `crates/kit-core/src/kb` | `cargo test -p kit-core --lib kb::` and the `kb_real` tests below |
 | other Rust in a crate | that crate's tests for the module (`cargo test -p <crate> --test <file>` or `--lib <module>::`) |
+| `crates/kit-app` | `cargo test -p kit-app` (lib and `--test cli`); `python3 tools/test_design_compare.py` when the pack, `tools/design_compare.py` or `crates/kit-app/src` changed (it scans the source); a screen: `kanban-kit-app --sample --screen NAME --shot DIR` then `python3 tools/design_compare.py NAME DIR` |
 | `tools/` | the Python tests |
 
 Nothing changed since a green run: do not run it again.
@@ -63,6 +66,9 @@ need `python3`, `cargo` and `rustfmt`):
   atomic, keeps a backup and records the rules the tool owns in the manifest, which is written
   last. Do not replace it with a re-serialise of the JSON.
 - `~/.claude.json` is rewritten by Claude Code itself: touch only the keys the tool owns.
+- **No window opens during a test or a check.** Run `kanban-kit-app` only with `--shot` or
+  `--dump-text` (or through `egui_kittest`); a test that starts the binary refuses any other
+  argument list. After a run, `pgrep -x kanban-kit-app` prints nothing.
 - Do not work around a failing headless `claude -p` (billing, auth): tell the user.
   `claude -p --model haiku < /dev/null` is the cheap way to measure a real first request.
 

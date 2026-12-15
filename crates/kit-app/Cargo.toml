@@ -1,0 +1,29 @@
+[package]
+name = "kit-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Usage and token monitor window for kanban-kit (egui)"
+
+[[bin]]
+name = "kanban-kit-app"
+path = "src/main.rs"
+
+[lib]
+name = "kit_app"
+path = "src/lib.rs"
+
+[dependencies]
+egui = "0.38.0"
+eframe = "0.38.0"
+egui_extras = { version = "0.38.0", features = ["svg", "image"] }
+# the headless renderer behind `--shot` and `--dump-text` (no window opens)
+egui_kittest = { version = "0.38.0", features = ["wgpu", "snapshot"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+kit-core = { path = "../kit-core" }
+kit-usage = { path = "../kit-usage" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

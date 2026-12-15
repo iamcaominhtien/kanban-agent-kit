@@ -49,7 +49,7 @@ VERSION_FILES = {
     "Cargo.toml": r'(?m)^(version = ")([^"]+)(")',
 }
 #: The workspace crates whose entries in Cargo.lock carry the version.
-LOCK_CRATES = ("kit-core", "kit-cli", "kit-usage")
+LOCK_CRATES = ("kit-core", "kit-cli", "kit-usage", "kit-app")
 CHANGELOG = "CHANGELOG.md"
 CHANGELOG_HEADER = """# Changelog
 
