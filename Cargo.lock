@@ -2163,6 +2163,7 @@ dependencies = [
  "egui_extras",
  "egui_kittest",
  "image",
+ "kit-app",
  "kit-core",
  "kit-usage",
  "serde",

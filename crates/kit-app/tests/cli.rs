@@ -186,6 +186,17 @@ fn shot_writes_a_1440_by_810_picture_for_each_screen_and_creates_the_folder() {
         )
         .unwrap();
         assert!(elements.as_array().unwrap().len() > 20, "{n}");
+        // the placeholder draws no card; a screen that has been built draws its cards
+        let placeholder = elements.as_array().unwrap().iter().any(|e| {
+            e["text"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("Not built yet: KAK-"))
+        });
+        assert_eq!(
+            layout["cards"].as_array().unwrap().is_empty(),
+            placeholder,
+            "{n}: cards must be drawn exactly when the screen is built"
+        );
     }
 }
 

@@ -15,7 +15,7 @@ macro_rules! render {
 pub mod app;
 pub mod cli;
 // reads the board files, so it exists for tests only and is never part of the shipped binary
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod design_test;
 pub mod fonts;
 pub mod icons;
@@ -27,5 +27,5 @@ pub mod state;
 pub mod theme;
 pub mod widgets;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testing;
