@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.20.0] - 2026-12-16
+
+### Added
+
+- Add the Settings screen ([#28](https://github.com/iamcaominhtien/kanban-agent-kit/pull/28))
+
+  - New Settings screen in the usage app: set the start-context limit and warning level, hide or show sandbox sessions, group or list git worktrees, turn the AI analysis opt-in on or off, see the model price table and the index path, and reduce motion.
+
 ## [0.19.0] - 2026-12-15
 
 ### Added
