@@ -336,7 +336,7 @@ fn changed_lines(before: &str, after: &str) -> (BTreeMap<String, i32>, BTreeMap<
 #[test]
 fn turnoff_a_real_write_changes_only_the_lines_the_dialog_showed_and_keeps_a_backup() {
     let sb = Sandbox::new();
-    let real_before = sb.real_claude_json_mtime();
+    let real_before = sb.real_traces();
     let before = std::fs::read_to_string(sb.claude_json()).unwrap();
     // a second key in the file, so "every other byte" has something to keep
     let before = before.replacen("{\"projects\"", "{\"theme\":\"dark\",\"projects\"", 1);
@@ -387,7 +387,7 @@ fn turnoff_a_real_write_changes_only_the_lines_the_dialog_showed_and_keeps_a_bac
     assert!(backup.starts_with(&sb.home), "{backup:?}");
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), before);
     // the real ~/.claude.json was not touched
-    assert_eq!(sb.real_claude_json_mtime(), real_before);
+    assert_eq!(sb.real_traces(), real_before);
 }
 
 #[test]
@@ -585,4 +585,57 @@ fn turnoff_no_test_starts_the_app_without_a_headless_flag() {
     let r = std::panic::catch_unwind(|| app(&["--sample"]));
     assert!(r.is_err());
     let _ = loaded::TAB_ALL;
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_warnings_on_stderr_are_shown_before_the_notes() {
+    let sb = Sandbox::new();
+    sb.stub(r#"echo "warning: a claude process is running; it rewrites ~/.claude.json itself" >&2; printf '%s\n' '{"changed":true,"dry_run":true,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n"}],"backups":[],"notes":["a note"]}'"#);
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let t = texts(&frame(&mut h));
+    assert!(
+        t.iter()
+            .any(|s| s.starts_with("warning: a claude process is running") && s.contains("a note")),
+        "{t:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_a_long_diff_line_wraps_so_the_whole_edit_is_on_screen() {
+    let sb = Sandbox::new();
+    let long = "x".repeat(300);
+    sb.stub(&format!(r#"printf '%s\n' '{{"changed":true,"dry_run":true,"files":[{{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-{long}\n+{long}y\n"}}],"backups":[],"notes":[]}}'"#));
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let list = frame(&mut h);
+    // 3 header lines and two lines of 300 characters, wrapped in 81 characters: all of it fits
+    let t = texts(&list);
+    assert!(t.iter().any(|s| s.len() > 300), "{t:?}");
+    assert!(
+        !t.iter().any(|s| s.contains("chưa hiện hết")),
+        "nothing is hidden"
+    );
+    let bars = list
+        .iter()
+        .filter(|e| e.name.as_deref() == Some("diff-line"))
+        .count();
+    assert_eq!(bars, 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_a_plan_longer_than_the_area_says_how_much_is_not_shown() {
+    let sb = Sandbox::new();
+    let diff: String = (0..30).map(|i| format!("+l{i}\\n")).collect();
+    sb.stub(&format!(r#"printf '%s\n' '{{"changed":true,"dry_run":true,"files":[{{"path":"/x/f","diff":"{diff}"}}],"backups":[],"notes":[]}}'"#));
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let t = texts(&frame(&mut h));
+    assert!(t.iter().any(|s| s.contains("chưa hiện hết")), "{t:?}");
 }

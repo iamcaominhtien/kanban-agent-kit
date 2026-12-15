@@ -536,3 +536,17 @@ fn loaded_a_folder_that_cannot_be_read_says_what_to_do() {
         .iter()
         .any(|s| s.contains("os error") || s.contains("No such file")));
 }
+
+#[test]
+fn loaded_when_no_unused_item_was_measured_the_tile_says_so_not_zero() {
+    let t = with_rows(vec![row("mcp", "alpha", "user", None)]);
+    assert!(t.contains(&"chưa đo".to_string()), "{t:?}");
+    assert!(
+        !t.iter().any(|s| s == "0 tokens" || s.contains("tốn 0")),
+        "{t:?}"
+    );
+    assert!(
+        t.iter().any(|s| s.contains("chưa đo được số token")),
+        "{t:?}"
+    );
+}

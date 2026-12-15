@@ -152,11 +152,14 @@ pub fn set_tab(st: &mut State, i: usize) {
 pub fn note(d: &Data) -> String {
     let used = d.rows.len() - d.unused().len();
     let n = d.unused().len();
-    let cost = format!(
-        "{} mục trên cộng lại tốn {} tokens mỗi lần bắt đầu phiên.",
-        count_word(n),
-        fmt_k(d.unused_tokens())
-    );
+    let cost = match d.unused_tokens() {
+        Some(t) => format!(
+            "{} mục trên cộng lại tốn {} tokens mỗi lần bắt đầu phiên.",
+            count_word(n),
+            fmt_k(t)
+        ),
+        None => format!("{} mục trên chưa đo được số token.", count_word(n)),
+    };
     if used == 0 {
         cost
     } else {
@@ -273,7 +276,8 @@ pub fn draw(ui: &mut Ui, st: &mut State, content: Rect, d: &Data) {
         ),
         (
             theme::MINT,
-            format!("{} tokens", fmt_k(d.unused_tokens())),
+            d.unused_tokens()
+                .map_or("chưa đo".to_string(), |t| format!("{} tokens", fmt_k(t))),
             "có thể tiết kiệm".to_string(),
         ),
     ];

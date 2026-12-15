@@ -54,10 +54,22 @@ pub fn from_parts(
 
 /// Whether a session of this project is running now (its last record is young).
 pub fn running_in(idx: &Index, project_dir: &std::path::Path) -> bool {
-    let here = project_dir.to_string_lossy();
+    let here = project_dir
+        .canonicalize()
+        .unwrap_or_else(|_| project_dir.to_path_buf())
+        .to_string_lossy()
+        .into_owned();
     kit_usage::report::sessions(idx, &now_iso(), 120)
         .into_iter()
-        .any(|r| r.running && r.cwd.as_deref().is_some_and(|c| c == here))
+        .any(|r| {
+            r.running
+                && r.cwd.as_deref().is_some_and(|c| {
+                    c == here
+                        || std::path::Path::new(c)
+                            .canonicalize()
+                            .is_ok_and(|p| p.to_string_lossy() == here)
+                })
+        })
 }
 
 /// The start context of the newest session that recorded one (what the Overview shows too).

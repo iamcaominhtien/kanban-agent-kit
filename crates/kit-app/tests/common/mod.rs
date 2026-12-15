@@ -175,6 +175,8 @@ pub struct Sandbox {
 impl Sandbox {
     pub fn new() -> Sandbox {
         let guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        // build the CLI first, while cargo still sees the real HOME
+        let kit = real_kit();
         let real_home = REAL_HOME.get_or_init(|| std::env::var_os("HOME")).clone();
         let dir = tempfile::tempdir().expect("temp dir");
         let root = dir.path().canonicalize().expect("canonical temp dir");
@@ -202,7 +204,7 @@ impl Sandbox {
         );
         std::fs::write(home.join(".claude.json"), cfg).unwrap();
         std::env::set_var("HOME", &home);
-        std::env::set_var("KANBAN_KIT_BIN", real_kit());
+        std::env::set_var("KANBAN_KIT_BIN", kit);
         Sandbox {
             dir,
             home,
@@ -212,13 +214,25 @@ impl Sandbox {
         }
     }
 
-    /// The modification time of the real `~/.claude.json` (the HOME the process started with), or
-    /// `None` when it has none.
-    pub fn real_claude_json_mtime(&self) -> Option<std::time::SystemTime> {
-        let home = self.real_home.clone()?;
-        std::fs::metadata(PathBuf::from(home).join(".claude.json"))
+    /// What a write of ours would leave in the real HOME (the one the process started with): the
+    /// names in its backup folder and the modification time of its manifest. A running Claude Code
+    /// rewrites `~/.claude.json` itself, so that file is not a fair witness.
+    pub fn real_traces(&self) -> (Vec<String>, Option<std::time::SystemTime>) {
+        let Some(home) = self.real_home.clone().map(PathBuf::from) else {
+            return (vec![], None);
+        };
+        let mut names: Vec<String> = std::fs::read_dir(home.join(".claude/backups/kanban-kit"))
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        let manifest = std::fs::metadata(home.join(".claude/kanban-kit/manifest.json"))
             .and_then(|m| m.modified())
-            .ok()
+            .ok();
+        (names, manifest)
     }
 
     pub fn claude_json(&self) -> PathBuf {

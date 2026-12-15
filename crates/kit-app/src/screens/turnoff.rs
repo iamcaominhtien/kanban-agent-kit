@@ -168,10 +168,12 @@ pub fn run_disable(
 ) -> Result<Preview, String> {
     let mut cmd = Command::new(bin);
     cmd.current_dir(dir)
-        .args(["disable", &row.kind, &row.name, "--json", "--scope", scope]);
+        .args(["disable", &row.kind, "--json", "--scope", scope]);
     if dry_run {
         cmd.arg("--dry-run");
     }
+    // the name last, after `--`: a name that starts with a dash is still a name
+    cmd.args(["--", &row.name]);
     let out = cmd.output().map_err(|e| {
         format!(
             "Không chạy được kanban-kit ({}: {e}). Cài kanban-kit hoặc đặt KANBAN_KIT_BIN, chưa ghi gì.",
@@ -189,7 +191,22 @@ pub fn run_disable(
             "{first}. Chưa ghi gì, kiểm tra file nói trên rồi thử lại."
         ));
     }
-    parse(&String::from_utf8_lossy(&out.stdout))
+    let mut p = parse(&String::from_utf8_lossy(&out.stdout)).map_err(|e| {
+        if dry_run {
+            e
+        } else {
+            "kanban-kit trả về thứ không đọc được sau khi chạy: kiểm tra file cấu hình, có thể đã ghi."
+                .to_string()
+        }
+    })?;
+    // warnings the command prints on stderr (a running Claude Code may undo the change) come first
+    let warn: Vec<String> = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    p.notes.splice(0..0, warn);
+    Ok(p)
 }
 
 /// The JSON of `kanban-kit disable --json`.
@@ -419,6 +436,10 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         Some(s) => s.turnoff.project.clone(),
         None => st.project_dir.display().to_string(),
     };
+    let sample_backup = match &st.data.sample {
+        Some(s) => s.turnoff.backup_dir.clone(),
+        None => String::new(),
+    };
     let mut action: Option<bool> = None; // Some(true) confirm, Some(false) cancel
     let open = dialog::show(
         ui,
@@ -427,7 +448,16 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         Vec2::new(640.0, 650.0),
         |ui, inner| {
             let o = inner.min + Vec2::splat(2.0);
-            action = body(ui, o, &row, flag.unwrap_or(""), &run, &d, &project);
+            action = body(
+                ui,
+                o,
+                &row,
+                flag.unwrap_or(""),
+                &run,
+                &d,
+                &project,
+                &sample_backup,
+            );
         },
     );
     match action {
@@ -460,6 +490,15 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
     };
     match done {
         Ok(p) => {
+            let differs = run.preview.as_ref().ok().is_some_and(|pv| {
+                !st.is_sample()
+                    && pv
+                        .files
+                        .iter()
+                        .map(|f| (&f.path, &f.diff))
+                        .ne(p.files.iter().map(|f| (&f.path, &f.diff)))
+            });
+            let backup = p.backups.first().cloned().unwrap_or_default();
             ctx.data_mut(|d| {
                 let mut list = d.get_temp::<Vec<Off>>(off_id()).unwrap_or_default();
                 list.push(Off {
@@ -468,7 +507,19 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
                 });
                 d.insert_temp(off_id(), list);
             });
-            close(ctx, st);
+            if differs {
+                // the file changed between the preview and the write: say so, keep the dialog
+                ctx.data_mut(|d| {
+                    let mut r = run.clone();
+                    r.sent = true;
+                    r.write_error = Some(format!(
+                        "Đã ghi, nhưng nội dung khác bản xem trước (file đổi trong lúc xem). Bản sao lưu: {backup}. Kiểm tra lại file."
+                    ));
+                    d.insert_temp(run_id(), r);
+                });
+            } else {
+                close(ctx, st);
+            }
         }
         Err(e) => ctx.data_mut(|d| {
             let mut r = run.clone();
@@ -481,6 +532,7 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
 }
 
 /// Draw the text of the dialog from `o` (26 px inside the modal). Returns the button clicked.
+#[allow(clippy::too_many_arguments)]
 fn body(
     ui: &mut Ui,
     o: Pos2,
@@ -489,6 +541,7 @@ fn body(
     run: &Run,
     d: &crate::sample::loaded::Data,
     project: &str,
+    sample_backup: &str,
 ) -> Option<bool> {
     let w = 588.0;
     let at = |dy: f32| Pos2::new(o.x, o.y + dy);
@@ -683,6 +736,7 @@ fn body(
     // the backup
     let backup = match run.preview.as_ref().ok().and_then(|p| p.backups.first()) {
         Some(b) => b.clone(),
+        None if !sample_backup.is_empty() => sample_backup.to_string(),
         None => tilde(&backup_dir()),
     };
     let first = "Chỉ sửa đúng mục này, các khóa khác giữ nguyên. Bản sao lưu:";
@@ -738,13 +792,28 @@ fn backup_dir() -> String {
 /// The diff lines in 19 px boxes: `---`, `+++` and `@@` muted, a removed line on coral, an added
 /// one on mint. A line wider than the dialog is cut; the whole text is recorded.
 fn diff_lines(ui: &mut Ui, o: Pos2, w: f32, files: &[FileDiff]) {
-    let lines: Vec<&str> = files.iter().flat_map(|f| f.diff.lines()).collect();
-    let shown = if lines.len() > DIFF_LINES {
+    // a line wider than the dialog wraps, so the whole edit is on screen (a minified settings
+    // file is one long line); a plan too long for 13 lines says how many lines are not shown
+    let cw = text::width(ui, "0", &DIFF).max(1.0);
+    let per = ((w / cw).floor() as usize).max(8);
+    let mut vis: Vec<(String, &str, bool)> = Vec::new(); // (text, whole logical line, first piece)
+    let mut logical = 0usize;
+    for line in files.iter().flat_map(|f| f.diff.lines()) {
+        logical += 1;
+        let chars: Vec<char> = line.chars().collect();
+        if chars.is_empty() {
+            vis.push((String::new(), line, true));
+        }
+        for (k, c) in chars.chunks(per).enumerate() {
+            vis.push((c.iter().collect(), line, k == 0));
+        }
+    }
+    let shown = if vis.len() > DIFF_LINES {
         DIFF_LINES - 1
     } else {
-        lines.len()
+        vis.len()
     };
-    for (i, line) in lines.iter().take(shown).enumerate() {
+    for (i, (piece, line, first)) in vis.iter().take(shown).enumerate() {
         let r = Rect::from_min_size(Pos2::new(o.x, o.y + 19.0 * i as f32), Vec2::new(w, 19.0));
         let head = line.starts_with("---") || line.starts_with("+++") || line.starts_with("@@");
         let bg = if head {
@@ -758,27 +827,31 @@ fn diff_lines(ui: &mut Ui, o: Pos2, w: f32, files: &[FileDiff]) {
         };
         if let Some(c) = bg {
             paint_box(ui, r, c, 0.0, 0.0, 0.0);
-            rec(Element::new("shape", r).fill(c).named("diff-line"));
+            if *first {
+                rec(Element::new("shape", r).fill(c).named("diff-line"));
+            }
         }
         let color = if head {
             theme::INK_SECONDARY
         } else {
             theme::INK
         };
-        let cut = loaded::fit(ui, line, &DIFF, w);
-        text::paint(ui, r.min, Align2::LEFT_TOP, &cut, &DIFF, color);
-        rec(Element::new("text", r).text(line.trim()).font(
-            DIFF.face.css_family(),
-            DIFF.size,
-            DIFF.face.weight(),
-        ));
+        text::paint(ui, r.min, Align2::LEFT_TOP, piece, &DIFF, color);
+        if *first {
+            rec(Element::new("text", r).text(line.trim()).font(
+                DIFF.face.css_family(),
+                DIFF.size,
+                DIFF.face.weight(),
+            ));
+        }
     }
-    if lines.len() > DIFF_LINES {
+    if vis.len() > DIFF_LINES {
         let r = Rect::from_min_size(
             Pos2::new(o.x, o.y + 19.0 * shown as f32),
             Vec2::new(w, 19.0),
         );
-        let more = format!("… và {} dòng nữa", lines.len() - shown);
+        let hidden = vis.len() - shown;
+        let more = format!("… còn {hidden} dòng của {logical} dòng chưa hiện hết");
         text::left(ui, r.min, &more, &DIFF, theme::INK_SECONDARY);
     }
 }

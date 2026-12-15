@@ -48,9 +48,10 @@ impl Data {
     pub fn unused(&self) -> Vec<&Row> {
         self.rows.iter().filter(|r| r.unused()).collect()
     }
-    /// The tokens the unused rows add up to (the rows never measured add nothing).
-    pub fn unused_tokens(&self) -> u64 {
-        self.unused().iter().filter_map(|r| r.tokens).sum()
+    /// The tokens the unused rows add up to; `None` when none of them was measured (never 0).
+    pub fn unused_tokens(&self) -> Option<u64> {
+        let t: Vec<u64> = self.unused().iter().filter_map(|r| r.tokens).collect();
+        (!t.is_empty()).then(|| t.iter().sum())
     }
 }
 
@@ -136,7 +137,7 @@ mod tests {
         let d = sample_data();
         assert_eq!(d.rows.len(), 37);
         assert_eq!(d.unused().len(), 9);
-        assert_eq!(d.unused_tokens(), 6_900);
+        assert_eq!(d.unused_tokens(), Some(6_900));
         assert_eq!(d.rows[0].name, "computer-use");
         assert_eq!(d.rows[0].tokens, Some(3_400));
     }
