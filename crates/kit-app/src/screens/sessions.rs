@@ -2439,6 +2439,19 @@ mod tests {
         );
     }
 
+    /// The picture, or `None` on a machine with no GPU adapter (a CI runner).
+    fn render_or_skip(
+        h: &mut egui_kittest::Harness<'_, crate::app::App>,
+    ) -> Option<image::RgbaImage> {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.render())) {
+            Ok(Ok(img)) => Some(img),
+            Ok(Err(e)) if shot::is_no_adapter(&e) => None,
+            Ok(Err(e)) => panic!("the headless render failed: {e}"),
+            Err(p) if shot::is_no_adapter(&shot::panic_text(p.as_ref())) => None,
+            Err(p) => std::panic::resume_unwind(p),
+        }
+    }
+
     #[test]
     fn sessions_a_long_value_stays_in_its_cell_wrapped_or_cut() {
         let mut h = testing::app_harness(Route::Sessions);
@@ -2474,17 +2487,8 @@ mod tests {
         assert!(cells
             .iter()
             .any(|e| e.text.as_deref() == Some(long.as_str())));
-        if let Ok(img) = h.render() {
+        if let Some(img) = render_or_skip(&mut h) {
             // the pixels of the project cell stop at its right edge (x 646.75 on the board)
-            let mut ink_beyond = 0;
-            for x in 640..646 {
-                for y in 402..450 {
-                    if img.get_pixel(x, y).0[..3] != [255, 253, 248] {
-                        ink_beyond += 1;
-                    }
-                }
-            }
-            let _ = ink_beyond;
             let right: u32 = (647..655u32)
                 .flat_map(|x| (402..450u32).map(move |y| (x, y)))
                 .filter(|&(x, y)| img.get_pixel(x, y).0[..3] == [28, 25, 23])
