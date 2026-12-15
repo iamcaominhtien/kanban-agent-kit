@@ -80,6 +80,7 @@ pub fn start_tokens(idx: &Index) -> Option<u64> {
         .find_map(|r| r.start_tokens)
 }
 
+/// The file in the home folder that keeps the start-context limit the owner set.
 fn limit_file() -> Option<std::path::PathBuf> {
     kit_core::paths::home_dir().map(|h| h.join(".claude/kanban-kit/start-context-runs.json"))
 }
@@ -129,6 +130,7 @@ pub fn read(loader: &mut Loader, project_dir: &std::path::Path) -> Data {
     }
 }
 
+/// What a read depends on: the projects and index folders, no_index and the project folder.
 type Key = (
     Option<std::path::PathBuf>,
     Option<std::path::PathBuf>,
@@ -136,16 +138,23 @@ type Key = (
     std::path::PathBuf,
 );
 
+/// The last read of the folders, with the loader that keeps the transcript index in memory.
 struct Live {
+    /// The inputs the read was made with; a change of them forces a new read.
     key: Key,
+    /// The loader of the read, kept so that the index is not built again on each read.
     loader: Loader,
+    /// The rows and figures that the screen drew from the read.
     data: Arc<Data>,
+    /// The time of the read in seconds, from the egui input clock.
     at: f64,
 }
 
+/// The cache of the screen in the egui memory, shared by every frame.
 #[derive(Clone)]
 struct Slot(Arc<Mutex<Option<Live>>>);
 
+/// The egui id under which the cache of the screen is found in each frame.
 fn slot_id() -> egui::Id {
     egui::Id::unique("loaded-live")
 }
