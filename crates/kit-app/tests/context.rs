@@ -719,8 +719,10 @@ fn context_numbers_near_the_end_of_u64_do_not_overflow() {
 #[test]
 fn context_a_store_with_the_biggest_numbers_draws_without_a_panic() {
     let sb = Sandbox::new();
-    let mut s = RunStore::default();
-    s.limit = u64::MAX;
+    let mut s = RunStore {
+        limit: u64::MAX,
+        ..Default::default()
+    };
     s.add(
         "2026-12-10T09:00:00Z",
         "Run 1",
