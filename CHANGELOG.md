@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.22.0] - 2026-12-16
+
+### Added
+
+- Add the Live screen ([#32](https://github.com/iamcaominhtien/kanban-agent-kit/pull/32))
+
+  The app has a Live screen: it follows the running Claude Code session as it writes, with its agents and recent events.
+
 ## [0.21.0] - 2026-12-16
 
 ### Added
