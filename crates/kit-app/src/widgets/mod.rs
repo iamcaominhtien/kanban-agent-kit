@@ -2,6 +2,7 @@
 //! Every widget takes the screen rectangle it fills (the boards are placed in pixels), draws with
 //! the tokens of `theme`, and records an `Element` (see `record`) when a test or `--shot` asks.
 
+pub mod aibadge;
 pub mod button;
 pub mod card;
 pub mod chips;

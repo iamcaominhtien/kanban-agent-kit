@@ -228,7 +228,7 @@ pub fn rays_opacity(t: f32) -> f32 {
 
 /// The bulb sticker next to the title, drawn from its layers so that the rays blink (without `bulb.rest`, which is only the ink shadow the
 /// board's inline sticker does not have).
-fn bulb(ui: &Ui, rect: Rect) {
+pub fn bulb(ui: &Ui, rect: Rect) {
     rec(Element::new("icon", rect).named("bulb"));
     let reduced = crate::widgets::motion::reduced(ui.ctx());
     let alpha = if reduced {
