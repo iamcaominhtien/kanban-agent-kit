@@ -207,6 +207,12 @@ impl Loader {
     }
 
     /// The numbers of the index already read, with the current filter (None before the first read).
+    /// The index read so far (None before the first `load`): other screens that need the same
+    /// history read it from here instead of reading the transcripts again.
+    pub fn index(&self) -> Option<&Index> {
+        self.idx.as_ref()
+    }
+
     pub fn rebuild(&self) -> Option<Data> {
         self.idx
             .as_ref()
