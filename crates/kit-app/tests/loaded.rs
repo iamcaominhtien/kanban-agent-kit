@@ -442,8 +442,15 @@ fn loaded_real_data_shows_the_numbers_of_the_cli() {
     let t = texts(&list);
     assert!(t.contains(&want_loaded.to_string()), "{t:?}");
     assert!(t.contains(&format!("{want_unused} chưa dùng")), "{t:?}");
+    // a total that leaves unmeasured items out (an MCP server has no size) says so with a plus
+    let partial = cli["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["used"] == 0 && i["est_tokens"] == 0);
+    let plus = if partial { "+" } else { "" };
     assert!(
-        t.contains(&format!("{} tokens", screen::fmt_k(sum))),
+        t.contains(&format!("{}{plus} tokens", screen::fmt_k(sum))),
         "{t:?}"
     );
     // every item the CLI lists is a row, with the tokens the CLI gives
@@ -547,6 +554,20 @@ fn loaded_when_no_unused_item_was_measured_the_tile_says_so_not_zero() {
     );
     assert!(
         t.iter().any(|s| s.contains("chưa đo được số token")),
+        "{t:?}"
+    );
+}
+
+#[test]
+fn loaded_a_total_that_leaves_unmeasured_items_out_says_at_least() {
+    let t = with_rows(vec![
+        row("mcp", "alpha", "user", None),
+        row("skill", "b", "user", Some(300)),
+    ]);
+    assert!(t.contains(&"0.3k+ tokens".to_string()), "{t:?}");
+    assert!(
+        t.iter()
+            .any(|s| s.contains("tốn ít nhất 0.3k tokens") && s.contains("1 mục chưa đo")),
         "{t:?}"
     );
 }

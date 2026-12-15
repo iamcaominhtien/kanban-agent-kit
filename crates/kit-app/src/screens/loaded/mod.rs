@@ -153,6 +153,12 @@ pub fn note(d: &Data) -> String {
     let used = d.rows.len() - d.unused().len();
     let n = d.unused().len();
     let cost = match d.unused_tokens() {
+        Some(t) if d.unused_unmeasured() > 0 => format!(
+            "{} mục trên cộng lại tốn ít nhất {} tokens mỗi lần bắt đầu phiên ({} mục chưa đo).",
+            count_word(n),
+            fmt_k(t),
+            d.unused_unmeasured()
+        ),
         Some(t) => format!(
             "{} mục trên cộng lại tốn {} tokens mỗi lần bắt đầu phiên.",
             count_word(n),
@@ -206,7 +212,8 @@ pub fn rays_opacity(t: f32) -> f32 {
     }
 }
 
-/// The bulb sticker next to the title, drawn from its layers so that the rays blink.
+/// The bulb sticker next to the title, drawn from its layers so that the rays blink (without `bulb.rest`, which is only the ink shadow the
+/// board's inline sticker does not have).
 fn bulb(ui: &Ui, rect: Rect) {
     rec(Element::new("icon", rect).named("bulb"));
     let reduced = crate::widgets::motion::reduced(ui.ctx());
@@ -276,8 +283,11 @@ pub fn draw(ui: &mut Ui, st: &mut State, content: Rect, d: &Data) {
         ),
         (
             theme::MINT,
-            d.unused_tokens()
-                .map_or("chưa đo".to_string(), |t| format!("{} tokens", fmt_k(t))),
+            d.unused_tokens().map_or("chưa đo".to_string(), |t| {
+                // a total that leaves unmeasured items out says so with a plus
+                let plus = if d.unused_unmeasured() > 0 { "+" } else { "" };
+                format!("{}{plus} tokens", fmt_k(t))
+            }),
             "có thể tiết kiệm".to_string(),
         ),
     ];

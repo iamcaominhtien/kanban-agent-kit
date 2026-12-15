@@ -41,16 +41,16 @@ pub fn sample_diff() -> String {
         "--- a//Users/me/.claude.json".to_string(),
         "+++ b//Users/me/.claude.json".to_string(),
         "@@ -412,9 +412,7 @@".to_string(),
-        " \"/Users/me/coder/kanban-agent-kit\": {".to_string(),
-        " \"allowedTools\": [],".to_string(),
-        " \"mcpContextUris\": [],".to_string(),
+        format!(" {}\"/Users/me/coder/kanban-agent-kit\": {{", nb(4)),
+        format!(" {}\"allowedTools\": [],", nb(6)),
+        format!(" {}\"mcpContextUris\": [],", nb(6)),
         format!("-{}\"enabledMcpServers\": [", nb(5)),
         format!("-{}\"computer-use\"", nb(7)),
         format!("-{}],", nb(5)),
         format!("+{}\"enabledMcpServers\": [],", nb(5)),
-        " \"disabledMcpServers\": [],".to_string(),
-        " \"hasTrustDialogAccepted\": true".to_string(),
-        " }".to_string(),
+        format!(" {}\"disabledMcpServers\": [],", nb(6)),
+        format!(" {}\"hasTrustDialogAccepted\": true", nb(6)),
+        format!(" {}}}", nb(4)),
     ]
     .join("\n")
         + "\n"

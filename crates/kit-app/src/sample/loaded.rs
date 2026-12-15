@@ -48,6 +48,10 @@ impl Data {
     pub fn unused(&self) -> Vec<&Row> {
         self.rows.iter().filter(|r| r.unused()).collect()
     }
+    /// How many unused rows were never measured (their tokens are not in the total).
+    pub fn unused_unmeasured(&self) -> usize {
+        self.unused().iter().filter(|r| r.tokens.is_none()).count()
+    }
     /// The tokens the unused rows add up to; `None` when none of them was measured (never 0).
     pub fn unused_tokens(&self) -> Option<u64> {
         let t: Vec<u64> = self.unused().iter().filter_map(|r| r.tokens).collect();

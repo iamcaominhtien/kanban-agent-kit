@@ -639,3 +639,54 @@ fn turnoff_a_plan_longer_than_the_area_says_how_much_is_not_shown() {
     let t = texts(&frame(&mut h));
     assert!(t.iter().any(|s| s.contains("chưa hiện hết")), "{t:?}");
 }
+
+#[test]
+fn turnoff_a_very_long_name_stays_inside_the_modal() {
+    let mut h = harness(&sample_cfg(), Route::Loaded);
+    h.state_mut()
+        .state
+        .data
+        .sample
+        .as_mut()
+        .unwrap()
+        .loaded
+        .rows[0]
+        .name = "n".repeat(200);
+    open_dialog(&mut h, 0);
+    let list = frame(&mut h);
+    let modal = list.iter().find(|e| e.kind == "dialog").unwrap().clone();
+    for e in list.iter().filter(|e| {
+        e.kind == "text"
+            && e.text
+                .as_deref()
+                .is_some_and(|t| t.contains(&"n".repeat(200)))
+    }) {
+        assert!(
+            e.x + e.w <= modal.x + modal.w,
+            "{e:?} runs out of the modal"
+        );
+    }
+    assert!(
+        texts(&list).contains(&format!("Tắt {}?", "n".repeat(200))),
+        "the whole name is recorded"
+    );
+}
+
+#[test]
+fn turnoff_opened_without_a_click_skips_a_first_row_that_cannot_be_turned_off() {
+    let mut cfg = sample_cfg();
+    cfg.sample = true;
+    let mut h = harness(&cfg, Route::Turnoff);
+    h.state_mut()
+        .state
+        .data
+        .sample
+        .as_mut()
+        .unwrap()
+        .loaded
+        .rows[0]
+        .ambiguous = true;
+    h.run_steps(3);
+    let t = texts(&frame(&mut h));
+    assert!(t.contains(&"Tắt legacy-deploy-v1?".to_string()), "{t:?}");
+}

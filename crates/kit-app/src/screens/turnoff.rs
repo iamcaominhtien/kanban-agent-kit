@@ -49,6 +49,19 @@ const DIFF: TextStyle = TextStyle {
     upper: false,
 };
 
+/// A monospace style for ASCII; the sans face of the same size for text with letters the
+/// monospace font lacks.
+fn pick(style: TextStyle, s: &str) -> TextStyle {
+    if s.is_ascii() {
+        style
+    } else {
+        TextStyle {
+            face: Face::Sans500,
+            ..style
+        }
+    }
+}
+
 /// The widths of the two buttons on the board (padding 16 and the label as Chrome sets it; egui
 /// sets the same labels a few px narrower).
 pub const CANCEL_W: f32 = 62.81;
@@ -313,8 +326,8 @@ fn run_for(ctx: &Context, st: &State, row: &Row, flag: Option<&str>) -> Run {
 /// app have no arrow), the string is recorded whole, as the board writes it.
 fn arrow_pill(ui: &Ui, pos: Pos2, before: &str, after: &str) -> Rect {
     let st = &theme::T_PILL;
-    let gap = 6.0;
-    let arrow = 12.0;
+    let gap = 3.0;
+    let arrow = 10.0;
     let bw = text::width(ui, before, st);
     let aw = text::width(ui, after, st);
     let w = (2.0 * 11.0 + bw + aw + 2.0 * gap + arrow).round();
@@ -340,7 +353,7 @@ fn arrow_pill(ui: &Ui, pos: Pos2, before: &str, after: &str) -> Rect {
     let c = Pos2::new(x + bw + gap + arrow / 2.0, rect.center().y);
     let stroke = egui::Stroke::new(1.5, theme::INK);
     let p = ui.painter();
-    p.line_segment([c - Vec2::new(5.0, 0.0), c + Vec2::new(5.0, 0.0)], stroke);
+    p.line_segment([c - Vec2::new(4.5, 0.0), c + Vec2::new(4.5, 0.0)], stroke);
     p.line_segment([c + Vec2::new(5.0, 0.0), c + Vec2::new(1.5, -3.5)], stroke);
     p.line_segment([c + Vec2::new(5.0, 0.0), c + Vec2::new(1.5, 3.5)], stroke);
     text::paint(
@@ -425,7 +438,14 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     loaded::draw(ui, st, content, &d);
     let ctx = ui.ctx().clone();
     // a screen opened without a click (`--screen Turnoff`) is for the first unused row
-    let row = target(&ctx).or_else(|| d.unused().first().map(|r| (*r).clone()));
+    let row = target(&ctx).or_else(|| {
+        let unused = d.unused();
+        unused
+            .iter()
+            .find(|r| loaded::block_reason(r).is_none())
+            .or(unused.first())
+            .map(|r| (*r).clone())
+    });
     let Some(row) = row else {
         return;
     };
@@ -440,6 +460,8 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         Some(s) => s.turnoff.backup_dir.clone(),
         None => String::new(),
     };
+    // the scrim over the whole frame (the dialog widget paints it and records only the modal)
+    rec(Element::new("shape", frame).fill(theme::INK).named("scrim"));
     let mut action: Option<bool> = None; // Some(true) confirm, Some(false) cancel
     let open = dialog::show(
         ui,
@@ -554,13 +576,21 @@ fn body(
     .border(theme::BORDER_THICK)
     .radius(theme::RADIUS_LG)
     .shadow(theme::SHADOW_LG));
-    text::left(
+    let title = format!("Tắt {}?", row.name);
+    let shown_title = loaded::fit(ui, &title, &theme::T_H2, w);
+    let tr = text::paint(
         ui,
         at(0.0),
-        &format!("Tắt {}?", row.name),
+        Align2::LEFT_TOP,
+        &shown_title,
         &theme::T_H2,
         theme::INK,
     );
+    rec(Element::new("text", tr).text(&title).font(
+        theme::T_H2.face.css_family(),
+        theme::T_H2.size,
+        theme::T_H2.face.weight(),
+    ));
     // "Xem trước = kết quả của <command>. Chưa ghi gì cho tới khi anh xác nhận.": one paragraph
     // with a code span in it, recorded as the board holds it: the string without the span
     let cmd = command_text(row, flag);
@@ -577,14 +607,18 @@ fn body(
         theme::INK,
     );
     y += 24.0;
-    let cw = text::width(ui, &cmd, &MONO15);
-    text::paint(ui, at(y), Align2::LEFT_TOP, &cmd, &MONO15, theme::INK);
+    // letters the monospace font lacks (Vietnamese) are set in the sans face; a command wider
+    // than the dialog is cut (the whole text is recorded)
+    let mono = pick(MONO15, &cmd);
+    let shown_cmd = loaded::fit(ui, &cmd, &mono, w);
+    let cw = text::width(ui, &shown_cmd, &mono);
+    text::paint(ui, at(y), Align2::LEFT_TOP, &shown_cmd, &mono, theme::INK);
     rec(Element::new(
         "text",
         Rect::from_min_size(at(y + 2.0), Vec2::new(cw, 20.0)),
     )
     .text(&cmd)
-    .font(MONO15.face.css_family(), MONO15.size, MONO15.face.weight()));
+    .font(mono.face.css_family(), mono.size, mono.face.weight()));
     let rest = flow(ui, after, &theme::T_BODY, w - cw, w);
     for (i, l) in rest.iter().enumerate() {
         let x = if i == 0 { o.x + cw } else { o.x };
@@ -836,7 +870,14 @@ fn diff_lines(ui: &mut Ui, o: Pos2, w: f32, files: &[FileDiff]) {
         } else {
             theme::INK
         };
-        text::paint(ui, r.min, Align2::LEFT_TOP, piece, &DIFF, color);
+        text::paint(
+            ui,
+            r.min,
+            Align2::LEFT_TOP,
+            piece,
+            &pick(DIFF, piece),
+            color,
+        );
         if *first {
             rec(Element::new("text", r).text(line.trim()).font(
                 DIFF.face.css_family(),
@@ -852,6 +893,6 @@ fn diff_lines(ui: &mut Ui, o: Pos2, w: f32, files: &[FileDiff]) {
         );
         let hidden = vis.len() - shown;
         let more = format!("… còn {hidden} dòng của {logical} dòng chưa hiện hết");
-        text::left(ui, r.min, &more, &DIFF, theme::INK_SECONDARY);
+        text::left(ui, r.min, &more, &pick(DIFF, &more), theme::INK_SECONDARY);
     }
 }
