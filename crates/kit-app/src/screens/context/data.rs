@@ -149,6 +149,10 @@ pub fn parse_limit(s: &str) -> Result<u64, String> {
         .collect::<String>()
         .to_lowercase();
     let t = t.strip_suffix("tokens").unwrap_or(&t);
+    let k = t.ends_with('k');
+    if !k && (t.contains('.') || t.contains('e')) {
+        return Err("Nhập số token, ví dụ 25000 hoặc 25k. Chưa đổi gì.".into());
+    }
     let (num, mul) = match t.strip_suffix('k') {
         Some(n) => (n, 1_000.0),
         None => (t, 1.0),
@@ -170,6 +174,13 @@ pub fn set_limit(ui: &Ui, st: &State, d: &Data, text: &str) -> Result<String, St
         return Err("Giới hạn phải lớn hơn 0 token. Chưa đổi gì.".into());
     }
     let ctx = ui.ctx();
+    if limit == d.limit {
+        // leaving the field with the same value writes nothing
+        return Ok(format!(
+            "Giới hạn vẫn là {} tokens.",
+            super::fmt_exact(limit)
+        ));
+    }
     if st.is_sample() {
         let mut n = d.clone();
         n.limit = limit;
@@ -187,7 +198,7 @@ pub fn set_limit(ui: &Ui, st: &State, d: &Data, text: &str) -> Result<String, St
 /// Stores the start context of this project as a new run: `kanban-kit usage context --save`
 /// with the same numbers (the enabled items as pieces; no prompt text). Under `--sample` the
 /// newest sample run is copied.
-pub fn save_run(ui: &Ui, st: &State, d: &Data) -> Result<String, String> {
+pub fn save_run(ui: &Ui, st: &State, d: &Data) -> Result<(String, u32), String> {
     let ctx = ui.ctx();
     let id = d.runs.iter().map(|r| r.id).max().unwrap_or(0) + 1;
     let label = format!("Run {id}");
@@ -203,7 +214,7 @@ pub fn save_run(ui: &Ui, st: &State, d: &Data) -> Result<String, String> {
         r.at = "2026-12-14T09:00:00Z".into();
         n.runs.push(r);
         ctx.data_mut(|m| m.insert_temp(sample_id(), n));
-        return Ok(format!("Đã lưu {label} (dữ liệu mẫu, không ghi file)."));
+        return Ok((format!("Đã lưu {label} (dữ liệu mẫu, không ghi file)."), id));
     }
     let dir = st
         .kit_dir()
@@ -242,8 +253,11 @@ pub fn save_run(ui: &Ui, st: &State, d: &Data) -> Result<String, String> {
     s.save(&path)
         .map_err(|e| format!("Không ghi được {}: {e}", path.display()))?;
     invalidate(ctx);
-    Ok(format!(
-        "Đã lưu Run {id} ({} tokens).",
-        super::fmt_exact(r.now.tokens)
+    Ok((
+        format!(
+            "Đã lưu Run {id} ({} tokens).",
+            super::fmt_exact(r.now.tokens)
+        ),
+        id,
     ))
 }

@@ -28,6 +28,8 @@ const GAP: f32 = 16.0;
 const CARD_X: f32 = 22.0;
 /// The width in px of the area the detail bars are laid out in (the board's flex box).
 const DETAIL_W: f32 = 990.0;
+/// The most runs a picker lists (the newest ones), so the list fits in the window.
+const LIST_MAX: usize = 12;
 /// The tokens one full track stands for are rounded up to this many (30k on the board).
 const SCALE_STEP: u64 = 5_000;
 
@@ -139,19 +141,28 @@ pub fn sources(r: &Run) -> [Option<u64>; 4] {
     let of = |k: &str| -> Option<u64> {
         let mut it = r.pieces.iter().filter(|p| p.kind == k).peekable();
         it.peek()?;
-        Some(it.map(|p| p.tokens).sum())
+        Some(it.fold(0u64, |a, p| a.saturating_add(p.tokens)))
     };
     let md = of("claude_md");
     let skills = of("skill").unwrap_or(0);
     let mcp = of("mcp").unwrap_or(0);
-    let rest = r.tokens.saturating_sub(md.unwrap_or(0) + skills + mcp);
-    [Some(rest), md, Some(skills), Some(mcp)]
+    // pieces that add up to more than the total do not say what the system prompt is
+    let known = md.unwrap_or(0).saturating_add(skills).saturating_add(mcp);
+    [r.tokens.checked_sub(known), md, Some(skills), Some(mcp)]
 }
 
 /// The tokens one full track stands for: the biggest of the limit and the two runs, plus a
 /// little, rounded up to 5k (30k for the board's 27.9k).
 pub fn scale(limit: u64, runs: &[u64]) -> u64 {
-    let top = runs.iter().copied().chain([limit]).max().unwrap_or(1);
+    // a store may hold any number: stay far from the end of u64 and f64
+    const TOP: u64 = 1_000_000_000_000_000;
+    let top = runs
+        .iter()
+        .copied()
+        .chain([limit])
+        .max()
+        .unwrap_or(1)
+        .min(TOP);
     ((top as f64 * 1.05 / SCALE_STEP as f64).ceil() as u64).max(1) * SCALE_STEP
 }
 
@@ -172,13 +183,19 @@ pub fn limit_pill(tokens: u64, limit: u64) -> (String, pill::Tone) {
     }
 }
 
-/// What the biggest change gives when it is turned off: the sentence and whether it passes.
-/// `None` when there is nothing to turn off (no growth).
-pub fn simulation(b_tokens: u64, grew_by: i64, limit: u64) -> Option<(String, bool)> {
+/// What turning off the biggest change gives: the sentence and whether it passes. Turning an item
+/// off takes away all its tokens in B (`off_tokens`), not only what it grew by. `None` when the
+/// biggest change is not a growth, so there is nothing to turn off.
+pub fn simulation(
+    b_tokens: u64,
+    grew_by: i64,
+    off_tokens: u64,
+    limit: u64,
+) -> Option<(String, bool)> {
     if grew_by <= 0 {
         return None;
     }
-    let after = b_tokens.saturating_sub(grew_by as u64);
+    let after = b_tokens.saturating_sub(off_tokens);
     let n = fmt_n(after, &[limit]);
     Some(if after <= limit {
         (format!("Tắt đi còn {n}, dưới giới hạn"), true)
@@ -493,7 +510,7 @@ fn lists(ui: &mut Ui, sel: &mut Sel, d: &Data, pills: &TitleRects) {
     let w = 300.0_f32.max(anchor.width());
     let menu = Rect::from_min_size(
         Pos2::new(anchor.max.x - w, anchor.max.y + 8.0),
-        Vec2::new(w, 8.0 + row_h * d.runs.len() as f32),
+        Vec2::new(w, 8.0 + row_h * d.runs.len().min(LIST_MAX) as f32),
     );
     let layer = egui::LayerId::new(egui::Order::Foreground, Id::unique("context-list"));
     let ui = ui.new_child(
@@ -512,7 +529,7 @@ fn lists(ui: &mut Ui, sel: &mut Sel, d: &Data, pills: &TitleRects) {
     );
     let chosen = if which == 0 { sel.a } else { sel.b };
     let mut pick = None;
-    for (i, r) in d.runs.iter().enumerate().rev() {
+    for (i, r) in d.runs.iter().enumerate().rev().take(LIST_MAX) {
         let row = Rect::from_min_size(
             Pos2::new(
                 menu.min.x + 4.0,
@@ -605,7 +622,7 @@ fn segments(ui: &Ui, inner: Rect, parts: &[(Color32, f32)], grow: f32) {
 /// with no recorded parts is one muted segment.
 fn parts_of(r: &Run, total: f32) -> Vec<(Color32, f32)> {
     let s = sources(r);
-    let sum: u64 = s.iter().flatten().sum();
+    let sum = s.iter().flatten().fold(0u64, |a, t| a.saturating_add(*t));
     if sum == 0 {
         return vec![(theme::BG_MUTED, total)];
     }
@@ -809,14 +826,10 @@ fn controls(ui: &mut Ui, st: &State, sel: &mut Sel, d: &Data, r: Rect) {
     let resp = button::draw_in(ui, "context-save", br, "Lưu run", Tint::Secondary, true);
     if resp.clicked() {
         match data::save_run(ui, st, d) {
-            Ok(m) => {
+            Ok((m, id)) => {
                 (sel.msg, sel.bad) = (Some(m), false);
                 // the new run is the newest: show it as B and the run that was newest as A
-                let (a, b) = d
-                    .runs
-                    .last()
-                    .map_or((None, None), |l| (Some(l.id), Some(l.id + 1)));
-                (sel.a, sel.b) = (a, b);
+                (sel.a, sel.b) = (d.runs.last().map(|l| l.id), Some(id));
             }
             Err(m) => (sel.msg, sel.bad) = (Some(m), true),
         }
@@ -827,13 +840,12 @@ fn controls(ui: &mut Ui, st: &State, sel: &mut Sel, d: &Data, r: Rect) {
         } else {
             theme::INK_SECONDARY
         };
+        // cut to the room under the number, so a long path cannot run over it
+        let m = &super::loaded::fit(ui, m, &theme::T_BODY_SM, 330.0);
         let w = text::width(ui, m, &theme::T_BODY_SM);
         text::left(
             ui,
-            Pos2::new(
-                r.max.x - CARD_X - w.min(r.width() - 2.0 * CARD_X),
-                y + h + 8.0,
-            ),
+            Pos2::new(r.max.x - CARD_X - w, y + h + 8.0),
             m,
             &theme::T_BODY_SM,
             tone,
@@ -901,7 +913,7 @@ fn detail(
         ));
         let figure = fmt_n(
             run.tokens,
-            &[a.map_or(0, |x| x.tokens), b.map_or(0, |x| x.tokens)],
+            &[limit, a.map_or(0, |x| x.tokens), b.map_or(0, |x| x.tokens)],
         );
         let fw = text::width(ui, &figure, &MONO15);
         paint_text(
@@ -1070,7 +1082,14 @@ fn simulate(
         theme::INK,
     );
     let sim = match (b, cmp.as_ref().and_then(|c| c.biggest.as_ref())) {
-        (Some(b), Some(ch)) => simulation(b.tokens, ch.delta, limit),
+        (Some(b), Some(ch)) => {
+            let off = b
+                .pieces
+                .iter()
+                .filter(|p| p.kind == ch.kind && p.name == ch.name)
+                .fold(0u64, |a, p| a.saturating_add(p.tokens));
+            simulation(b.tokens, ch.delta, off, limit)
+        }
         _ => None,
     };
     let Some((line, pass)) = sim else {

@@ -96,7 +96,9 @@ fn piece(kind: &str, name: &str, tokens: u64) -> Piece {
 
 /// The two runs of the board. A is 21.4k: CLAUDE.md 4.1k, skills 5.8k, MCP servers 3.3k and the
 /// rest (8.2k) is the system prompt. B is 27.9k: the same, with two MCP servers added, so MCP is
-/// 9.8k (+6.5k) and `computer-use` (+3.4k) is the biggest change. Names are invented.
+/// 9.8k (+6.5k) and `computer-use` (+3.4k) is the biggest change. Names are invented. The
+/// `claude_md` piece is the board's: `kit-core` does not write that kind yet, so a real run shows
+/// CLAUDE.md as "not recorded" and its tokens are inside the system share.
 pub fn sample_data() -> Data {
     let common = |mcp: Vec<Piece>| {
         let mut v = vec![

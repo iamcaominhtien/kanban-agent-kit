@@ -678,3 +678,99 @@ fn context_the_fixture_with_stored_runs_draws_the_numbers_of_the_store() {
     }
     assert!(!text.contains("$-0.00"));
 }
+
+#[test]
+fn context_numbers_near_the_end_of_u64_do_not_overflow() {
+    assert_eq!(screen::scale(u64::MAX, &[u64::MAX]) % 5_000, 0);
+    assert!(screen::scale(25_000, &[27_900, 21_400]) == 30_000);
+    use kit_app::sample::context::{Piece as P, Run};
+    let big = Run {
+        id: 1,
+        tokens: u64::MAX,
+        pieces: vec![
+            P {
+                kind: "skill".into(),
+                name: "a".into(),
+                tokens: u64::MAX,
+            },
+            P {
+                kind: "skill".into(),
+                name: "b".into(),
+                tokens: u64::MAX,
+            },
+        ],
+        ..Default::default()
+    };
+    let _ = screen::sources(&big);
+    // pieces above the total: the system prompt is not recorded, never an invented 0
+    let odd = Run {
+        id: 2,
+        tokens: 1_000,
+        pieces: vec![P {
+            kind: "mcp".into(),
+            name: "a".into(),
+            tokens: 5_000,
+        }],
+        ..Default::default()
+    };
+    assert_eq!(screen::sources(&odd)[0], None);
+}
+
+#[test]
+fn context_a_store_with_the_biggest_numbers_draws_without_a_panic() {
+    let sb = Sandbox::new();
+    let mut s = RunStore::default();
+    s.limit = u64::MAX;
+    s.add(
+        "2026-12-10T09:00:00Z",
+        "Run 1",
+        u64::MAX,
+        "measured",
+        vec![piece("mcp", "m1", u64::MAX)],
+    );
+    s.add("2026-12-11T09:00:00Z", "Run 2", 1, "measured", vec![]);
+    s.save(&store_path(&sb)).unwrap();
+    let mut h = context_harness(&sb);
+    let list = frame(&mut h);
+    assert!(has(&list, "Run A"), "{:?}", t(&list));
+}
+
+#[test]
+fn context_turning_off_a_piece_that_grew_takes_all_its_tokens_not_only_the_growth() {
+    // `kanban` went 2,100 -> 5,000 (+2,900) in a 27,900 run: off, the run is 22,900
+    let (line, pass) = screen::simulation(27_900, 2_900, 5_000, 25_000).unwrap();
+    assert_eq!(line, "Tắt đi còn 22.9k, dưới giới hạn");
+    assert!(pass);
+    assert!(screen::simulation(27_900, -100, 5_000, 25_000).is_none());
+}
+
+#[test]
+fn context_the_limit_field_left_with_the_same_value_writes_nothing() {
+    let sb = Sandbox::new();
+    let mut h = context_harness(&sb);
+    let list = frame(&mut h);
+    type_in(&mut h, &limit_field(&list), "25000");
+    assert!(
+        !store_path(&sb).exists(),
+        "no store written for the same limit"
+    );
+    let list = frame(&mut h);
+    assert!(t(&list).iter().any(|s| s.starts_with("Giới hạn vẫn là")));
+    type_in(&mut h, &limit_field(&list), "1e3");
+    assert!(t(&frame(&mut h))
+        .iter()
+        .any(|s| s.starts_with("Nhập số token")));
+    assert!(!store_path(&sb).exists());
+}
+
+#[test]
+fn context_save_run_shows_the_run_it_stored_as_b() {
+    let sb = Sandbox::new();
+    three_runs(&sb);
+    let mut h = context_harness(&sb);
+    let list = frame(&mut h);
+    click(&mut h, center(&button(&list, "Lưu run")));
+    let list = frame(&mut h);
+    // A is the run that was newest (Run 3), B the new Run 4 stored today
+    assert!(has(&list, "Run A ▾ 12 thg 12"), "{:?}", t(&list));
+}
