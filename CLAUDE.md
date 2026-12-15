@@ -99,6 +99,9 @@ and a one-line reason instead.
    writes the cases from that plan while you build; you self-test; a stronger model reviews the
    diff; a different (cheaper) agent re-checks the cases independently, at most two rounds.
    Record test cases, results and a work log on the ticket.
+   A ticket criterion that names the whole suite (`cargo test --workspace`) is met by CI's green run
+   on the final head, quoted in the evidence; run the related tests locally instead (with no CI run
+   on the final head, run the suite once locally after the last change).
 
 ## Tickets
 

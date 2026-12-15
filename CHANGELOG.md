@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.19.0] - 2026-12-15
+
+### Added
+
+- **agents:** Cut the time kk-ship spends after the build ([#29](https://github.com/iamcaominhtien/kanban-agent-kit/pull/29))
+
+  `kk-ship` (lean-agents 2.8.0) is faster after the build: the draft pull request opens early so CI runs in parallel, the tester can reuse the builder's binary after a file-time check, whole-suite criteria are met by CI, and the tester makes one final run after the last change. Upgrade: `kanban-kit install lean-agents --scope user`.
+
 ## [0.18.0] - 2026-12-15
 
 ### Added
