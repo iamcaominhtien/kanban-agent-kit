@@ -431,7 +431,7 @@ fn settings_price_table_button_shows_the_table_with_its_date() {
     assert!(
         t(&list)
             .iter()
-            .any(|s| s.contains("2026-12-14") && s.contains("Cập nhật 12/2026")),
+            .any(|s| s.contains("Giá đọc ngày 2026-12-14")),
         "{:?}",
         t(&list)
     );
@@ -635,6 +635,13 @@ fn settings_numbers_are_written_and_read_the_way_the_board_does() {
     assert_eq!(screen::parse_number("25,000"), Some(25_000));
     assert_eq!(screen::parse_number(" 90% "), Some(90));
     assert_eq!(screen::parse_number("1 000"), Some(1000));
+    assert_eq!(screen::parse_number("1,000,000"), Some(1_000_000));
+    // a decimal point or a group that is not three digits is not a number (it would store 15)
+    for bad in [
+        "1.5", "0.9", "1,5", "12,34", "1,,000", "1,000.5", "1000,000",
+    ] {
+        assert_eq!(screen::parse_number(bad), None, "{bad}");
+    }
     assert_eq!(screen::parse_number(""), None);
     assert_eq!(screen::parse_number("-5"), None);
     assert_eq!(screen::parse_number("1e5"), None);
@@ -765,4 +772,119 @@ fn settings_an_empty_folder_shows_the_state_not_zeros() {
     assert!(seen, "{:?}", t(&list));
     assert!(!t(&list).iter().any(|s| s.contains("0 / 0") || s == "0"));
     assert_eq!(kit_app::widgets::record::cards(&list).len(), 4);
+}
+
+#[test]
+fn settings_under_sample_no_control_writes_a_file() {
+    let sb = Sandbox::new();
+    let mut h = harness(&sample_cfg(), Route::Settings);
+    let list = frame(&mut h);
+    type_in(&mut h, &inputs(&list)[LIMIT], "40000");
+    type_in(&mut h, &inputs(&list)[WARNING], "60");
+    for i in [AI, SANDBOX, GROUP, MOTION] {
+        let sw = switches(&frame(&mut h))[i].clone();
+        click(&mut h, center(&sw));
+    }
+    frame(&mut h);
+    assert!(!sb.home.join(".claude").join("kanban-kit").exists());
+    assert!(!sb.home.join(".claude/kanban-kit/settings.json").exists());
+}
+
+#[test]
+fn settings_leaving_a_field_unchanged_writes_nothing() {
+    let sb = Sandbox::new();
+    let mut h = harness(&sb.config(), Route::Settings);
+    let list = frame(&mut h);
+    type_in(&mut h, &inputs(&list)[WARNING], "90");
+    type_in(&mut h, &inputs(&list)[LIMIT], "25,000");
+    frame(&mut h);
+    assert!(
+        !kit_dir(&sb).exists(),
+        "no file for an edit that changed nothing"
+    );
+}
+
+#[test]
+fn settings_the_sandbox_switch_follows_the_filter_in_use() {
+    let sb = Sandbox::new();
+    let mut h = harness(&sb.config(), Route::Settings);
+    assert!(on(&switches(&frame(&mut h))[SANDBOX]));
+    // another screen shows the sandbox sessions (the "show them" card of Projects)
+    h.state_mut().state.filters.show_sandbox = true;
+    let list = frame(&mut h);
+    assert!(!on(&switches(&list)[SANDBOX]), "OFF while they are shown");
+    assert!(t(&list).iter().any(|s| s.starts_with("Đang hiện cả")));
+}
+
+#[test]
+fn settings_the_corrupt_file_message_goes_once_a_good_file_is_written() {
+    let sb = Sandbox::new();
+    let dir = kit_dir(&sb);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(store::settings_path(&dir), b"{ broken").unwrap();
+    let mut h = harness(&sb.config(), Route::Settings);
+    let list = frame(&mut h);
+    assert!(t(&list).iter().any(|s| s.contains("không đọc được")));
+    click(&mut h, center(&switches(&list)[MOTION]));
+    let list = frame(&mut h);
+    assert!(
+        !t(&list).iter().any(|s| s.contains("không đọc được")),
+        "{:?}",
+        t(&list)
+    );
+}
+
+#[test]
+fn settings_looking_at_a_corrupt_run_store_writes_nothing() {
+    let sb = Sandbox::new();
+    let dir = kit_dir(&sb);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(store::runs_path(&dir), b"nope").unwrap();
+    let list = drawn(&sb.config(), Route::Settings);
+    assert!(has(&list, "25,000"));
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["start-context-runs.json".to_string()],
+        "{names:?}"
+    );
+}
+
+#[test]
+fn settings_a_listed_worktree_card_is_named_by_its_checkout_and_opens_its_repository() {
+    use kit_app::screens::projects::{real as projects_real, repo_of_checkout};
+    let shapes = "../kit-usage/tests/fixtures/shapes/.claude/projects";
+    let idx = kit_app::screens::usage::open_index(&kit_app::screens::usage::Source {
+        projects: Some(shapes.into()),
+        index: None,
+        no_index: true,
+        include_sandbox: true,
+    })
+    .unwrap();
+    let now = kit_app::screens::usage::now_iso();
+    let listed = projects_real::from_index_with(&idx, &now, true, false);
+    let wt: Vec<_> = listed
+        .projects
+        .iter()
+        .filter(|p| repo_of_checkout(&p.key).is_some())
+        .collect();
+    assert!(
+        wt.len() >= 2,
+        "{:?}",
+        listed.projects.iter().map(|p| &p.name).collect::<Vec<_>>()
+    );
+    for p in &wt {
+        assert!(p.name.contains(" / "), "{}", p.name);
+    }
+    let names: std::collections::HashSet<_> = wt.iter().map(|p| p.name.clone()).collect();
+    assert_eq!(
+        names.len(),
+        wt.len(),
+        "the cards of one repository are told apart"
+    );
+    let repo = repo_of_checkout(&wt[0].key).unwrap();
+    assert!(!repo.contains("/.claude/worktrees/"));
 }

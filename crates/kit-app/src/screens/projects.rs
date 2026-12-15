@@ -269,6 +269,13 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     l.data.clone().expect("read above")
 }
 
+/// The repository folder of a worktree folder `<repo>/.claude/worktrees/<name>`.
+pub fn repo_of_checkout(key: &str) -> Option<&str> {
+    key.find("/.claude/worktrees/")
+        .filter(|i| *i > 0)
+        .map(|i| &key[..i])
+}
+
 // ---- screen ----
 
 /// Draws the Projects screen in `content` and applies what a click on it asked for.
@@ -363,7 +370,14 @@ pub fn draw(ui: &mut Ui, data: &Data, content: Rect) -> Action {
                 if project_card(ui, i, p, rect, total_tokens) {
                     // two repositories of one name are told apart by their folder
                     let twin = data.projects.iter().filter(|q| q.name == p.name).count() > 1;
-                    action = Action::Open(if twin { p.key.clone() } else { p.name.clone() });
+                    action = Action::Open(if let Some(repo) = repo_of_checkout(&p.key) {
+                        // a worktree card listed by itself opens its repository's sessions
+                        repo.to_string()
+                    } else if twin {
+                        p.key.clone()
+                    } else {
+                        p.name.clone()
+                    });
                 }
             }
         });

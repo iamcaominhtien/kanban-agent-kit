@@ -74,15 +74,28 @@ pub fn fmt_limit(n: u64) -> String {
     out
 }
 
-/// The number typed in a field: digits with an optional `,`, `.`, space or `_` between groups
-/// (and a `%`); anything else is not a number.
+/// The number typed in a field: digits, or groups of three joined by one `,`, space or `_` (and a
+/// `%`); anything else, a decimal point included, is not a number.
 pub fn parse_number(s: &str) -> Option<u64> {
     let t = s.trim().trim_end_matches('%').trim();
-    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || ",._ ".contains(c)) {
+    if t.is_empty() {
         return None;
     }
-    let digits: String = t.chars().filter(char::is_ascii_digit).collect();
-    digits.parse().ok()
+    let groups: Vec<&str> = if t.contains([',', ' ', '_']) {
+        let sep = t.chars().find(|c| ",_ ".contains(*c))?;
+        t.split(sep).collect()
+    } else {
+        vec![t]
+    };
+    let ok = groups
+        .iter()
+        .all(|g| !g.is_empty() && g.chars().all(|c| c.is_ascii_digit()))
+        && groups.iter().skip(1).all(|g| g.len() == 3)
+        && groups[0].len() <= if groups.len() > 1 { 3 } else { usize::MAX };
+    if !ok {
+        return None;
+    }
+    groups.concat().parse().ok()
 }
 
 /// `12/2026` of a `YYYY-MM-DD` day.
@@ -307,7 +320,7 @@ pub fn prices_open(ctx: &Context) -> bool {
 
 /// Write the app's settings (not under `--sample`); a failure is a note, and the change is kept in
 /// memory for this run.
-fn persist(ctx: &Context, st: &State) {
+fn persist(ctx: &Context, st: &mut State) {
     if st.is_sample() {
         return;
     }
@@ -318,14 +331,15 @@ fn persist(ctx: &Context, st: &State) {
         );
         return;
     };
-    if let Err(e) = store::save_settings(&dir, &st.settings) {
-        set_note(
+    match store::save_settings(&dir, &st.settings) {
+        Ok(()) => st.settings_problem = None,
+        Err(e) => set_note(
             ctx,
             Some(format!(
                 "Không ghi được {}: {e}",
                 store::settings_path(&dir).display()
             )),
-        );
+        ),
     }
 }
 
@@ -401,7 +415,9 @@ pub fn apply(ctx: &Context, st: &mut State, a: Action) {
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let d = data_for(ui, st);
     let problem = st.settings_problem.clone();
-    let settings = st.settings.clone();
+    let mut settings = st.settings.clone();
+    // the filter in use is the truth: another screen may have shown the sandbox sessions
+    settings.sandbox_filter = !st.filters.show_sandbox;
     let acts = draw(ui, &settings, &d, problem.as_deref(), content);
     for a in acts {
         apply(ui.ctx(), st, a);
@@ -529,7 +545,9 @@ pub fn draw(
         Some("tokens"),
         &d.limit.to_string(),
     ) {
-        acts.push(Action::Limit(t));
+        if parse_number(&t) != Some(d.limit) {
+            acts.push(Action::Limit(t));
+        }
     }
     label(ui, x, cy(c1, 1.0), "Cảnh báo ở mức");
     let f = Rect::from_min_size(
@@ -544,7 +562,9 @@ pub fn draw(
         None,
         &s.warning_percent.to_string(),
     ) {
-        acts.push(Action::Warning(t));
+        if parse_number(&t) != Some(u64::from(s.warning_percent)) {
+            acts.push(Action::Warning(t));
+        }
     }
     let c = cy(c1, 2.0);
     label(ui, x, c - 10.0, "Ẩn phiên sandbox");
@@ -697,7 +717,7 @@ pub fn draw(
 
     if prices_open(ui.ctx()) {
         let frame = ui.ctx().content_rect();
-        if !prices_dialog(ui, frame, d, &plabel) {
+        if !prices_dialog(ui, frame, d) {
             acts.push(Action::ClosePrices);
         }
     }
@@ -728,7 +748,7 @@ fn usd(v: f64) -> String {
 
 /// The price table in a dialog: the rows of `kit-usage`'s table with the day they were read.
 /// False once it was closed.
-fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data, plabel: &str) -> bool {
+fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data) -> bool {
     let rows: &[PriceRow] = &d.prices;
     let h = 48.0 + 30.0 + 26.0 + 30.0 + rows.len() as f32 * 26.0 + 16.0 + 40.0;
     let mut closed = false;
@@ -746,7 +766,7 @@ fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data, plabel: &str) -> bool {
             ui,
             Pos2::new(inner.min.x, y),
             &format!(
-                "{plabel} ({}). USD cho 1 triệu token; chỉ dùng khi phiên không có cost-state.",
+                "Giá đọc ngày {}. USD cho 1 triệu token; chỉ dùng khi phiên không có cost-state.",
                 d.price_date
             ),
             &theme::T_BODY_SM,

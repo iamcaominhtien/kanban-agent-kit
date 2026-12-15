@@ -165,7 +165,11 @@ pub fn runs_path(dir: &Path) -> PathBuf {
 }
 
 pub fn load_limit(dir: &Path) -> u64 {
-    kit_usage::runs::RunStore::load(&runs_path(dir)).limit
+    // read only: `RunStore::load` keeps a `.bad` copy of a corrupt file, and looking must not write
+    std::fs::read(runs_path(dir))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<kit_usage::runs::RunStore>(&b).ok())
+        .map_or(kit_usage::runs::DEFAULT_LIMIT, |r| r.limit)
 }
 
 /// Set the limit in the run store the CLI uses. 0 is refused (`RunStore::set_limit`'s rule), with

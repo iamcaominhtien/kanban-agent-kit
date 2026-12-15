@@ -95,9 +95,15 @@ fn listed(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
             continue;
         }
         let key = repo_key(r.cwd.as_deref(), &r.project_dir);
-        let dir = checkout(r.cwd.as_deref(), &key).map_or(key, |(_, d)| d);
+        let co = checkout(r.cwd.as_deref(), &key);
+        let repo_name = project_name(r.cwd.as_deref(), &r.project_dir);
+        let (shown, dir) = match co {
+            Some((n, d)) if n != "main" => (format!("{repo_name} / {n}"), d),
+            Some((_, d)) => (repo_name, d),
+            None => (repo_name, key),
+        };
         let a = by.entry(dir).or_insert_with(|| Acc {
-            name: project_name(r.cwd.as_deref(), &r.project_dir),
+            name: shown,
             all_sandbox: true,
             ..Default::default()
         });
