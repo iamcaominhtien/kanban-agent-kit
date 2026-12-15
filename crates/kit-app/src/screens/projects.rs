@@ -508,8 +508,9 @@ fn card_body(ui: &mut Ui, i: usize, p: &Project, r: Rect, total_tokens: u64) -> 
         "Token share",
         &theme::T_BODY_SM,
     );
+    // the board writes the share in whole per cents (1.6M of 24.6M is a 7 % bar)
     let frac = if total_tokens > 0 {
-        p.tokens as f32 / total_tokens as f32
+        (p.tokens as f64 / total_tokens as f64 * 100.0).round() as f32 / 100.0
     } else {
         0.0
     };
@@ -630,10 +631,15 @@ fn empty_card(ui: &mut Ui, pos: Pos2, what: Empty) -> Action {
     Card::default().show(ui, "empty", rect);
     let cx = rect.center().x;
     let mut y = rect.min.y + CARD_Y;
+    let sticker = if matches!(what, Empty::Hidden(_)) {
+        "action-filter"
+    } else {
+        "flower"
+    };
     icon::draw(
         ui,
         Rect::from_center_size(Pos2::new(cx, y + 20.0), vec2(40.0, 40.0)),
-        "flower",
+        sticker,
     );
     y += 46.0;
     let (title, body): (&str, String) = match &what {

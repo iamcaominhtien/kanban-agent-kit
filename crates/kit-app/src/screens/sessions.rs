@@ -1038,6 +1038,8 @@ pub fn show_loaded(ui: &mut Ui, st: &mut State, content: Rect, l: &Loaded) {
         x -= 10.0;
     }
     if let Some(name) = st.filters.project.clone() {
+        // a long project name is cut so the chip never covers the title
+        let name = crate::screens::overview::fit(ui, &name, &theme::T_SEG, 320.0);
         let label = format!("Dự án: {name} ✕");
         let w = pillbtn::width(ui, &label);
         let r = pillbtn::draw(

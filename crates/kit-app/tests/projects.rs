@@ -993,3 +993,45 @@ fn projects_a_folder_on_an_unmounted_volume_is_not_marked_deleted() {
         d.projects[0]
     );
 }
+
+#[test]
+fn projects_the_share_bar_is_a_whole_per_cent_like_the_board() {
+    // 1.6M of 24.6M is 6.5 %: the board draws 7 %
+    let list = draw_data(&Data {
+        projects: vec![
+            Project::new("a", 1_600_000, 1.0, 1),
+            Project::new("b", 23_000_000, 1.0, 1),
+        ],
+        ..Default::default()
+    });
+    let share: Vec<&Element> = list
+        .iter()
+        .filter(|e| e.name.as_deref() == Some("share"))
+        .collect();
+    let track = 374.67 - 44.0 - 4.0;
+    assert!((share[0].w - 0.07 * track).abs() < 0.3, "{}", share[0].w);
+}
+
+#[test]
+fn projects_the_filter_card_draws_the_filter_sticker() {
+    let list = draw_data(&Data {
+        hidden_sessions: 2,
+        ..Default::default()
+    });
+    assert!(list
+        .iter()
+        .any(|e| e.kind == "icon" && e.name.as_deref() == Some("action-filter")));
+}
+
+#[test]
+fn projects_a_long_project_name_does_not_stretch_the_sessions_chip() {
+    let mut h = sample_harness();
+    click(&mut h, CARDS[5].1);
+    h.run_steps(3);
+    let list = drawn();
+    let chip = list
+        .iter()
+        .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Dự án: ")))
+        .expect("the chip");
+    assert!(chip.w < 400.0, "{chip:?}");
+}
