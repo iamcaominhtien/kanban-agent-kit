@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.16.0] - 2026-12-15
+
+### Added
+
+- Add the Usage and cost screen ([#24](https://github.com/iamcaominhtien/kanban-agent-kit/pull/24))
+
+  The usage app has a Usage and cost screen: tokens and cost by day, model and agent, with the cache hit, cache read and write, compactions and effort.
+
 ## [0.15.0] - 2026-12-15
 
 ### Added
