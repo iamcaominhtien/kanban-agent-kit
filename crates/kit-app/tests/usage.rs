@@ -579,12 +579,21 @@ fn usage_empty_folder_shows_the_empty_state_card_not_zeros() {
         "--shot",
         shots.path().to_str().unwrap(),
     ]);
+    if o.status.code() == Some(1)
+        && String::from_utf8_lossy(&o.stderr)
+            .to_lowercase()
+            .contains("adapter")
+    {
+        eprintln!("skipped: no GPU adapter for the headless renderer on this machine");
+        return;
+    }
     assert_eq!(
         o.status.code(),
         Some(0),
         "{}",
         String::from_utf8_lossy(&o.stderr)
     );
+    assert!(shots.path().join("Usage.png").exists());
 }
 
 #[test]
