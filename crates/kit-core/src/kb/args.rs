@@ -36,7 +36,9 @@ pub const BOOL_FLAGS: &[&str] = &[
 /// A command's words and flags.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Args {
+    /// Words that are not flags, in the order they were given.
     pub pos: Vec<String>,
+    /// Each --name with its value, or None for a flag that takes no value.
     pub flags: Vec<(String, Option<String>)>,
 }
 
@@ -78,6 +80,7 @@ impl Args {
         Ok(a)
     }
 
+    /// Whether the flag was given at all, with or without a value.
     pub fn has(&self, name: &str) -> bool {
         self.flags.iter().any(|(k, _)| k == name)
     }
@@ -185,6 +188,7 @@ pub fn split_line(line: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// The error for a quote that is never closed in a line.
 fn unclosed(q: char) -> KitError {
     KitError::User(format!(
         "a {q} was opened and never closed in this line (put long or odd text in a file and use --file)"

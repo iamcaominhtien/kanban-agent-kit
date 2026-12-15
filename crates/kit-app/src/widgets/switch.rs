@@ -7,8 +7,10 @@ use super::{
 use crate::theme;
 use egui::{Id, Pos2, Rect, Response, Sense, Ui};
 
+/// Size of the switch in points, 46 by 26.
 pub const SIZE: egui::Vec2 = egui::vec2(46.0, 26.0);
 
+/// Draws a switch at `pos` that flips `on` on a click; returns the response.
 pub fn draw(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,

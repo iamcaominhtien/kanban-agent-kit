@@ -5,6 +5,7 @@ use std::process::Command;
 /// Where everything lives. HOME and cwd are injected so tests can sandbox.
 #[derive(Clone, Debug)]
 pub struct Env {
+    /// The user's home folder; every user-level path starts here.
     pub home: PathBuf,
     /// Git toplevel of the cwd (the worktree), or the cwd itself.
     pub project_top: PathBuf,
@@ -12,6 +13,7 @@ pub struct Env {
     pub project_main: PathBuf,
 }
 
+/// Run `git` in `cwd` and return its trimmed output as a path, or None when it fails.
 fn git(cwd: &Path, args: &[&str]) -> Option<PathBuf> {
     let out = Command::new("git")
         .arg("-C")
@@ -28,6 +30,7 @@ fn git(cwd: &Path, args: &[&str]) -> Option<PathBuf> {
 }
 
 impl Env {
+    /// The environment of this process: the home folder and the current folder's project.
     pub fn detect() -> Result<Env> {
         let home = home_dir().ok_or_else(|| {
             KitError::User(if cfg!(windows) {
@@ -40,6 +43,7 @@ impl Env {
         Ok(Env::new(home, &cwd))
     }
 
+    /// Build the environment from a home folder and a working folder.
     pub fn new(home: PathBuf, cwd: &Path) -> Env {
         let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
         let top = git(&cwd, &["rev-parse", "--show-toplevel"])
@@ -84,45 +88,59 @@ impl Env {
         None
     }
 
+    /// The user's settings file, ~/.claude/settings.json.
     pub fn user_settings(&self) -> PathBuf {
         self.home.join(".claude/settings.json")
     }
+    /// Claude Code's own state file, ~/.claude.json.
     pub fn claude_json(&self) -> PathBuf {
         self.home.join(".claude.json")
     }
+    /// The project's local settings file, in the main checkout.
     pub fn local_settings(&self) -> PathBuf {
         self.project_main.join(".claude/settings.local.json")
     }
+    /// The project's shared settings file, at the top of this worktree.
     pub fn shared_settings(&self) -> PathBuf {
         self.project_top.join(".claude/settings.json")
     }
+    /// The project's .mcp.json file of MCP servers.
     pub fn mcp_json(&self) -> PathBuf {
         self.project_top.join(".mcp.json")
     }
+    /// The user's skills folder.
     pub fn user_skills(&self) -> PathBuf {
         self.home.join(".claude/skills")
     }
+    /// The project's skills folder.
     pub fn project_skills(&self) -> PathBuf {
         self.project_top.join(".claude/skills")
     }
+    /// The user's agents folder.
     pub fn user_agents(&self) -> PathBuf {
         self.home.join(".claude/agents")
     }
+    /// The project's agents folder.
     pub fn project_agents(&self) -> PathBuf {
         self.project_top.join(".claude/agents")
     }
+    /// The user's rules folder.
     pub fn user_rules(&self) -> PathBuf {
         self.home.join(".claude/rules")
     }
+    /// The project's rules folder.
     pub fn project_rules(&self) -> PathBuf {
         self.project_top.join(".claude/rules")
     }
+    /// The plugin registry file, installed_plugins.json.
     pub fn installed_plugins(&self) -> PathBuf {
         self.home.join(".claude/plugins/installed_plugins.json")
     }
+    /// The kit's install manifest, which records the rules it owns.
     pub fn manifest(&self) -> PathBuf {
         self.home.join(".claude/kanban-kit/manifest.json")
     }
+    /// Folder where the kit keeps backups of the files it edits.
     pub fn backup_dir(&self) -> PathBuf {
         self.home.join(".claude/backups/kanban-kit")
     }

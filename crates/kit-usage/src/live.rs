@@ -4,33 +4,46 @@ use crate::index::{head_hash, read_new};
 use crate::transcript::SessionAgg;
 use std::path::PathBuf;
 
+/// What one poll added to the aggregate, as counts since the previous poll.
 #[derive(Debug, Default, PartialEq)]
 pub struct Delta {
+    /// Bytes of complete lines read by this poll.
     pub bytes: u64,
+    /// Assistant messages counted by this poll.
     pub messages: u64,
+    /// Tool calls counted by this poll.
     pub tool_calls: u64,
+    /// Thinking time added by this poll, in milliseconds.
     pub thinking_ms: u64,
+    /// Hooks that ran without error in this poll.
     pub hooks_ok: u64,
+    /// Hooks that reported an error in this poll.
     pub hooks_failed: u64,
     /// The file shrank or was replaced, so it was read again from the start.
     pub restarted: bool,
 }
 
+/// Why a poll could not read the transcript.
 #[derive(Debug)]
 pub enum PollError {
     /// The transcript is gone (Claude Code deleted it). The aggregate so far stays readable.
     Gone(PathBuf),
+    /// Any other read error, as text.
     Io(String),
 }
 
+/// Follows one transcript, reading what was appended since the last poll (all again if replaced).
 pub struct Follower {
+    /// The transcript file being followed.
     pub path: PathBuf,
+    /// The aggregate built so far from the file.
     pub agg: SessionAgg,
     /// (hash, bytes) of the start of the file as read: another file of the same size has another start.
     head: (u64, u64),
 }
 
 impl Follower {
+    /// A follower for the transcript at path, with nothing read yet.
     pub fn new(path: PathBuf) -> Follower {
         Follower {
             path,
@@ -39,6 +52,7 @@ impl Follower {
         }
     }
 
+    /// Reads what was appended since the last poll and says what it added.
     pub fn poll(&mut self) -> Result<Delta, PollError> {
         let size = match std::fs::metadata(&self.path) {
             Ok(m) => m.len(),

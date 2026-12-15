@@ -8,23 +8,38 @@ use std::path::PathBuf;
 /// The 14 screens (the boards). Palette, Turnoff and AiRun are overlays over another screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Route {
+    /// The Overview screen, the first board.
     Overview,
+    /// The Projects screen (a placeholder until its ticket draws it).
     Projects,
+    /// The Sessions list.
     Sessions,
+    /// One session's page, opened from Sessions.
     Session,
+    /// The Usage and cost screen.
     Usage,
+    /// The Loaded screen, for config that is loaded but not used.
     Loaded,
+    /// The Start context screen (a placeholder until KAK-35 draws it).
     Context,
+    /// The Insights screen (a placeholder until its ticket draws it).
     Insights,
+    /// The Live screen (a placeholder until its ticket draws it).
     Live,
+    /// The Settings screen (a placeholder until its ticket draws it).
     Settings,
+    /// The States screen (a placeholder until its ticket draws it).
     States,
+    /// The command palette, an overlay over another screen.
     Palette,
+    /// The Turn off overlay, shown over Loaded.
     Turnoff,
+    /// The AI run overlay, shown over Insights.
     AiRun,
 }
 
 impl Route {
+    /// Every route, in the order that the screen names are listed.
     pub const ALL: [Route; 14] = [
         Route::Overview,
         Route::Projects,
@@ -62,6 +77,7 @@ impl Route {
         }
     }
 
+    /// The route with this name, or None when no route has it.
     pub fn from_name(n: &str) -> Option<Route> {
         Route::ALL.into_iter().find(|r| r.name() == n)
     }
@@ -116,9 +132,13 @@ impl Route {
 /// Chip selections and the chosen project, kept across screens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filters {
+    /// The project the filters are set to, if any.
     pub project: Option<String>,
+    /// Whether sandbox sessions are shown.
     pub show_sandbox: bool,
+    /// Which chips of the Sessions screen are on, one flag per chip.
     pub sessions_chips: Vec<bool>,
+    /// Which chips of the Loaded screen are on, one flag per chip.
     pub loaded_chips: Vec<bool>,
 }
 
@@ -128,8 +148,11 @@ pub struct Filters {
 pub struct Settings {
     /// Warn when the start context reaches this share of its limit.
     pub warning_percent: u32,
+    /// Whether worktrees are grouped; no screen reads it yet.
     pub group_worktrees: bool,
+    /// Whether the sandbox filter starts on; no screen reads it yet.
     pub sandbox_filter: bool,
+    /// Whether animations are reduced; the app reads it when it draws.
     pub reduce_motion: bool,
 }
 
@@ -147,26 +170,38 @@ impl Default for Settings {
 /// Where the data comes from: the command-line flags, and the fixtures under `--sample`.
 #[derive(Clone, Debug, Default)]
 pub struct Data {
+    /// The projects folder from --projects, if given.
     pub projects: Option<PathBuf>,
+    /// The index file from --index, if given.
     pub index: Option<PathBuf>,
+    /// Ignore any index file and read every transcript afresh (--no-index).
     pub no_index: bool,
+    /// The sample fixture data, set by --sample.
     pub sample: Option<crate::sample::Sample>,
 }
 
+/// The state every screen shares: the route, its back stack, filters, settings and data.
 #[derive(Clone, Debug)]
 pub struct State {
+    /// The screen being shown.
     pub route: Route,
+    /// The screens to return to, the most recent last.
     pub back: Vec<Route>,
+    /// The filters that the screens share.
     pub filters: Filters,
+    /// The app's own settings.
     pub settings: Settings,
+    /// Where the data comes from.
     pub data: Data,
     /// The project whose configuration Loaded shows and Turn off changes.
     pub project_dir: PathBuf,
 }
 
+/// The most screens kept on the back stack.
 const BACK_LIMIT: usize = 50;
 
 impl State {
+    /// A state on this route, with the data and the project folder given.
     pub fn new(route: Route, data: Data, project_dir: PathBuf) -> Self {
         Self {
             route,
@@ -178,6 +213,7 @@ impl State {
         }
     }
 
+    /// Whether the app runs on the built-in sample data.
     pub fn is_sample(&self) -> bool {
         self.data.sample.is_some()
     }

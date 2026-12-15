@@ -27,19 +27,27 @@ pub const RAIL: [(Route, &str, &str); 9] = [
     (Route::Settings, "Cài đặt", "nav-settings"),
 ];
 
+/// Height in px of the title strip at the top of the window.
 pub const TITLE_H: f32 = 32.0;
+/// Width in px of the ink border around the frame.
 pub const FRAME_BORDER: f32 = 2.0;
+/// Height in px of one rail item.
 pub const NAV_H: f32 = 44.0;
+/// Placeholder text of the search field.
 pub const SEARCH_HINT: &str = "Nhảy tới…";
 /// A chord `G` + a letter must be completed within this many seconds.
 pub const CHORD_SECONDS: f64 = 1.5;
 
+/// The app: the shared state and the timing of the G key chord.
 pub struct App {
+    /// The state every screen shares.
     pub state: State,
+    /// When G started a pending chord, in egui time; None when no chord is pending.
     chord_at: Option<f64>,
 }
 
 impl App {
+    /// Build the app on this route with the config's data and project folder (else the current folder).
     pub fn new(cfg: &Config, route: Route) -> Self {
         let data = Data {
             projects: cfg.projects.clone(),
@@ -57,6 +65,7 @@ impl App {
         }
     }
 
+    /// Handle the keyboard shortcuts: Cmd+K, and G then a letter, open the palette.
     fn keys(&mut self, ui: &Ui) {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.chord_at = None;
@@ -127,6 +136,7 @@ impl App {
         );
     }
 
+    /// Draw the title strip: three coloured dots and the window name.
     fn title_strip(&self, ui: &Ui, inner: Rect) {
         let strip = Rect::from_min_size(inner.min, egui::vec2(inner.width(), TITLE_H));
         ui.painter().rect_filled(strip, 0.0, theme::BG_SURFACE);
@@ -173,6 +183,7 @@ impl App {
         );
     }
 
+    /// Draw the rail of nine items, with Settings at the bottom, and go to a clicked item.
     fn rail(&mut self, ui: &mut Ui, rail: Rect) {
         ui.painter().rect_filled(rail, 0.0, theme::BG_SURFACE);
         ui.painter().vline(
@@ -251,6 +262,7 @@ impl App {
         }
     }
 
+    /// Draw the top bar: the search field and the Sample data pill.
     fn top_bar(&mut self, ui: &mut Ui, top: Rect) {
         // the top bar is the canvas colour with a 2 px ink line under it (the board paints no fill)
         ui.painter().hline(

@@ -21,14 +21,20 @@ use crate::widgets::{
 use egui::{text::LayoutJob, Color32, Context, Id, Pos2, Rect, Sense, Ui};
 use std::sync::Arc;
 
+/// Margin in px between the content area and the page at its left, right and bottom edges.
 pub const LEFT: f32 = 24.0;
+/// Seconds since its last write within which a session still counts as running.
 const NOW_WINDOW_S: i64 = 120;
 
 // type styles this board uses that `theme` has no constant for
+/// Mono 14 px text for a session id in a table cell.
 pub const T_ID: TextStyle = style(Face::Mono500, 14.0, 20.0);
+/// 13 px text for a lines cell that holds a count.
 pub const T_TD13: TextStyle = style(Face::Sans400, 13.0, 20.0);
+/// 12 px text for a lines cell that says why its count is missing.
 pub const T_TD12: TextStyle = style(Face::Sans400, 12.0, 20.0);
 
+/// A text style from its face, size and line height, with no letter spacing.
 pub const fn style(face: Face, size: f32, line: f32) -> TextStyle {
     TextStyle {
         face,
@@ -41,14 +47,19 @@ pub const fn style(face: Face, size: f32, line: f32) -> TextStyle {
 
 // ---------------------------------------------------------------- the data
 
+/// Where a session stands in the list: running, finished, or ended with an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
+    /// The session is still writing its transcript.
     Running,
+    /// The session has finished.
     Done,
+    /// The session ended with an error.
     Error,
 }
 
 impl Status {
+    /// The status word shown in the pill, in Vietnamese.
     pub fn label(self) -> &'static str {
         match self {
             Status::Running => "Đang chạy",
@@ -56,6 +67,7 @@ impl Status {
             Status::Error => "Lỗi",
         }
     }
+    /// The pale fill colour of the status pill.
     pub fn soft(self) -> Color32 {
         match self {
             Status::Running => theme::LAVENDER_SOFT,
@@ -63,6 +75,7 @@ impl Status {
             Status::Error => theme::CORAL_SOFT,
         }
     }
+    /// The colour of the dot in the status pill.
     pub fn dot(self) -> Color32 {
         match self {
             Status::Running => theme::LAVENDER,
@@ -78,19 +91,25 @@ impl Status {
     }
 }
 
+/// What the cost cell of a session shows: a dollar amount, or why there is none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CostCell {
     /// The session still runs: its cost is not final.
     Pending,
+    /// A dollar cost that Claude Code recorded.
     Usd(f64),
     /// Computed from the price table, not recorded by Claude Code.
     Estimate(f64),
+    /// The model has no price, so there is no cost.
     NotPriced,
+    /// The session has no usage records.
     NoUsage,
+    /// The main transcript was deleted, so the cost cannot be worked out.
     MainDeleted,
 }
 
 impl CostCell {
+    /// The cost as text for a table cell.
     pub fn label(&self) -> String {
         match self {
             CostCell::Pending => "đang tính".into(),
@@ -101,6 +120,7 @@ impl CostCell {
             CostCell::MainDeleted => "main transcript deleted".into(),
         }
     }
+    /// The dollar amount of a recorded or estimated cost, or None for the other cases.
     pub fn usd(&self) -> Option<f64> {
         match self {
             CostCell::Usd(u) | CostCell::Estimate(u) => Some(*u),
@@ -109,29 +129,40 @@ impl CostCell {
     }
 }
 
+/// One session in the table: what its row shows, and what the filters and sorts read.
 #[derive(Clone, Debug)]
 pub struct Row {
+    /// The full session id; the table shows its first six characters.
     pub id: String,
     /// Epoch seconds of the start, for sorting; None when not recorded.
     pub started: Option<i64>,
     /// The "Thời gian" cell, as the board words it.
     pub when: String,
+    /// The project name shown in the table.
     pub project: String,
     /// The folder under `projects/` (the project filter accepts either name).
     pub project_dir: String,
+    /// The model, shortened (for example opus-4), or not recorded.
     pub model: String,
     /// None: the Claude Code version did not record it.
     pub effort: Option<String>,
+    /// The Claude Code version that wrote the session, when it is recorded.
     pub version: Option<String>,
+    /// Total tokens of the session, its main agent and subagents together.
     pub tokens: u64,
+    /// The cost cell of the row.
     pub cost: CostCell,
     /// A forked session: its cost is its own part only.
     pub fork: bool,
+    /// The main agent and its subagents: the number of agents of the session.
     pub agents: usize,
     /// None: not recorded (or the session still runs).
     pub lines: Option<(u64, u64)>,
+    /// Running, done or error, as the row shows it.
     pub status: Status,
+    /// True when the session started within the last seven days.
     pub in_week: bool,
+    /// True for a session run in a throw-away folder; hidden unless the sandbox filter is on.
     pub sandbox: bool,
 }
 
@@ -162,15 +193,22 @@ impl Default for Row {
 /// and lists six).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extra {
+    /// Sessions of the week that the table does not list.
     pub sessions: u64,
+    /// Tokens of those sessions.
     pub tokens: u64,
+    /// Dollar cost of those sessions.
     pub cost: f64,
+    /// Lines added and removed in those sessions.
     pub lines: (u64, u64),
 }
 
+/// What a load of the transcripts gives the screens: rows, extra totals and the index.
 #[derive(Default)]
 pub struct Loaded {
+    /// The rows the table can show, in the order the report lists them.
     pub rows: Vec<Row>,
+    /// Sessions of the week with no row, for the totals.
     pub extra: Extra,
     /// The index of the transcripts, for the Session screen (None under `--sample`).
     pub index: Option<kit_usage::index::Index>,
@@ -183,6 +221,7 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// True when there is no row and no extra session to show.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty() && self.extra.sessions == 0
     }
@@ -225,6 +264,7 @@ pub fn fmt_usd(u: f64) -> String {
     format!("${}.{:02}", thousands(cents / 100), cents % 100)
 }
 
+/// Groups the digits of n in threes with commas, as in 24,630.
 pub fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -242,6 +282,7 @@ pub fn fmt_lines(a: u64, r: u64) -> String {
     format!("+{} −{}", thousands(a), thousands(r))
 }
 
+/// The text for a value that was not recorded, naming the version when it is known.
 pub fn not_recorded(version: Option<&str>) -> String {
     match version {
         Some(v) => format!("not recorded in v{v}"),
@@ -249,6 +290,7 @@ pub fn not_recorded(version: Option<&str>) -> String {
     }
 }
 
+/// The effort as the table shows it: medium as med, and not recorded when unknown.
 pub fn effort_label(effort: Option<&str>, version: Option<&str>) -> String {
     match effort {
         Some("medium") => "med".into(),
@@ -258,9 +300,11 @@ pub fn effort_label(effort: Option<&str>, version: Option<&str>) -> String {
 }
 
 impl Row {
+    /// The effort cell of the row.
     pub fn effort_text(&self) -> String {
         effort_label(self.effort.as_deref(), self.version.as_deref())
     }
+    /// The lines cell of the row: the counts, or why they are missing.
     pub fn lines_text(&self) -> String {
         match (self.lines, self.status) {
             (Some((a, r)), _) => fmt_lines(a, r),
@@ -268,6 +312,7 @@ impl Row {
             (None, _) => not_recorded(self.version.as_deref()),
         }
     }
+    /// The cost cell of the row, with fork added for a forked session.
     pub fn cost_text(&self) -> String {
         if self.fork {
             format!("{} · fork", self.cost.label())
@@ -310,12 +355,14 @@ pub fn when_label(started: Option<i64>, running: bool, now: i64) -> String {
 
 // ---------------------------------------------------------------- loading
 
+/// Unix seconds of an RFC 3339 time, or None when it does not parse.
 fn epoch(iso: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(iso)
         .ok()
         .map(|t| t.timestamp())
 }
 
+/// Unix seconds now, or 0 when the clock is before 1970.
 fn now_epoch() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -323,6 +370,7 @@ fn now_epoch() -> i64 {
         .unwrap_or(0)
 }
 
+/// UTC time as ISO 8601 text for Unix seconds, or empty when they are out of range.
 fn iso_from_epoch(s: i64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp(s, 0)
         .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
@@ -365,6 +413,7 @@ pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
     }
 }
 
+/// One table row from a row of the usage report, with its model and fork flag.
 pub fn row_from(
     r: &kit_usage::report::SessionRow,
     fork: bool,
@@ -498,6 +547,7 @@ pub fn load_real(data: &crate::state::Data) -> Loaded {
     }
 }
 
+/// Loads the rows of the Sessions screen: the sample data under --sample, else the transcripts.
 pub fn load(data: &crate::state::Data) -> Loaded {
     match &data.sample {
         Some(s) => load_sample(&s.sessions),
@@ -505,6 +555,7 @@ pub fn load(data: &crate::state::Data) -> Loaded {
     }
 }
 
+/// Turns the sample sessions into a Loaded, with no index and no clock.
 pub fn load_sample(d: &SampleData) -> Loaded {
     Loaded {
         rows: d.rows.clone(),
@@ -516,6 +567,7 @@ pub fn load_sample(d: &SampleData) -> Loaded {
     }
 }
 
+/// The key under which the loaded data is kept in the egui context.
 fn loaded_id() -> Id {
     Id::unique("kak32-sessions-loaded")
 }
@@ -544,23 +596,30 @@ pub fn set_loaded(ctx: &Context, l: Option<Arc<Loaded>>) {
 
 // ---------------------------------------------------------------- shared state (in the context)
 
+/// The sort of the session table: a column and its direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sort {
+    /// Index of the sorted column, as in COLUMNS.
     pub col: usize,
+    /// True to sort from the largest value down.
     pub desc: bool,
 }
 
+/// The key under which the table sort is kept in the egui context.
 fn sort_id() -> Id {
     Id::unique("kak32-sessions-sort")
 }
+/// The key under which the selected session is kept in the egui context.
 fn selected_id() -> Id {
     Id::unique("kak32-selected-session")
 }
 
+/// The table's current sort, or None when no column is sorted.
 pub fn sort_of(ctx: &Context) -> Option<Sort> {
     ctx.data(|d| d.get_temp::<Sort>(sort_id()))
 }
 
+/// Stores the table's sort, or clears it when s is None.
 fn set_sort(ctx: &Context, s: Option<Sort>) {
     ctx.data_mut(|d| match s {
         Some(s) => {
@@ -589,8 +648,10 @@ pub fn open_session(ctx: &Context, st: &mut State, id: &str) {
 
 // ---------------------------------------------------------------- filters, sorting, totals
 
+/// Labels of the status filter buttons: all, running and error.
 pub const CHIPS: [&str; 3] = ["Tất cả", "● Đang chạy", "● Lỗi"];
 
+/// The on or off state of the three status filter buttons, reset to All when invalid.
 fn chips_of(st: &mut State) -> [bool; 3] {
     if st.filters.sessions_chips.len() != 3 {
         st.filters.sessions_chips = vec![true, false, false];
@@ -614,6 +675,7 @@ pub fn click_chip(st: &mut State, i: usize) {
     }
 }
 
+/// True when a row passes the status, project and sandbox filters.
 pub fn passes(st: &State, r: &Row) -> bool {
     let c = &st.filters.sessions_chips;
     let status_ok = c.len() != 3
@@ -629,6 +691,7 @@ pub fn passes(st: &State, r: &Row) -> bool {
     status_ok && project_ok && sandbox_ok
 }
 
+/// Header labels of the session table, in column order.
 pub const COLUMNS: [&str; 10] = [
     "ID",
     "Thời gian",
@@ -664,6 +727,7 @@ fn key_cmp<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> std::cmp::O
     }
 }
 
+/// Sort rank of a status: running first, then error, then done.
 fn status_rank(s: Status) -> u8 {
     match s {
         Status::Running => 0,
@@ -716,20 +780,26 @@ pub fn visible(st: &State, rows: &[Row], sort: Option<Sort>) -> Vec<usize> {
     idx
 }
 
+/// The totals of the summary tiles, over the rows in view and the extra sessions.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Totals {
+    /// Sessions in the week that pass the filters.
     pub sessions: u64,
+    /// Total tokens of those sessions.
     pub tokens: u64,
     /// Finished sessions only: the cost of a running one is not final.
     pub cost: f64,
     /// Finished sessions counted, and how many of them have no price (their cost is not in `cost`).
     pub finished: u64,
+    /// Finished sessions with no price, left out of cost.
     pub unpriced: u64,
+    /// Lines added and removed, summed over the rows that record them.
     pub lines: (u64, u64),
     /// The version of a finished session that did not record its lines.
     pub lines_missing: Option<String>,
 }
 
+/// The totals of the summary tiles for the rows that pass the filters.
 pub fn totals(st: &State, loaded: &Loaded) -> Totals {
     let c = &st.filters.sessions_chips;
     let all = c.len() != 3 || c[0];
@@ -781,6 +851,7 @@ pub fn cost_total_text(t: &Totals) -> String {
     }
 }
 
+/// The version named in the note about missing lines, or an old build when there is none.
 fn not_recorded_version(r: &Row) -> String {
     r.version
         .as_ref()
@@ -951,13 +1022,18 @@ pub fn mask_corners(ui: &Ui, card: Rect, radius: f32, top: bool, bottom: bool) {
 
 /// The geometry of the page, from the content area (the board: x 258 and y 118 at 1440 x 810).
 pub struct Page {
+    /// Left edge of the page in px.
     pub x0: f32,
+    /// Width of the page in px.
     pub w: f32,
+    /// Top edge of the page in px.
     pub cy: f32,
+    /// Bottom edge of the page in px, above the bottom margin.
     pub bottom: f32,
 }
 
 impl Page {
+    /// The page inside content, inset by LEFT at the sides and the bottom.
     pub fn new(content: Rect) -> Self {
         Self {
             x0: content.min.x + LEFT,
@@ -970,11 +1046,13 @@ impl Page {
 
 // ---------------------------------------------------------------- the screen
 
+/// Draws the Sessions screen in content from the loaded data.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let l = loaded(ui.ctx(), st);
     show_loaded(ui, st, content, &l);
 }
 
+/// Draws the Sessions screen in content from l: the filters, the totals and the table.
 pub fn show_loaded(ui: &mut Ui, st: &mut State, content: Rect, l: &Loaded) {
     let p = Page::new(content);
     chips_of(st);

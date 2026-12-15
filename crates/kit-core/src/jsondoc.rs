@@ -4,28 +4,38 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Largest JSON file Doc::load accepts, in bytes (100 MiB); a bigger one is refused.
 pub const MAX_BYTES: u64 = 100 * 1024 * 1024;
 
+/// How JSON lines are indented: with spaces, a tab, or not at all.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Indent {
+    /// Indent with this many spaces per level.
     Spaces(usize),
+    /// Indent with one tab per level.
     Tab,
+    /// No line breaks and no indentation.
     Compact,
 }
 
+/// Layout of a JSON file: its indentation and whether it ends with a newline.
 #[derive(Clone, Copy, Debug)]
 pub struct Fmt {
+    /// Indent unit: spaces per level, one tab per level, or compact with no line breaks.
     pub indent: Indent,
+    /// True when the text ends with one final newline after the closing brace.
     pub newline: bool,
 }
 
 impl Fmt {
+    /// Two spaces per level with a final newline, for a new file.
     pub const DEFAULT: Fmt = Fmt {
         indent: Indent::Spaces(2),
         newline: true,
     };
 }
 
+/// Serialize a value as JSON text in the given layout.
 pub fn render(v: &Value, fmt: Fmt) -> String {
     let mut out = match fmt.indent {
         Indent::Compact => serde_json::to_string(v).expect("serialize"),
@@ -48,6 +58,7 @@ pub fn render(v: &Value, fmt: Fmt) -> String {
     out
 }
 
+/// Work out the layout of existing JSON text from its indentation.
 fn detect_fmt(s: &str) -> Fmt {
     let newline = s.ends_with('\n');
     let body = s.trim_end_matches('\n');
@@ -85,20 +96,28 @@ fn detect_fmt(s: &str) -> Fmt {
 /// A JSON file loaded as an ordered value tree, remembering the exact text it
 /// came from so a write can be compared, backed up and diffed.
 pub struct Doc {
+    /// The path as given to `Doc::load`; may be a symlink (writes go to `write_path`).
     pub path: PathBuf,
     /// Real file behind a symlink; writes go here so the link stays a link.
     pub write_path: PathBuf,
+    /// The file text as it was read; None when there was no file.
     pub orig: Option<String>,
+    /// The value as it was read, to compare the edits with and patch from.
     orig_value: Value,
+    /// The current value; edits change it, then `finish` writes the difference.
     pub value: Value,
+    /// Layout found in the file by `detect_fmt` on load, or `Fmt::DEFAULT` for a new or empty file.
     pub fmt: Fmt,
+    /// Whether a backup copy is kept before the file is replaced.
     pub backup: bool,
     /// Remove the file when it ends up as an empty object (the kit created it).
     pub delete_if_empty: bool,
+    /// Whether a failed surgical edit may rewrite the whole file in a uniform style.
     reformat: bool,
 }
 
 impl Doc {
+    /// Read a JSON file into a `Doc`, or start an empty one when the file is missing.
     pub fn load(path: &Path, backup: bool, reformat: bool) -> Result<Doc> {
         match fs::symlink_metadata(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -244,6 +263,7 @@ impl Doc {
     }
 }
 
+/// The value at a path of object keys, or None when one is missing.
 pub fn get_path<'a>(v: &'a Value, p: &[&str]) -> Option<&'a Value> {
     let mut cur = v;
     for k in p {
@@ -277,6 +297,7 @@ pub fn ensure_arr<'a>(v: &'a mut Value, p: &[&str], key: &str) -> Result<&'a mut
         .ok_or_else(|| KitError::User(format!("expected an array at {key:?}")))
 }
 
+/// The strings of the array under `key` in the object at a path; empty when missing.
 pub fn str_list(v: &Value, p: &[&str], key: &str) -> Vec<String> {
     get_path(v, p)
         .and_then(|o| o.get(key))

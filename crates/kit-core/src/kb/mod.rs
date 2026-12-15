@@ -27,12 +27,16 @@ use std::io::{Read, Write};
 /// of it failed (the lines are printed, then the exit code is 3).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
+    /// What the command printed: one entry per output line.
     pub lines: Vec<String>,
+    /// The value a batch line can keep in a variable, or None.
     pub value: Option<String>,
+    /// Set when part of the command failed: the exit code and the message.
     pub failed: Option<(i32, String)>,
 }
 
 impl Outcome {
+    /// An outcome that prints one line, with no value for a batch variable and no failure.
     pub fn text(s: String) -> Outcome {
         Outcome {
             lines: vec![s],
@@ -40,6 +44,7 @@ impl Outcome {
             failed: None,
         }
     }
+    /// An outcome that prints these lines.
     pub fn lines(lines: Vec<String>) -> Outcome {
         Outcome {
             lines,
@@ -52,7 +57,9 @@ impl Outcome {
 /// Who writes: every write over this door must name an author and a role.
 #[derive(Debug, Clone)]
 pub struct Who {
+    /// The name written as author of a change (--as, Claude by default).
     pub author: String,
+    /// The role written with a change (--role, Developer by default).
     pub role: String,
 }
 
@@ -93,6 +100,7 @@ const TEXT_FLAGS: &[&str] = &[
     cli::TITLE,
 ];
 
+/// Puts standard input into the one text flag given as -; more than one is refused.
 fn dash_to_stdin(a: &mut Args, stdin: &mut dyn Read) -> Result<()> {
     let dashes: Vec<usize> = a
         .flags
@@ -177,6 +185,7 @@ fn did_you_mean(w: &str) -> Option<String> {
     best.map(|(_, c)| c)
 }
 
+/// The number of single-character edits that turn one word into the other.
 fn edit_distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut prev: Vec<usize> = (0..=b.len()).collect();
@@ -196,6 +205,7 @@ pub fn exec_with(t: &dyn Transport, argv: &[String], stdin: &mut dyn Read) -> Re
     exec(&ctx::Cx::new(t), argv, stdin)
 }
 
+/// Runs one kb command line against the board, with the given context and stdin.
 pub fn exec(cx: &ctx::Cx, argv: &[String], stdin: &mut dyn Read) -> Result<Outcome> {
     let mut a = Args::parse(argv)?;
     if let Some(b) = items::alias(a.pos.first().map(String::as_str).unwrap_or(""), &a) {

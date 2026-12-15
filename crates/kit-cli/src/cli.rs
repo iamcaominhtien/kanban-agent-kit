@@ -5,6 +5,8 @@ use kit_core::{Change, Engine, Env, Item, Kind, KitError, Op, Scope, Target};
 use serde_json::json;
 use std::collections::BTreeMap;
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Parser)]
 #[command(
     name = "kanban-kit",
@@ -31,6 +33,8 @@ pub struct Cli {
     pub cmd: Option<Cmd>,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Subcommand)]
 pub enum Cmd {
     /// List every piece with its effective state and estimated tokens
@@ -92,6 +96,8 @@ pub enum Cmd {
     App(crate::usage::AppArgs),
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct TuiArgs {
     /// Name of the Kanban MCP server that the K key switches
@@ -99,6 +105,8 @@ pub struct TuiArgs {
     pub mcp_name: String,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct KbArgs {
     /// A command and its arguments; see `kanban-kit kb help`
@@ -106,6 +114,8 @@ pub struct KbArgs {
     pub args: Vec<String>,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct DoctorArgs {
     /// Forget the install records of projects whose folder is gone (only the manifest changes; files of projects that still exist are never touched)
@@ -113,6 +123,8 @@ pub struct DoctorArgs {
     pub fix: bool,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct LimitsArgs {
     /// Most opus subagents at once (0 = none allowed, `none` = no limit for this model)
@@ -141,6 +153,8 @@ pub struct LimitsArgs {
     pub project: bool,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct AgentArgs {
     /// Agent name (a file in ~/.claude/agents, or .claude/agents with --scope project --shared)
@@ -153,6 +167,8 @@ pub struct AgentArgs {
     pub deny: Option<String>,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct SubagentModelArgs {
     /// haiku, sonnet, opus, fable or a full model id; `unset` removes what kanban-kit set; omit to show
@@ -162,6 +178,8 @@ pub struct SubagentModelArgs {
     pub force: bool,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 pub enum KanbanMode {
     /// The skill is on in this project (installs it for you if needed); the MCP server is left as it is, or turned off with --mcp-off
@@ -170,6 +188,8 @@ pub enum KanbanMode {
     Mcp,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct KanbanArgs {
     #[arg(value_enum)]
@@ -182,6 +202,8 @@ pub struct KanbanArgs {
     pub mcp_off: bool,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct InstallArgs {
     /// Bundle name (see `kanban-kit bundles`)
@@ -194,12 +216,16 @@ pub struct InstallArgs {
     pub hook_command: Option<std::path::PathBuf>,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct UninstallArgs {
     /// Bundle name
     pub bundle: String,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct Toggle {
     #[arg(value_enum)]
@@ -211,6 +237,8 @@ pub struct Toggle {
     pub all: bool,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Args)]
 pub struct ContextArgs {
     /// What if this piece were on: KIND:NAME (repeatable), e.g. plugin:flow@flow
@@ -224,12 +252,16 @@ pub struct ContextArgs {
     pub window: Option<u64>,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Clone, Copy, ValueEnum)]
 pub enum ScopeArg {
     User,
     Project,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Clone, Copy, ValueEnum)]
 pub enum KindArg {
     Plugin,
@@ -258,12 +290,14 @@ impl From<KindArg> for Kind {
 }
 
 impl Cli {
+    /// The scope selected by `--scope`, as the engine's Scope.
     pub fn scope(&self) -> Scope {
         match self.scope {
             ScopeArg::User => Scope::User,
             ScopeArg::Project => Scope::Project,
         }
     }
+    /// The write target the flags select: user, the shared project file or the local one.
     pub fn target(&self) -> Result<Target, KitError> {
         match (self.scope, self.shared) {
             (ScopeArg::User, true) => Err(KitError::User(
@@ -276,16 +310,19 @@ impl Cli {
     }
 }
 
+/// The engine for this run, with the home and project found now and `--reformat` applied.
 pub fn engine(cli: &Cli) -> Result<Engine, KitError> {
     let mut e = Engine::new(Env::detect()?);
     e.reformat = cli.reformat;
     Ok(e)
 }
 
+/// An item's estimated token count as text, marked as an estimate.
 pub fn tok(item: &Item) -> String {
     format!("~{} tokens (estimate)", item.est_tokens)
 }
 
+/// The sum of the estimated tokens of the enabled items.
 pub fn total(items: &[Item]) -> u64 {
     items
         .iter()
@@ -294,6 +331,7 @@ pub fn total(items: &[Item]) -> u64 {
         .sum()
 }
 
+/// Prints every piece with its kind, scope, state and estimated tokens, or the list as JSON.
 pub fn run_list(cli: &Cli) -> Result<(), KitError> {
     let items = engine(cli)?.items(cli.scope())?;
     if cli.json {
@@ -332,6 +370,7 @@ pub fn run_list(cli: &Cli) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Prints counts per kind, the files read, the start context and the enabled total.
 pub fn run_status(cli: &Cli) -> Result<(), KitError> {
     let eng = engine(cli)?;
     let items = eng.items(cli.scope())?;
@@ -408,6 +447,7 @@ pub fn run_status(cli: &Cli) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Turns one piece on or off in the chosen scope, then prints the plan, backups or JSON.
 pub fn run_toggle(cli: &Cli, t: &Toggle, enable: bool) -> Result<(), KitError> {
     let kind: Kind = t.kind.into();
     let name = match (&t.name, kind) {
@@ -503,6 +543,7 @@ fn claude_running() -> bool {
         .unwrap_or(false)
 }
 
+/// Parses the KIND:NAME arguments of `context` into what-if changes, failing on a bad one.
 fn parse_what(list: &[String], enable: bool, out: &mut Vec<WhatIf>) -> Result<(), KitError> {
     for raw in list {
         let (k, n) = raw
@@ -525,6 +566,7 @@ fn parse_what(list: &[String], enable: bool, out: &mut Vec<WhatIf>) -> Result<()
     Ok(())
 }
 
+/// A context snapshot's percentage of each window size, as one line of text.
 pub fn pct_text(s: &context::Snapshot) -> String {
     let get = |w: &str| s.pct.get(w).copied().unwrap_or(0.0);
     let mut t = format!(
@@ -540,6 +582,7 @@ pub fn pct_text(s: &context::Snapshot) -> String {
     t
 }
 
+/// Prints a context report: start tokens, how they were measured, the largest pieces.
 pub fn print_report(r: &Report, top: usize) {
     println!(
         "Start context now: ~{} tokens ({}) [estimate]",
@@ -591,6 +634,7 @@ pub fn print_report(r: &Report, top: usize) {
     }
 }
 
+/// Runs the `context` command: prints the report as JSON or as text.
 pub fn run_context(cli: &Cli, a: &ContextArgs) -> Result<(), KitError> {
     let mut what = Vec::new();
     parse_what(&a.enable, true, &mut what)?;
@@ -615,6 +659,7 @@ fn window_label(w: &str) -> String {
 
 // ---- bundles: install and uninstall ----------------------------------------
 
+/// Refuses a write into the home folder, or into a worktree whose main checkout is gone.
 fn guard_project(eng: &Engine, target: Target, hint: &str) -> Result<(), KitError> {
     if target != Target::User
         && eng.env.home.canonicalize().ok().as_ref() == Some(&eng.env.project_main)
@@ -634,6 +679,7 @@ fn guard_project(eng: &Engine, target: Target, hint: &str) -> Result<(), KitErro
     Ok(())
 }
 
+/// Lists the bundles built into this kanban-kit, with where each one is installed.
 pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
     let all = kit_core::bundles::all()?;
     let eng = engine(cli)?;
@@ -686,6 +732,7 @@ pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Whether the path has any Unix execute bit set; it does not test for a file, callers do.
 #[cfg(unix)]
 fn is_executable(p: &std::path::Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -693,6 +740,7 @@ fn is_executable(p: &std::path::Path) -> bool {
         .map(|m| m.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
 }
+/// Without Unix permission bits every file counts as executable.
 #[cfg(not(unix))]
 fn is_executable(_: &std::path::Path) -> bool {
     true
@@ -870,6 +918,7 @@ fn in_temp_folder(p: &std::path::Path) -> bool {
     })
 }
 
+/// Installs one bundle in the chosen scope and notes when the project sits in a temp folder.
 pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
     let bundle = kit_core::bundles::find(&a.bundle)?;
     let target = cli.target()?;
@@ -892,6 +941,7 @@ pub fn run_install(cli: &Cli, a: &InstallArgs) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Parses one limit: a whole number up to 100, or `none` for no limit.
 fn limit_value(name: &str, v: &str) -> Result<Option<u32>, KitError> {
     if v == "none" {
         return Ok(None);
@@ -907,6 +957,7 @@ fn limit_value(name: &str, v: &str) -> Result<Option<u32>, KitError> {
         })
 }
 
+/// One line that lists every model limit, the total and the stale-minutes setting.
 fn limits_line(l: &kit_core::limits::Limits) -> String {
     let mut parts: Vec<String> = kit_core::limits::FAMILIES
         .iter()
@@ -923,6 +974,7 @@ fn limits_line(l: &kit_core::limits::Limits) -> String {
     parts.join(", ")
 }
 
+/// Shows or changes the subagent limits, for the user or for this project only.
 pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
     let eng = engine(cli)?;
     if a.project {
@@ -1075,6 +1127,7 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Lists CLAUDE.md, CLAUDE.local.md and AGENTS.md of the user and project, with sizes; read-only.
 pub fn run_memory(cli: &Cli) -> Result<(), KitError> {
     let eng = engine(cli)?;
     let files = kit_core::memory::files(&eng.env);
@@ -1126,6 +1179,7 @@ pub fn run_memory(cli: &Cli) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Removes one bundle and, for limit-agents, clears the session state it left behind.
 pub fn run_uninstall(cli: &Cli, a: &UninstallArgs) -> Result<(), KitError> {
     let target = cli.target()?;
     let eng = engine(cli)?;
@@ -1151,6 +1205,7 @@ pub fn run_uninstall(cli: &Cli, a: &UninstallArgs) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Plans or applies operations, then prints the result as text, a diff or JSON.
 pub(crate) fn run_ops(
     cli: &Cli,
     eng: &Engine,
@@ -1219,6 +1274,7 @@ pub(crate) fn run_ops(
 /// Name of the Kanban skill bundle (and of its skill).
 pub const KANBAN_BUNDLE: &str = "kanban-ticket";
 
+/// Switches this project to the Kanban skill (MCP optionally off) or back to the MCP server.
 pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
     let target = cli.target()?;
     if target == Target::User {
@@ -1380,6 +1436,7 @@ pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
 
 // ---- subagents: model and deny list -----------------------------------------
 
+/// Shows or changes one subagent's model and denied tools in the chosen scope.
 pub fn run_agent(cli: &Cli, a: &AgentArgs) -> Result<(), KitError> {
     let target = cli.target()?;
     let eng = engine(cli)?;
@@ -1460,6 +1517,7 @@ fn split_tools(s: &str) -> Result<Vec<String>, KitError> {
     Ok(out)
 }
 
+/// Shows, sets or removes CLAUDE_CODE_SUBAGENT_MODEL, the model of subagents that name none.
 pub fn run_subagent_model(cli: &Cli, a: &SubagentModelArgs) -> Result<(), KitError> {
     let target = cli.target()?;
     let eng = engine(cli)?;
@@ -1506,6 +1564,7 @@ pub fn run_subagent_model(cli: &Cli, a: &SubagentModelArgs) -> Result<(), KitErr
     run_ops(cli, &eng, &[op], "subagent-model", "", "")
 }
 
+/// A byte count as text: plain bytes below 1 KB, else whole kilobytes.
 fn human_bytes(n: u64) -> String {
     if n < 1024 {
         format!("{n} B")
@@ -1514,6 +1573,7 @@ fn human_bytes(n: u64) -> String {
     }
 }
 
+/// Checks the install records against the disk; with --fix, forgets records of gone projects.
 pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
     let eng = engine(cli)?;
     let r = kit_core::doctor::report(&eng.env)?;

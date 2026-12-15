@@ -10,14 +10,19 @@ use std::path::PathBuf;
 
 /// A session whose last record is this young is running (build decision 8).
 pub const RUNNING_WINDOW_S: i64 = 120;
+/// Number of days in the chart.
 const DAYS: usize = 7;
 
 /// Where the numbers come from: the command-line flags of `state::Data`.
 #[derive(Clone)]
 pub struct Source {
+    /// The projects folder; None means the default under the home folder.
     pub projects: Option<PathBuf>,
+    /// The index file kept for the folder; None means the default one.
     pub index: Option<PathBuf>,
+    /// When true, no saved index is read; the transcripts are read again.
     pub no_index: bool,
+    /// Whether the sessions of the sandbox folder count in the numbers.
     pub include_sandbox: bool,
 }
 
@@ -31,6 +36,7 @@ pub fn now_iso() -> String {
     iso_of(secs)
 }
 
+/// The `YYYY-MM-DDTHH:MM:SSZ` UTC text of `secs` seconds since 1970.
 pub fn iso_of(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
@@ -53,6 +59,7 @@ pub fn iso_of(secs: i64) -> String {
     )
 }
 
+/// Days since 1970-01-01 of YYYY-MM-DD; None when a part is missing or month/day is out of range.
 fn civil_days(date: &str) -> Option<i64> {
     let mut p = date.split('-');
     let y: i64 = p.next()?.parse().ok()?;
@@ -101,6 +108,7 @@ pub fn weekday_label(date: &str) -> String {
     .to_string()
 }
 
+/// The note shown when a sessions folder cannot be read, with the error kind.
 fn io_text(e: &std::io::Error) -> String {
     format!("Không đọc được thư mục phiên ({})", e.kind())
 }
@@ -130,6 +138,7 @@ fn projects_root(src: &Source) -> Option<PathBuf> {
         .or_else(|| kit_core::paths::home_dir().map(|h| h.join(".claude").join("projects")))
 }
 
+/// Opens the saved index of `src` and refreshes it; an error sentence when that fails.
 fn open_index(src: &Source) -> Result<Index, String> {
     let Some(root) = projects_root(src) else {
         return Ok(Index::default());
@@ -192,11 +201,14 @@ pub static PANIC_ON: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(N
 /// Reads the transcripts once, then only what changed since (a second `load` refreshes the same
 /// index in memory). A folder that cannot be read gives an empty `Data` with a sentence in `note`.
 pub struct Loader {
+    /// The source of the numbers; `set_sandbox` changes its sandbox filter.
     src: Source,
+    /// The index read so far; None until a load has opened one.
     idx: Option<Index>,
 }
 
 impl Loader {
+    /// A loader that has read nothing yet.
     pub fn new(src: Source) -> Self {
         Self { src, idx: None }
     }
@@ -213,6 +225,7 @@ impl Loader {
             .map(|idx| from_index(idx, &now_iso(), self.src.include_sandbox))
     }
 
+    /// Reads the transcripts, or only what changed, and gives the numbers or a note.
     pub fn load(&mut self) -> Data {
         // a test makes the next read panic, to see that the screen survives a failing refresh
         let trip = PANIC_ON.lock().is_ok_and(|mut p| {
@@ -252,6 +265,7 @@ pub fn load(src: &Source) -> Data {
     Loader::new(src.clone()).load()
 }
 
+/// Sorts the rows by tokens, the largest first, then by name.
 fn sort_rows(rows: &mut [Row]) {
     rows.sort_by(|a, b| b.tokens.cmp(&a.tokens).then(a.name.cmp(&b.name)));
 }

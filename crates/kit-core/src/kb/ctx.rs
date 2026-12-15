@@ -8,19 +8,27 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::io::Read;
 
+/// A project on the board: its id, its ticket prefix (such as KAK) and its name.
 #[derive(Debug, Clone)]
 pub struct Project {
+    /// The board's id for the project, as sent in requests.
     pub id: String,
+    /// The ticket prefix, such as KAK, so that tickets read KAK-1.
     pub prefix: String,
+    /// The project's name on the board.
     pub name: String,
 }
 
+/// Everything one command needs: the board connection and a cache of the projects.
 pub struct Cx<'a> {
+    /// The board connection that every tool call goes through.
     pub t: &'a dyn Transport,
+    /// Projects read once, so later lookups in the same command do not call the board.
     projects: RefCell<Option<Vec<Project>>>,
 }
 
 impl<'a> Cx<'a> {
+    /// A context for one command, with no projects read yet.
     pub fn new(t: &'a dyn Transport) -> Cx<'a> {
         Cx {
             t,
@@ -45,6 +53,7 @@ impl<'a> Cx<'a> {
         })
     }
 
+    /// All projects on the board, read once and then kept for this command.
     pub fn projects(&self) -> Result<Vec<Project>> {
         if let Some(p) = self.projects.borrow().as_ref() {
             return Ok(p.clone());
@@ -148,6 +157,7 @@ pub fn texts(a: &Args, from: usize, stdin: &mut dyn Read) -> Result<Vec<String>>
     Ok(words)
 }
 
+/// The single text a command needs, from its words, --file or standard input.
 pub fn one_text(a: &Args, from: usize, what: &str, stdin: &mut dyn Read) -> Result<String> {
     let mut t = texts(a, from, stdin)?;
     match t.len() {

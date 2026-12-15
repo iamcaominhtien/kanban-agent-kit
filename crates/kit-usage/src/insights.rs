@@ -3,8 +3,10 @@
 use crate::index::Index;
 use serde::Serialize;
 
+/// Rates over the sessions read; each is None when it cannot be computed.
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct Insights {
+    /// Main sessions counted.
     pub sessions: usize,
     /// Tool calls per prompt typed: how much the agent did on its own for each thing asked.
     pub automation: Option<f64>,
@@ -12,22 +14,28 @@ pub struct Insights {
     pub friction_per_100: Option<f64>,
     /// Sessions whose hooks never failed, over sessions that ran hooks at all.
     pub hooks_clean_rate: Option<f64>,
+    /// Hooks that ran without error, over the main sessions counted (subagent files left out).
     pub hooks_ok: u64,
+    /// Hooks that reported an error, over the main sessions counted (subagent files left out).
     pub hooks_failed: u64,
     /// Share of finished sessions that ended cleanly (build decision 10): the last assistant turn is not
     /// an API error, no tool call is left without a result, and no tool error, interrupt or failed hook
     /// came after it. Running sessions, cut-off files and sessions with no assistant turn are left out
     /// (the same rule as `ended_cleanly` in `usage sessions`).
     pub ended_cleanly_rate: Option<f64>,
+    /// Finished sessions that ended cleanly.
     pub ended_cleanly: usize,
+    /// Finished sessions with a clean-end verdict (not cut off, has an assistant turn); the rate base.
     pub finished_sessions: usize,
 }
 
+/// Insights over the main sessions read (subagent files left out), with nothing counted as running.
 pub fn compute(idx: &Index, include_sandbox: bool) -> Insights {
     // nothing is running at the end of time
     compute_at(idx, include_sandbox, "9999-12-31T00:00:00Z", 0)
 }
 
+/// Insights as of now_iso; a session still running is left out of the clean-end rate.
 pub fn compute_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i64) -> Insights {
     let (mut finished, mut clean_end) = (0usize, 0usize);
     let (mut calls, mut turns, mut errors) = (0u64, 0u64, 0u64);

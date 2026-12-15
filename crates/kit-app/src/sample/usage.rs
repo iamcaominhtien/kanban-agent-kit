@@ -8,14 +8,19 @@ use super::Sample;
 /// The colour group of a model in the chart: the board has three, anything else is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Family {
+    /// Claude Opus models.
     Opus,
+    /// Claude Sonnet models.
     Sonnet,
+    /// Claude Haiku models.
     Haiku,
+    /// Any model that is not Opus, Sonnet or Haiku.
     #[default]
     Other,
 }
 
 impl Family {
+    /// The family of a model name, found by `opus`, `sonnet` or `haiku` in it.
     pub fn of(model: &str) -> Family {
         let m = model.to_lowercase();
         if m.contains("opus") {
@@ -37,6 +42,7 @@ impl Family {
             Family::Other => 3,
         }
     }
+    /// The legend text of the family: Opus, Sonnet, Haiku, or a Vietnamese word for other.
     pub fn label(self) -> &'static str {
         match self {
             Family::Opus => "Opus",
@@ -50,7 +56,9 @@ impl Family {
 /// One line of a by-model or by-agent table.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
+    /// Model or agent name shown in the row.
     pub name: String,
+    /// Tokens used by this model or agent.
     pub tokens: u64,
     /// None: the group could not be priced (shown "not priced", never 0).
     pub cost: Option<f64>,
@@ -67,17 +75,21 @@ pub struct Day {
     pub date: String,
     /// Tokens by family: Opus, Sonnet, Haiku, other.
     pub tokens: [u64; 4],
+    /// Cost of the day; None when the day has no usage or none of it could be priced.
     pub cost: Option<f64>,
 }
 
 impl Day {
+    /// Tokens of the day, all four families together.
     pub fn total(&self) -> u64 {
         self.tokens.iter().sum()
     }
 }
 
+/// Everything the Usage screen draws: totals, chart days and tables.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
+    /// Tokens of every counted session; running sessions are left out.
     pub total_tokens: u64,
     /// None when nothing could be priced.
     pub total_cost: Option<f64>,
@@ -85,10 +97,15 @@ pub struct Data {
     pub running: Vec<String>,
     /// Sessions that could not be priced at all: the cost total leaves them out.
     pub unpriced_sessions: usize,
+    /// The days of the chart, oldest first.
     pub days: Vec<Day>,
+    /// Rows of the by-model table.
     pub models: Vec<Row>,
+    /// Rows of the by-agent table.
     pub agents: Vec<Row>,
+    /// Tokens read from the prompt cache.
     pub cache_read: u64,
+    /// Tokens written to the prompt cache.
     pub cache_write: u64,
     /// False when an old transcript wrote one cache-write total with no 5m/1h split.
     pub cache_split_recorded: bool,
@@ -111,6 +128,7 @@ impl Data {
     }
 }
 
+/// A table row with a known cost, for the fake data.
 fn row(name: &str, tokens: u64, cost: f64) -> Row {
     Row {
         name: name.into(),
@@ -120,6 +138,7 @@ fn row(name: &str, tokens: u64, cost: f64) -> Row {
     }
 }
 
+/// A chart day with a known cost, for the fake data.
 fn day(label: &str, date: &str, tokens: [u64; 4], cost: f64) -> Day {
     Day {
         label: label.into(),
@@ -129,6 +148,7 @@ fn day(label: &str, date: &str, tokens: [u64; 4], cost: f64) -> Day {
     }
 }
 
+/// Fake Usage data for `--sample`: the board's numbers, adding up.
 pub fn data() -> Data {
     Data {
         total_tokens: 24_600_000,
@@ -176,6 +196,7 @@ pub fn data() -> Data {
     }
 }
 
+/// Puts the fake Usage data into the sample set.
 pub fn fill(sample: &mut Sample) {
     sample.usage = data();
 }

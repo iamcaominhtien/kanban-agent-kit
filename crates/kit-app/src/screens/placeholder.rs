@@ -9,6 +9,7 @@ use egui::{Rect, Ui};
 /// Left edge of the page content from the content area: the board's 258 minus the rail (234).
 pub const PAGE_LEFT: f32 = 24.0;
 
+/// Draws a screen that is not built yet: its title and the ticket that builds it.
 pub fn show(ui: &mut Ui, content: Rect, route: Route) {
     let x = content.min.x + PAGE_LEFT;
     let sticker = (route == Route::Overview || route == Route::Palette).then_some("sun");

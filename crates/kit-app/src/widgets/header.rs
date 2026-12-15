@@ -10,6 +10,7 @@ use super::{
 use crate::theme;
 use egui::{Pos2, Rect, Ui};
 
+/// Draws the page title at pos and its sticker, if any, after it; returns the box of both.
 pub fn draw(ui: &Ui, pos: Pos2, title: &str, sticker: Option<&str>) -> Rect {
     let t = text::left(ui, pos, title, &theme::T_PAGE_TITLE, theme::INK);
     let mut all = t;

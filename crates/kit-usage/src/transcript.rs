@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// Reads an optional number, where null counts as 0.
 fn u64_or_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     Ok(Option::<u64>::deserialize(d)?.unwrap_or(0))
 }
@@ -13,16 +14,23 @@ fn u64_or_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> 
 /// `cache_write_unsplit`, never shown as a zero split.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct ModelTotals {
+    /// Input tokens that were not read from the cache.
     pub input: u64,
+    /// Generated tokens, from the usage `output_tokens` field; `total` adds them once.
     pub output: u64,
+    /// Thinking tokens, from the output token details.
     pub thinking: u64,
+    /// Tokens read from the prompt cache.
     pub cache_read: u64,
+    /// Tokens written to the 5-minute cache.
     #[serde(default, deserialize_with = "u64_or_null")]
     pub cache_write_5m: u64,
+    /// Tokens written to the 1-hour cache.
     #[serde(default, deserialize_with = "u64_or_null")]
     pub cache_write_1h: u64,
     /// Cache writes of a version that did not split them by lifetime.
     pub cache_write_unsplit: u64,
+    /// Assistant messages counted, one per message id.
     pub messages: u64,
 }
 
@@ -64,11 +72,13 @@ impl ModelTotals {
             .saturating_add(o.cache_write_unsplit);
         self.messages = self.messages.saturating_add(o.messages);
     }
+    /// All cache writes, of any lifetime.
     pub fn cache_write(&self) -> u64 {
         self.cache_write_5m
             .saturating_add(self.cache_write_1h)
             .saturating_add(self.cache_write_unsplit)
     }
+    /// All tokens counted: input, output, cache reads and cache writes.
     pub fn total(&self) -> u64 {
         self.input
             .saturating_add(self.output)
@@ -77,6 +87,7 @@ impl ModelTotals {
     }
 }
 
+/// True for a record Claude Code wrote for a failed API call.
 fn is_api_error(v: &Value) -> bool {
     let m = v.get("message");
     v.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
@@ -116,10 +127,15 @@ fn tool_use_ids(v: &Value) -> Vec<String> {
 /// One `cost-state` record. The values are cumulative for the session so far.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CostState {
+    /// Id of the session the record belongs to.
     pub session_id: String,
+    /// Cumulative cost of the session so far, in USD.
     pub total_cost_usd: f64,
+    /// Lines added so far; None when the version did not record them.
     pub lines_added: Option<u64>,
+    /// Lines removed so far; None when the version did not record them.
     pub lines_removed: Option<u64>,
+    /// Duration of the session so far, in milliseconds.
     pub duration_ms: Option<u64>,
     /// `startTime` of the session, epoch milliseconds.
     #[serde(default)]
@@ -127,41 +143,58 @@ pub struct CostState {
     /// `hasUnknownModelCost` of the record: Claude Code itself had no price for a model.
     #[serde(default)]
     pub has_unknown_model_cost: bool,
+    /// Cost per model in USD, from modelUsage.
     pub model_cost_usd: BTreeMap<String, f64>,
 }
 
 /// Everything the index keeps about one transcript file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionAgg {
+    /// Session id, from the file name or the first records.
     pub session_id: String,
+    /// Working folder of the first record that has one.
     pub cwd: Option<String>,
+    /// Git branch of the last record that has one.
     pub git_branch: Option<String>,
+    /// Claude Code version of the first record that has one.
     pub version: Option<String>,
+    /// Timestamp of the first record.
     pub first_ts: Option<String>,
+    /// Timestamp of the last record.
     pub last_ts: Option<String>,
+    /// True for a subagent transcript.
     pub is_subagent: bool,
     /// Tokens per model, counted once per message id.
     pub models: BTreeMap<String, ModelTotals>,
     /// Tokens per UTC quarter hour (`utc_bucket`) and model.
     pub days: BTreeMap<String, BTreeMap<String, ModelTotals>>,
+    /// Count of each effort level seen on assistant turns.
     pub effort: BTreeMap<String, u64>,
+    /// How many times the context was compacted.
     pub compactions: u64,
+    /// Tool calls made, each call id counted once.
     pub tool_calls: u64,
     /// Calls per tool name (`Bash`, `mcp__server__tool`, `Skill`, ...). Names only.
     pub tools: BTreeMap<String, u64>,
     /// Skill names called through the Skill tool, and subagent types called through Agent.
     pub skills_used: BTreeMap<String, u64>,
+    /// Subagent types called through the Agent (or older Task) tool, with a count each.
     pub agent_types_used: BTreeMap<String, u64>,
+    /// Tool results that were errors.
     pub tool_errors: u64,
     /// Prompts typed by the user (a user record that carries no tool result).
     pub user_turns: u64,
+    /// Hooks that ran without error.
     pub hooks_ok: u64,
+    /// Hooks that reported an error.
     pub hooks_failed: u64,
+    /// Thinking time in milliseconds, summed over assistant turns.
     pub thinking_ms: u64,
     /// Tokens of the first request of a main session: input + cache read + cache write. The start context, measured.
     pub start_tokens: Option<u64>,
     /// The last cost-state of this file's own session, and the last one of an inherited prefix.
     pub cost: Option<CostState>,
+    /// Cost-state of a parent session copied into this file, to subtract.
     pub inherited_cost: Option<CostState>,
     /// The cost-state of this session once went down (records are cumulative; the last one is kept).
     #[serde(default)]
@@ -204,6 +237,7 @@ pub struct SessionAgg {
     pub seen_tool_ids: std::collections::BTreeSet<u64>,
 }
 
+/// Most timeline events kept for one transcript.
 pub const MAX_EVENTS: usize = 400;
 
 /// FNV-1a: stable across runs and platforms, unlike `DefaultHasher`.
@@ -221,6 +255,7 @@ pub fn clean_name(s: &str) -> String {
         .collect()
 }
 
+/// A number field of a JSON object as u64; None when absent or not a number.
 fn u(v: &Value, k: &str) -> Option<u64> {
     v.get(k).and_then(Value::as_u64)
 }
@@ -306,10 +341,12 @@ impl SessionAgg {
         used
     }
 
+    /// True when a record's session id is this file's own, or none is known yet.
     fn own_session(&self, sid: &str) -> bool {
         self.session_id.is_empty() || self.session_id == sid
     }
 
+    /// Adds one transcript line to the aggregate, by its record type.
     fn record(&mut self, v: &Value) {
         let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
         let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or("");
@@ -376,6 +413,7 @@ impl SessionAgg {
         }
     }
 
+    /// Counts one assistant record: its tokens, once per message id.
     fn assistant(&mut self, v: &Value) {
         let Some(msg) = v.get("message") else { return };
         let id = msg.get("id").and_then(Value::as_str).unwrap_or("");
@@ -458,6 +496,7 @@ impl SessionAgg {
         }
     }
 
+    /// Counts the tool calls of one message: names, skill names and subagent types.
     fn tools_of(&mut self, msg: &Value) {
         let Some(c) = msg.get("content").and_then(Value::as_array) else {
             return;
@@ -501,6 +540,7 @@ impl SessionAgg {
         }
     }
 
+    /// Counts one user record: prompts, tool errors and interrupts.
     fn user(&mut self, v: &Value) {
         let Some(c) = v
             .get("message")
@@ -551,6 +591,7 @@ impl SessionAgg {
         }
     }
 
+    /// Keeps a cost-state record: an own one replaces the older ones, a parent's is kept apart.
     fn cost_state(&mut self, v: &Value) {
         let sid = v
             .get("sessionId")
@@ -596,6 +637,7 @@ impl SessionAgg {
         }
     }
 
+    /// Counts compactions and hook results from a system record.
     fn system(&mut self, v: &Value) {
         match v.get("subtype").and_then(Value::as_str) {
             Some("compact_boundary") => {

@@ -4,6 +4,7 @@
 cargo build                  # target/debug/kanban-kit
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --locked -- -D missing_docs -D clippy::missing_docs_in_private_items   # a doc on every item
 cargo test --workspace --locked
 python3 -m unittest discover -s tools -p 'test_*.py'    # the release tool
 ```

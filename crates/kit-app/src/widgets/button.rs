@@ -9,19 +9,28 @@ use super::{
 use crate::theme;
 use egui::{Color32, Id, Pos2, Rect, Response, Sense, Shape, Stroke, Ui};
 
+/// Height in points of a button drawn with draw; draw_in takes the height of its rect.
 pub const HEIGHT: f32 = 40.0;
 
+/// The fill colour of a button, one theme colour per tint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tint {
+    /// Lavender fill, from `theme::LAVENDER`.
     Lavender,
+    /// Surface fill, from `theme::BG_SURFACE`.
     Secondary,
+    /// Mint fill, from `theme::MINT`.
     Mint,
+    /// Butter fill, from `theme::BUTTER`.
     Butter,
+    /// Coral fill, from `theme::CORAL`.
     Coral,
+    /// Blush fill, from `theme::BLUSH`.
     Blush,
 }
 
 impl Tint {
+    /// The button fill for this tint, from the theme palette.
     pub fn color(self) -> Color32 {
         match self {
             Tint::Lavender => theme::LAVENDER,
@@ -39,6 +48,7 @@ pub fn width(ui: &Ui, label: &str) -> f32 {
     2.0 * theme::SPACE_4 + text::width(ui, label, &theme::T_BTN)
 }
 
+/// Draws a dashed outline just inside `rect`, used for a disabled button.
 fn dashed_outline(ui: &Ui, rect: Rect, color: Color32) {
     let r = rect.shrink(1.0);
     let pts = [
@@ -56,6 +66,7 @@ fn dashed_outline(ui: &Ui, rect: Rect, color: Color32) {
     ));
 }
 
+/// Draws a button with its top left corner at `pos`; returns the response for clicks.
 pub fn draw(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -68,6 +79,7 @@ pub fn draw(
     draw_in(ui, id, rect, label, tint, enabled)
 }
 
+/// Draws a button filling `rect`; `id` keeps its hover and press state apart.
 pub fn draw_in(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,

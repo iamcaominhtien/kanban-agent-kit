@@ -12,9 +12,12 @@ use super::{Outcome, Who};
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
 
+/// How a command argument's text is checked and sent to the board.
 #[derive(Clone, Copy)]
 enum K {
+    /// Text, sent as it is written.
     Str,
+    /// A whole number, checked before it is sent.
     Int,
     /// A file or folder: sent as an absolute path, because the board reads it itself.
     Abs,
@@ -28,14 +31,19 @@ enum K {
     Json,
 }
 
+/// One argument of a command: a word or a flag, and how its text is read.
 struct P {
     /// The flag name (without `--`), or for a positional the word shown in the usage line.
     name: &'static str,
+    /// The field name the board's tool expects for this value.
     param: &'static str,
+    /// How the text is checked and turned into a value, see `K`.
     kind: K,
+    /// Whether the command fails without it.
     required: bool,
 }
 
+/// Describes one argument for the table.
 const fn p(name: &'static str, param: &'static str, kind: K, required: bool) -> P {
     P {
         name,
@@ -45,12 +53,17 @@ const fn p(name: &'static str, param: &'static str, kind: K, required: bool) -> 
     }
 }
 
+/// One command of the table: its words, the tool and action it calls, and its arguments.
 struct C {
     /// One or two words: `diagram new`, `upload`.
     words: &'static str,
+    /// The board's MCP tool the command calls, such as `docs_read`.
     tool: &'static str,
+    /// The action sent to that tool, such as `diagrams`.
     action: &'static str,
+    /// Positional arguments, in the order they are written.
     pos: &'static [P],
+    /// Flags, written as `--name VALUE`.
     flags: &'static [P],
     /// Destructive: needs `--yes`.
     yes: bool,
@@ -60,6 +73,7 @@ struct C {
 
 use K::*;
 
+/// Every command of this module, with what each one takes.
 const TABLE: &[C] = &[
     C {
         words: "diagrams",
@@ -509,6 +523,7 @@ pub fn handles(a: &Args) -> bool {
     find(a).is_some()
 }
 
+/// The usage line of a command, shown in error messages.
 fn usage(c: &C) -> String {
     let mut s = format!("kb {}", c.words);
     for x in c.pos {
@@ -548,6 +563,7 @@ pub(crate) fn home_expand(raw: &str) -> String {
     }
 }
 
+/// Turns the text of one argument into the JSON value the board expects.
 fn value(cx: &Cx, x: &P, raw: &str) -> Result<Value> {
     Ok(match x.kind {
         Str => json!(raw),
@@ -591,6 +607,7 @@ fn value(cx: &Cx, x: &P, raw: &str) -> Result<Value> {
     })
 }
 
+/// Runs one command of this module and returns its outcome.
 pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> {
     let (c, skip) = find(a).ok_or_else(|| KitError::User("unknown command".into()))?;
     let mut known: Vec<&str> = c.flags.iter().map(|f| f.name).collect();

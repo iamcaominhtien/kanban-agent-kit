@@ -9,7 +9,9 @@ use super::{
 use crate::theme;
 use egui::{Id, Pos2, Rect, Sense, Ui};
 
+/// Height of a chip in points.
 pub const CHIP_HEIGHT: f32 = 28.0;
+/// Space in points between two neighbouring chips.
 pub const GAP: f32 = 8.0;
 
 /// A row of chips from `pos`; each chip toggles. Returns the index clicked, if any.

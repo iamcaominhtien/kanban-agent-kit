@@ -17,14 +17,19 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 
+/// Where a bundle file is installed: the skills, agents or rules folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dest {
+    /// A skill folder, installed under the skills folder.
     Skills,
+    /// An agent file, installed under the agents folder.
     Agents,
+    /// A rule file, installed under the rules folder.
     Rules,
 }
 
 impl Dest {
+    /// The folder name of this destination: skills, agents or rules.
     pub fn as_str(&self) -> &'static str {
         match self {
             Dest::Skills => "skills",
@@ -32,6 +37,7 @@ impl Dest {
             Dest::Rules => "rules",
         }
     }
+    /// Read a destination name from a bundle file; any other name is a user error.
     pub fn parse(s: &str) -> Result<Dest> {
         match s {
             "skills" => Ok(Dest::Skills),
@@ -44,11 +50,14 @@ impl Dest {
     }
 }
 
+/// One file that a bundle installs, with its text and optional Unix mode.
 #[derive(Clone, Debug)]
 pub struct BundleFile {
+    /// Which folder the file is installed into.
     pub dest: Dest,
     /// Relative to the skills, agents or rules folder: `x/SKILL.md`, `x/run.sh`, `reviewer.md`.
     pub path: String,
+    /// The full text of the file.
     pub content: String,
     /// Unix mode for the new file (scripts: 0o755); `None` = 0o644.
     pub mode: Option<u32>,
@@ -58,14 +67,20 @@ pub struct BundleFile {
 /// Code gives to a small model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HookKind {
+    /// A shell command: the kanban-kit binary with arguments.
     Command,
+    /// A prompt that Claude Code gives to a small model.
     Prompt,
 }
 
+/// One hook a bundle declares, as it is written into a settings file.
 #[derive(Clone, Debug)]
 pub struct HookSpec {
+    /// Whether this is a command hook or a prompt hook.
     pub kind: HookKind,
+    /// The Claude Code event name, such as PreToolUse.
     pub event: String,
+    /// The matcher that picks the tool calls the hook runs for, if any.
     pub matcher: Option<String>,
     /// Arguments after the kanban-kit binary, e.g. `hook pre-agent`. Empty for a prompt hook.
     pub args: String,
@@ -73,51 +88,76 @@ pub struct HookSpec {
     pub prompt: Option<String>,
     /// The model of a prompt hook; `None` leaves the choice to Claude Code.
     pub model: Option<String>,
+    /// Seconds before the hook is stopped; None leaves the choice to Claude Code.
     pub timeout: Option<u64>,
 }
 
+/// A parsed and checked bundle: its name, version, description, files and hooks.
 #[derive(Clone, Debug)]
 pub struct Bundle {
+    /// The bundle name, checked against the name rules.
     pub name: String,
+    /// The dotted version of the bundle, such as 1.2.0.
     pub version: String,
+    /// The description from bundle.json; empty when there is none.
     pub description: String,
+    /// The files the bundle installs.
     pub files: Vec<BundleFile>,
+    /// The hooks the bundle adds to the settings files.
     pub hooks: Vec<HookSpec>,
 }
 
+/// The bundle.json fields as they are read, before any check.
 #[derive(Deserialize)]
 struct RawBundle {
+    /// The bundle name as written in bundle.json.
     name: String,
+    /// The version as written in bundle.json.
     version: String,
+    /// The description as written; empty when missing.
     #[serde(default)]
     description: String,
+    /// The file entries as written.
     #[serde(default)]
     files: Vec<RawFile>,
+    /// The hook entries as written.
     #[serde(default)]
     hooks: Vec<RawHook>,
 }
 
+/// One file entry of bundle.json as it is read.
 #[derive(Deserialize)]
 struct RawFile {
+    /// The destination name: skills, agents or rules.
     dest: String,
+    /// The path inside the destination folder.
     path: String,
+    /// The octal mode as text, such as 0o755; None means the default.
     #[serde(default)]
     mode: Option<String>,
 }
 
+/// One hook entry of bundle.json as it is read.
 #[derive(Deserialize)]
 struct RawHook {
+    /// The kind name, command or prompt; None means command.
     #[serde(default)]
     kind: Option<String>,
+    /// The Claude Code event name.
     event: String,
+    /// The matcher that picks the tool calls, if any.
     #[serde(default)]
     matcher: Option<String>,
+    /// The arguments after the kanban-kit binary, for a command hook.
     #[serde(default)]
     args: Option<String>,
+    /// The prompt text, for a prompt hook.
     #[serde(default)]
     prompt: Option<String>,
+    /// The model a prompt hook uses, if one is named.
     #[serde(default)]
     model: Option<String>,
+    /// Seconds before the hook is stopped, if one is set.
     #[serde(default)]
     timeout: Option<u64>,
 }
@@ -204,6 +244,7 @@ impl Bundle {
         Ok(b)
     }
 
+    /// Check the name, version, files and hooks; the first problem found is the error.
     pub fn validate(&self) -> Result<()> {
         names::validate(Kind::Skill, &self.name)?;
         if self
@@ -327,9 +368,12 @@ impl Bundle {
     }
 }
 
+/// What an install asks for: the bundle, the scope and the hook binary.
 #[derive(Clone, Debug)]
 pub struct Install {
+    /// The bundle to install.
     pub bundle: Bundle,
+    /// The scope to install at: user, local or shared.
     pub target: Target,
     /// Take over files and hook entries that are byte-identical to the bundle's.
     pub adopt: bool,
@@ -337,14 +381,19 @@ pub struct Install {
     pub hook_binary: PathBuf,
 }
 
+/// What an uninstall asks for: a bundle name and the scope to remove it from.
 #[derive(Clone, Debug)]
 pub struct Uninstall {
+    /// The name of the bundle to remove.
     pub bundle: String,
+    /// The scope to remove the bundle from.
     pub target: Target,
 }
 
+/// One change that kanban-kit applies to the Claude Code files.
 #[derive(Clone, Debug)]
 pub enum Op {
+    /// Turn an item on or off, as the change describes.
     Toggle(Change),
     /// Turn an MCP server off and record that the kit did (`kanban skill --mcp-off`).
     McpOffByKit(Change),
@@ -352,9 +401,13 @@ pub enum Op {
     McpOnByKit(Change),
     /// Drop the record "the kit turned this MCP server off" (the server is on).
     McpForgetOff(String),
+    /// Install a bundle.
     Install(Install),
+    /// Remove an installed bundle.
     Uninstall(Uninstall),
+    /// Change an agent definition.
     Agent(crate::agents::AgentEdit),
+    /// Set (or with None clear) the default subagent model, via the env settings of a scope.
     SubagentModel(crate::agents::SubagentModel),
     /// Write (`Some`) or delete (`None`) the user's `limits.json`.
     Limits(Option<crate::limits::Limits>),
@@ -380,6 +433,7 @@ pub enum Op {
 
 // ---- helpers ---------------------------------------------------------------
 
+/// The name of a scope as the manifest writes it: user, local or shared.
 pub fn target_str(t: Target) -> &'static str {
     match t {
         Target::User => "user",
@@ -388,6 +442,7 @@ pub fn target_str(t: Target) -> &'static str {
     }
 }
 
+/// The SHA-256 of a text as lowercase hex, to record and compare files.
 pub fn sha_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
@@ -395,10 +450,12 @@ pub fn sha_hex(text: &str) -> String {
         .collect()
 }
 
+/// Quote a path for a shell command line, in single quotes.
 fn shell_quote(p: &Path) -> String {
     format!("'{}'", crate::paths::for_shell(p).replace('\'', "'\\''"))
 }
 
+/// The folder a bundle file of this scope and destination is installed into.
 pub fn root_for(docs: &Docs, t: Target, dest: Dest) -> Result<PathBuf> {
     let env = docs.env;
     match (t, dest) {
@@ -431,6 +488,7 @@ fn no_symlinks(root: &Path, rel: &str) -> Result<()> {
     Ok(())
 }
 
+/// The JSON of one hook handler, as it is written into a settings file.
 fn handler_json(h: &HookSpec, bin: &Path) -> Value {
     let mut m = Map::new();
     match h.kind {
@@ -455,6 +513,7 @@ fn handler_json(h: &HookSpec, bin: &Path) -> Value {
     Value::Object(m)
 }
 
+/// Wrap a handler in a matcher group, the way settings hold it.
 fn group_json(matcher: &Option<String>, handler: &Value) -> Value {
     let mut m = Map::new();
     if let Some(x) = matcher {
@@ -464,6 +523,7 @@ fn group_json(matcher: &Option<String>, handler: &Value) -> Value {
     Value::Object(m)
 }
 
+/// Is this exact handler already in the groups of an event in the settings?
 fn has_handler(settings: &Value, event: &str, handler: &Value) -> bool {
     settings
         .get("hooks")
@@ -480,6 +540,7 @@ fn has_handler(settings: &Value, event: &str, handler: &Value) -> bool {
         .unwrap_or(false)
 }
 
+/// Does a group hold only the keys the kit writes: matcher and hooks.
 fn kit_keys_only(g: &Value) -> bool {
     g.as_object()
         .map(|m| m.keys().all(|k| k == "matcher" || k == "hooks"))
@@ -597,6 +658,7 @@ fn open_manifest(docs: &mut Docs, backup: bool) -> Result<()> {
     })
 }
 
+/// The install records in the manifest, after a check of their version.
 fn installs(docs: &mut Docs) -> Result<Vec<Value>> {
     open_manifest(docs, false)?;
     let mp = docs.env.manifest();
@@ -623,6 +685,7 @@ fn installs(docs: &mut Docs) -> Result<Vec<Value>> {
     }
 }
 
+/// Write the install records back into the manifest; an empty list removes them.
 fn set_installs(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     let mp = docs.env.manifest();
     let d = docs.get(&mp, false)?;
@@ -635,6 +698,7 @@ fn set_installs(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     Ok(())
 }
 
+/// The project key a record is kept under: empty for user scope, else this project.
 fn project_of(docs: &Docs, t: Target) -> String {
     if t == Target::User {
         String::new()
@@ -643,12 +707,14 @@ fn project_of(docs: &Docs, t: Target) -> String {
     }
 }
 
+/// Does a record belong to this bundle, at this scope and this project?
 fn rec_matches(r: &Value, bundle: &str, t: Target, project: &str) -> bool {
     r["bundle"] == bundle
         && r["target"] == target_str(t)
         && r["project"].as_str().unwrap_or("") == project
 }
 
+/// The error for an uninstall when nothing is recorded for the bundle at that scope.
 fn no_installed(b: &str, t: Target) -> KitError {
     KitError::User(format!(
         "nothing is recorded as installed by kanban-kit for {b} at {} scope; nothing was removed",
@@ -658,22 +724,33 @@ fn no_installed(b: &str, t: Target) -> KitError {
 
 // ---- install ---------------------------------------------------------------
 
+/// A file that the install will write, with its path and the hash of its content.
 struct Want {
+    /// The skills, agents or rules folder the file goes into.
     root: PathBuf,
     /// The skills/agents folder was there before this install (else it goes when empty).
     root_existed: bool,
+    /// The full path of the file to write.
     path: PathBuf,
+    /// The bundle file to write.
     file: BundleFile,
+    /// The SHA-256 of the content to write.
     sha: String,
 }
 
+/// A hook that the install will add to a settings file.
 struct WantHook {
+    /// The settings file the hook is added to.
     file: PathBuf,
+    /// The Claude Code event name of the hook.
     event: String,
+    /// The matcher that picks the tool calls the hook runs for; None writes a group without one.
     matcher: Option<String>,
+    /// The JSON of the handler to add.
     handler: Value,
 }
 
+/// The manifest record of an added hook, with what existed before the install.
 fn hook_record(
     h: &WantHook,
     hooks_existed: bool,
@@ -697,6 +774,7 @@ fn hook_record(
     Value::Object(m)
 }
 
+/// Does an install record describe this hook: same file, event, matcher and handler?
 fn same_hook(r: &Value, h: &WantHook) -> bool {
     r["file"] == h.file.to_string_lossy().as_ref()
         && r["event"] == h.event.as_str()
@@ -721,6 +799,7 @@ fn shell_word(p: &std::path::Path) -> String {
     }
 }
 
+/// Install a bundle at its scope: write its files, add its hooks and record both.
 pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<()> {
     let mut bundle = i.bundle.clone();
     if bundle
@@ -1091,6 +1170,7 @@ fn version_lt(a: &str, b: &str) -> bool {
     false
 }
 
+/// The manifest record of an installed file: its path, folder, hash and mode.
 fn file_record(w: &Want) -> Value {
     let mut m = Map::new();
     m.insert("path".into(), json!(w.path.to_string_lossy()));
@@ -1103,6 +1183,7 @@ fn file_record(w: &Want) -> Value {
     Value::Object(m)
 }
 
+/// The install record of a bundle, as it is written to the manifest.
 fn new_record(b: &Bundle, t: Target, project: &str, files: Vec<Value>, hooks: Vec<Value>) -> Value {
     let mut m = Map::new();
     m.insert("v".into(), json!(RECORD_V));
@@ -1128,6 +1209,7 @@ fn prune_limit(root: &str, existed: bool) -> Option<PathBuf> {
     }
 }
 
+/// Queue a bundle file to be written, with its folder and mode.
 fn write_file(docs: &mut Docs, w: &Want) -> Result<()> {
     let td = docs.text(&w.path)?;
     td.new = Some(w.file.content.clone());
@@ -1182,6 +1264,7 @@ fn flag(r: &Value, k: &str) -> bool {
 
 // ---- uninstall -------------------------------------------------------------
 
+/// Remove what a bundle installed, keeping any file or hook the user changed.
 pub fn uninstall(
     docs: &mut Docs,
     u: &Uninstall,
@@ -1371,6 +1454,7 @@ pub fn all_records(docs: &mut Docs) -> Result<Vec<Value>> {
     installs(docs)
 }
 
+/// Does the system report that nothing exists at this path?
 fn not_found(p: &str) -> bool {
     matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }

@@ -6,4 +6,5 @@ use super::Sample;
 #[derive(Clone, Debug, Default)]
 pub struct Data {}
 
+/// Adds this screen's sample data to `sample`; nothing to add yet.
 pub fn fill(_sample: &mut Sample) {}

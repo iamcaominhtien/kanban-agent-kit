@@ -1,3 +1,4 @@
+//! The `kanban-kit` program: reads the command line and runs the chosen command.
 use clap::Parser;
 use kit_cli::cli::{self, Cli, Cmd};
 use std::io::IsTerminal;

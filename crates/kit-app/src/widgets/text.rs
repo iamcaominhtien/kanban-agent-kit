@@ -6,6 +6,7 @@ use super::record::{self, Element};
 use crate::theme::{self, TextStyle};
 use egui::{text::LayoutJob, Align2, Color32, Pos2, Rect, TextFormat, Ui};
 
+/// The layout job for `s` in `style` and `color`, upper-cased when the style asks.
 fn job(s: &str, style: &TextStyle, color: Color32) -> LayoutJob {
     let shown = if style.upper {
         s.to_uppercase()
@@ -24,7 +25,9 @@ fn job(s: &str, style: &TextStyle, color: Color32) -> LayoutJob {
     })
 }
 
+/// Lets a value be configured in place inside a method chain.
 trait Tap: Sized {
+    /// Calls `f` on the value and returns it, so a chain can continue.
     fn tap(mut self, f: impl FnOnce(&mut Self)) -> Self {
         f(&mut self);
         self
@@ -60,6 +63,7 @@ pub fn draw(ui: &Ui, pos: Pos2, align: Align2, s: &str, style: &TextStyle, color
     rect
 }
 
+/// Draws `s` with its top left corner at `pos`; returns its box.
 pub fn left(ui: &Ui, pos: Pos2, s: &str, style: &TextStyle, color: Color32) -> Rect {
     draw(ui, pos, Align2::LEFT_TOP, s, style, color)
 }

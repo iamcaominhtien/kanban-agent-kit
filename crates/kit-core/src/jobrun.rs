@@ -9,31 +9,42 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
+/// One line of the run history: what ran, when, how it ended and what it cost.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RunRecord {
+    /// Unique id of the run: time, nanoseconds and process id.
     pub run_id: String,
+    /// Id of the job that ran.
     pub job: String,
     /// `manual`, `git`, `tick`
     pub trigger: String,
+    /// When the run started, as an ISO time.
     pub started: String,
+    /// When the run ended, as an ISO time; empty while it runs.
     pub ended: String,
     /// `ok`, `failed`, `skipped` (nothing to do or a rule said no), `stopped` (a budget stopped it)
     pub status: String,
+    /// What the model calls of the run cost, in US dollars.
     #[serde(default)]
     pub cost_usd: f64,
     /// The cost is the kit's estimate: the model program did not report a usable figure.
     #[serde(default)]
     pub cost_estimated: bool,
+    /// How many model calls the run made.
     #[serde(default)]
     pub calls: u32,
+    /// One line saying what the run did or why it stopped.
     pub message: String,
+    /// Problems that did not stop the run, one per line.
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Extra data about the run, as free-form JSON.
     #[serde(default)]
     pub details: Value,
 }
 
 impl RunRecord {
+    /// A new record for `job`, started now and not yet finished.
     pub fn begin(job: &str, trigger: &str) -> RunRecord {
         let now = timeutil::now_secs();
         let nanos = std::time::SystemTime::now()
@@ -56,6 +67,7 @@ impl RunRecord {
         }
     }
 
+    /// Set the end time, status and message of the run.
     pub fn finish(&mut self, status: &str, message: impl Into<String>) {
         self.ended = timeutil::iso(timeutil::now_secs());
         self.status = status.to_string();
@@ -63,24 +75,28 @@ impl RunRecord {
     }
 }
 
+/// The state file of a job: its counters and last checkpoint.
 pub fn state_path(env: &Env, job: &str) -> PathBuf {
     jobs::state_root(env)
         .join("state")
         .join(format!("{job}.json"))
 }
 
+/// The lock file of a job, held while one of its runs goes on.
 pub fn lock_path(env: &Env, job: &str) -> PathBuf {
     jobs::state_root(env)
         .join("state")
         .join(format!("{job}.lock"))
 }
 
+/// Path of the mark a locked-out trigger writes; a running docs job sees it and does one more pass.
 pub fn pending_path(env: &Env, job: &str) -> PathBuf {
     jobs::state_root(env)
         .join("state")
         .join(format!("{job}.pending"))
 }
 
+/// The state of a job, or an empty object when it is missing or unreadable.
 pub fn load_state(env: &Env, job: &str) -> Value {
     fs::read_to_string(state_path(env, job))
         .ok()
@@ -89,6 +105,7 @@ pub fn load_state(env: &Env, job: &str) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
+/// Write the state of a job atomically (temp file, then rename).
 pub fn save_state(env: &Env, job: &str, v: &Value) -> Result<()> {
     let p = state_path(env, job);
     if let Some(d) = p.parent() {
@@ -103,6 +120,7 @@ pub fn save_state(env: &Env, job: &str, v: &Value) -> Result<()> {
 
 /// Holds the lock of one job until dropped. The OS gives the lock back if the process dies.
 pub struct JobLock {
+    /// The open lock file; the lock is held for as long as it stays open.
     _f: fs::File,
 }
 
@@ -125,6 +143,7 @@ pub fn try_lock(env: &Env, job: &str) -> Result<Option<JobLock>> {
     }
 }
 
+/// Append one run record as a line to the run history.
 pub fn append_run(env: &Env, r: &RunRecord) -> Result<()> {
     let p = jobs::runs_path(env);
     if let Some(d) = p.parent() {

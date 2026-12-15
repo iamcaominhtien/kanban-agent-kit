@@ -6,6 +6,7 @@ use super::record::{self, Element};
 use crate::icons;
 use egui::{Image, Rect, Ui};
 
+/// Draws icon `name` from the top left of `rect`, 50/48 of its size; draws nothing if unknown.
 pub fn draw(ui: &Ui, rect: Rect, name: &str) {
     if record::active() {
         record::push(Element::new("icon", rect).named(name));

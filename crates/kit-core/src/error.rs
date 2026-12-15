@@ -1,6 +1,7 @@
 use std::fmt;
 use std::path::Path;
 
+/// Every error the library returns, with the exit code the CLI uses for it.
 #[derive(Debug)]
 pub enum KitError {
     /// Bad input, refused operation, unreadable config (exit 2). Not a denied read or write:
@@ -14,9 +15,11 @@ pub enum KitError {
     Interrupted,
 }
 
+/// The result type of the library, with KitError as the error.
 pub type Result<T> = std::result::Result<T, KitError>;
 
 impl KitError {
+    /// The exit code for this error: 2 user mistake, 3 conflict, 1 I/O, 130 interrupt.
     pub fn exit_code(&self) -> i32 {
         match self {
             KitError::User(_) => 2,
@@ -42,6 +45,7 @@ impl KitError {
             shown.display()
         ))
     }
+    /// An I/O error on a path: a refused access becomes the permission message.
     pub fn io(path: &Path, e: std::io::Error) -> KitError {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             KitError::denied(path)

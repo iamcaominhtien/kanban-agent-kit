@@ -15,17 +15,25 @@ use egui::{Color32, Pos2, Rect, Ui};
 pub const PULSE_SECONDS: f32 = 1.6;
 /// `@keyframes nb-pulse` at 50%: `transform: scale(1.5); opacity: .5`
 pub const PULSE_SCALE: f32 = 1.5;
+/// Opacity of the pulsing dot at its peak; it rests at full opacity.
 pub const PULSE_OPACITY: f32 = 0.5;
 
+/// A soft status pill with a label and an optional dot, drawn at a chosen size.
 #[derive(Clone, Copy)]
 pub struct Tag<'a> {
+    /// The text shown in the pill.
     pub label: &'a str,
+    /// Background colour of the pill.
     pub fill: Color32,
     /// The colour of the 8 px dot, if the pill has one.
     pub dot: Option<Color32>,
+    /// Height of the pill in points.
     pub height: f32,
+    /// Horizontal padding in points on each side, inside the 1 px border.
     pub pad: f32,
+    /// Text style of the label.
     pub style: TextStyle,
+    /// Whether the dot pulses; a pulsing dot repaints about every 33 ms unless motion is reduced.
     pub pulse: bool,
 }
 
@@ -42,14 +50,17 @@ impl<'a> Tag<'a> {
             pulse: false,
         }
     }
+    /// Adds a dot of colour `c` before the label.
     pub fn dot(mut self, c: Color32) -> Self {
         self.dot = Some(c);
         self
     }
+    /// Sets whether the dot pulses.
     pub fn pulse(mut self, on: bool) -> Self {
         self.pulse = on;
         self
     }
+    /// Sets the height, the horizontal padding and the label style.
     pub fn size(mut self, height: f32, pad: f32, style: TextStyle) -> Self {
         self.height = height;
         self.pad = pad;
@@ -57,6 +68,7 @@ impl<'a> Tag<'a> {
         self
     }
 
+    /// Width in points of the label, padding, 1 px border on each side and the dot.
     pub fn width(&self, ui: &Ui) -> f32 {
         // padding and a 1 px border on each side (the board's border counts as one whole pixel)
         2.0 * (self.pad + 1.0)

@@ -25,6 +25,7 @@ pub fn bezier_out(t: f32) -> f32 {
     at((lo + hi) / 2.0, P1.1, P2.1)
 }
 
+/// The id under which the reduced-motion flag is stored in the context.
 fn reduce_id() -> Id {
     Id::unique("reduce-motion")
 }
@@ -35,6 +36,7 @@ pub fn set_reduced(ctx: &egui::Context, on: bool) {
     ctx.data_mut(|d| d.insert_temp(reduce_id(), on));
 }
 
+/// Whether reduced motion is on, false when it was never set.
 pub fn reduced(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(reduce_id()))
         .unwrap_or(false)
@@ -49,6 +51,7 @@ pub fn ease_bool(ui: &Ui, id: Id, on: bool, seconds: f32) -> f32 {
         .animate_bool_with_time_and_easing(id, on, seconds, bezier_out)
 }
 
+/// The id of the flag that says the last focus change came from the keyboard.
 fn keyboard_id() -> Id {
     Id::unique("focus-from-keyboard")
 }

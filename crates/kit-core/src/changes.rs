@@ -1,3 +1,4 @@
+//! Applies on/off changes to Claude Code's settings files, recording what kanban-kit added.
 use crate::desktop;
 use crate::error::{KitError, Result};
 use crate::jsondoc::{ensure_arr, ensure_obj, get_path, str_list};
@@ -8,18 +9,26 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+/// The name that switches every claude.ai connector on or off at once.
 pub const ALL_CONNECTORS: &str = "all connectors";
 /// Built-in MCP servers that are off until enabled (enabledMcpServers).
 pub const DEFAULT_OFF_MCP: &[&str] = &["computer-use"];
 
+/// The kinds of item that kanban-kit can switch on or off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// A plugin, switched in its `enabledPlugins` entry.
     Plugin,
+    /// An MCP server.
     Mcp,
+    /// A skill, switched through its `skillOverrides` entry.
     Skill,
+    /// A subagent, switched by denying its `Agent` and `Task` rules.
     Agent,
+    /// A claude.ai connector, switched per project in ~/.claude.json, or all of them at once.
     Connector,
+    /// A desktop-app tool, switched by denying its `mcp__` rule.
     #[serde(rename = "desktop_tool")]
     Desktop,
     /// A Claude Code built-in tool (Artifact, Workflow, ...): `permissions.deny` removes
@@ -28,6 +37,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The short lowercase name of this kind, such as `plugin` or `mcp`.
     pub fn as_str(&self) -> &'static str {
         match self {
             Kind::Plugin => "plugin",
@@ -41,6 +51,7 @@ impl Kind {
     }
 }
 
+/// The settings file a change is written to: the user, local or shared scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Target {
     /// ~/.claude/settings.json
@@ -51,14 +62,20 @@ pub enum Target {
     Shared,
 }
 
+/// One requested switch: what to change, whether to turn it on, and where.
 #[derive(Clone, Debug)]
 pub struct Change {
+    /// What kind of item this is.
     pub kind: Kind,
+    /// The item's name, as Claude Code knows it.
     pub name: String,
+    /// True to turn the item on, false to turn it off.
     pub enable: bool,
+    /// The scope asked for (user, local, shared); MCP and connector switches may go to ~/.claude.json.
     pub target: Target,
 }
 
+/// The settings file for a scope.
 pub fn target_path(env: &Env, t: Target) -> PathBuf {
     match t {
         Target::User => env.user_settings(),
@@ -79,6 +96,7 @@ fn rule_files(env: &Env, t: Target) -> Vec<PathBuf> {
     }
 }
 
+/// Applies one change to the settings documents and adds what was done to `notes`.
 pub fn apply(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     if !(ch.kind == Kind::Connector && ch.name == ALL_CONNECTORS) {
         names::validate(ch.kind, &ch.name)?;
@@ -145,6 +163,7 @@ pub const CORE_TOOLS: [&str; 7] = [
     "Agent",
 ];
 
+/// The word `enabled` or `disabled` for a flag, used in messages.
 fn state(enable: bool) -> &'static str {
     if enable {
         "enabled"
@@ -247,6 +266,7 @@ fn skill_folder(env: &Env, name: &str) -> Option<String> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
 }
 
+/// Switches a skill through its `skillOverrides` entry; plugin skills are refused.
 fn skill(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     if ch.name.contains(':') && !is_local_skill(docs.env, &ch.name) {
         return Err(KitError::User(format!(
@@ -360,6 +380,7 @@ fn skill(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
 
 // ---- ownership of rules the tool added (sidecar manifest) -----------------
 
+/// The manifest record for a rule in a file, if kanban-kit wrote one.
 fn manifest_entry(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Value>> {
     let mp = docs.env.manifest();
     let d = docs.get(&mp, false)?;
@@ -374,6 +395,7 @@ fn manifest_entry(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Val
         }))
 }
 
+/// True if kanban-kit recorded that it added this rule to this file.
 fn owned(docs: &mut Docs, file: &Path, rule: &str) -> Result<bool> {
     Ok(manifest_entry(docs, file, rule)?.is_some())
 }
@@ -383,6 +405,7 @@ fn owned_prev(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Value>>
     Ok(manifest_entry(docs, file, rule)?.and_then(|e| e.get("prev").cloned()))
 }
 
+/// Records that kanban-kit added a rule to a file, with the value it replaced, if any.
 fn own(docs: &mut Docs, file: &Path, rule: &str, prev: Option<Value>) -> Result<()> {
     if owned(docs, file, rule)? {
         return Ok(());
@@ -397,6 +420,7 @@ fn own(docs: &mut Docs, file: &Path, rule: &str, prev: Option<Value>) -> Result<
     Ok(())
 }
 
+/// Forgets the record that kanban-kit added a rule to a file.
 fn disown(docs: &mut Docs, file: &Path, rule: &str) -> Result<()> {
     if !owned(docs, file, rule)? {
         return Ok(()); // nothing recorded: do not create a manifest just to empty it
@@ -409,6 +433,7 @@ fn disown(docs: &mut Docs, file: &Path, rule: &str) -> Result<()> {
     Ok(())
 }
 
+/// The error for a rule the user added, which kanban-kit will not remove.
 fn not_owned(rule: &str, path: &Path) -> KitError {
     KitError::User(format!(
         "{rule} in {} is not recorded as added by kanban-kit (you or another tool added it); remove it by hand",
@@ -416,6 +441,7 @@ fn not_owned(rule: &str, path: &Path) -> KitError {
     ))
 }
 
+/// Turns an item on or off by adding or removing its rules in the deny list.
 fn toggle_deny(
     docs: &mut Docs,
     ch: &Change,
@@ -517,6 +543,7 @@ fn toggle_deny(
     Ok(())
 }
 
+/// Turns every claude.ai connector on or off with the `disableClaudeAiConnectors` flag.
 fn all_connectors(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     let target = target_path(docs.env, ch.target);
     let rule = "disableClaudeAiConnectors";
@@ -568,6 +595,7 @@ fn all_connectors(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Resu
 
 // ---- MCP ------------------------------------------------------------------
 
+/// Refuses a user-wide change for MCP servers, which Claude Code only allows per project.
 fn only_project(ch: &Change) -> Result<()> {
     if ch.target == Target::User {
         return Err(KitError::User(
@@ -577,6 +605,7 @@ fn only_project(ch: &Change) -> Result<()> {
     Ok(())
 }
 
+/// The names of the servers in the project's `.mcp.json`; empty if it is missing.
 pub fn mcp_json_servers(env: &Env) -> Vec<String> {
     crate::estimate::read_bounded(&env.mcp_json(), 4 * 1024 * 1024)
         .ok()
@@ -589,20 +618,24 @@ pub fn mcp_json_servers(env: &Env) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// True if `name` is in the string list at `key`, under the given path.
 fn has(v: &Value, p: &[&str], key: &str, name: &str) -> bool {
     str_list(v, p, key).iter().any(|x| x == name)
 }
 
+/// Adds `name` to the string list at `key`, creating the list if needed.
 fn push(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
     ensure_arr(v, p, key)?.push(json!(name));
     Ok(())
 }
 
+/// Removes every entry `name` from the string list at `key`.
 fn remove(v: &mut Value, p: &[&str], key: &str, name: &str) -> Result<()> {
     ensure_arr(v, p, key)?.retain(|x| x.as_str() != Some(name));
     Ok(())
 }
 
+/// Switches an MCP server; a user-wide switch moves its definition out of the user file.
 fn mcp(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
     if ch.target == Target::User {
         return mcp_user(docs, ch, notes);
@@ -754,6 +787,7 @@ pub fn mcp_forget_off(docs: &mut Docs, name: &str) -> Result<()> {
     disown(docs, &file, &rule)
 }
 
+/// The manifest record of an MCP server that kanban-kit turned off in this project.
 fn mcp_off_record(env: &Env, name: &str) -> (PathBuf, String) {
     (
         env.claude_json(),
@@ -827,6 +861,7 @@ fn mcp_json_server_with(
     Ok(())
 }
 
+/// Finds the key in `projects` of `~/.claude.json` that matches this project's path.
 pub fn find_project_key(v: &Value, pk: &str) -> Option<String> {
     let projects = v.get("projects")?.as_object()?;
     projects

@@ -5,11 +5,16 @@ use kit_core::{Item, Kind};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// One loaded item and how often the transcripts called it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Row {
+    /// The kind of item: plugin, skill, agent, MCP server and so on.
     pub kind: &'static str,
+    /// The name the item goes by.
     pub name: String,
+    /// Where the item applies: user or project.
     pub scope: String,
+    /// Estimated tokens the item adds to the start context.
     pub est_tokens: u64,
     /// Times called in the sessions read. 0 here is a real zero: the item was loaded and never called.
     pub used: u64,
@@ -19,6 +24,7 @@ pub struct Row {
     pub sessions_read: usize,
     /// In how many of them the item was called at least once.
     pub used_in_sessions: usize,
+    /// Whether the user can switch the item: yes, experimental or no.
     pub controllable: String,
 }
 
@@ -65,6 +71,7 @@ fn counts(
     (tools, skills, agents)
 }
 
+/// Call counts keyed by name: tools, skills or agent types.
 type Counts = BTreeMap<String, u64>;
 
 /// How often `i` was called in the given counts (the matching rules of build decision 14).
@@ -128,6 +135,7 @@ fn per_session(idx: &Index) -> Vec<(Counts, Counts, Counts)> {
     by.into_values().collect()
 }
 
+/// Pairs each enabled loaded item with how often the transcripts called it.
 pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
     let (tools, skills, agents) = counts(idx);
     let sessions = per_session(idx);

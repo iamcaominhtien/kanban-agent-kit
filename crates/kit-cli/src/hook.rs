@@ -4,6 +4,7 @@
 use kit_core::limits::{handle, HookCtx};
 use std::io::Read;
 
+/// Largest hook input read from stdin, in bytes. A bigger input is ignored.
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
 
 /// Does this command line ask for the hook? (`kanban-kit hook ...`)
@@ -11,6 +12,7 @@ pub fn wanted(args: &[String]) -> bool {
     args.get(1).map(String::as_str) == Some("hook")
 }
 
+/// Reads the hook input from stdin and exits with 0, whatever happens.
 pub fn run() -> ! {
     let out = std::panic::catch_unwind(|| {
         // Read on a helper thread: a caller that never closes stdin must not hold us past

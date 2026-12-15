@@ -14,26 +14,34 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// The inputs of one model call: the model, the instructions, the data and the caps.
 pub struct Call<'a> {
+    /// The program to start, normally `claude`.
     pub binary: PathBuf,
+    /// The model to ask, by alias or full id.
     pub model: &'a str,
     /// What the model is asked to do. Fixed text of the kit, never user data.
     pub instructions: &'a str,
+    /// The JSON schema the answer must follow.
     pub schema: &'a Value,
     /// The data: everything the model may read.
     pub stdin: &'a str,
     /// Highest cost this call may reach, in US dollars.
     pub max_budget_usd: f64,
+    /// How long the program may run before it is killed, in seconds.
     pub timeout_secs: u64,
 }
 
+/// The answer of a successful call and what it cost.
 #[derive(Debug)]
 pub struct Reply {
+    /// The answer, as the JSON object the schema describes.
     pub value: Value,
     /// What the model program reported for this call, if it reported one.
     pub cost_usd: Option<f64>,
 }
 
+/// Why a model call did not give an answer.
 #[derive(Debug)]
 pub enum CallError {
     /// The program failed to start, exited non-zero or timed out. Carries the first line of
@@ -112,6 +120,7 @@ pub fn args(c: &Call) -> Vec<String> {
 /// The most output of one model call the kit keeps (the answer is a small JSON object).
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
 
+/// Runs one model call and returns its answer, or why it failed.
 pub fn call(c: &Call) -> Result<Reply, CallError> {
     let mut cmd = Command::new(&c.binary);
     cmd.args(args(c))
@@ -246,14 +255,20 @@ pub fn parse_envelope(text: &str) -> Result<Reply, CallError> {
 /// Keeps a run, and a day, inside their caps. The kit enforces this itself: the caps of the
 /// model program only stop a call after it has run (a test with a $0.0001 cap spent $0.00031).
 pub struct Budgeter {
+    /// The most this run may spend, in US dollars.
     per_run: f64,
+    /// The most the day may spend, this run included, in US dollars.
     per_day: f64,
+    /// What this run has spent so far, in US dollars.
     spent_run: f64,
+    /// What the day had spent before this run started, in US dollars.
     spent_day_before: f64,
+    /// How many calls reported no cost and were counted by estimate.
     pub unknown_costs: u32,
 }
 
 impl Budgeter {
+    /// A budget for one run, given what the day has already spent.
     pub fn new(b: &Budget, spent_today_before: f64) -> Budgeter {
         Budgeter {
             per_run: b.per_run_usd,
@@ -324,6 +339,7 @@ impl Budgeter {
         self.spent_run += cost;
         cost
     }
+    /// What this run has spent so far, in US dollars.
     pub fn spent_run(&self) -> f64 {
         self.spent_run
     }

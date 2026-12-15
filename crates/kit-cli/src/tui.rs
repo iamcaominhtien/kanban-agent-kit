@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 mod auto_tabs;
 use auto_tabs::AutoState;
 
+/// The names of the tabs in order: the index of a name is its tab number everywhere.
 pub const TABS: [&str; 10] = [
     "Plugins",
     "MCP",
@@ -38,6 +39,7 @@ const TABS_SHORT: [&str; 10] = [
     "Inbox",
 ];
 
+/// The item kinds a tab lists. Tabs 6 to 9 (Limits, Bundles, Jobs, Inbox) list none.
 fn tab_kinds(tab: usize) -> &'static [Kind] {
     match tab {
         0 => &[Kind::Plugin],
@@ -65,6 +67,7 @@ fn short(src: &str) -> String {
     format!("{}/{}", parts[1], parts[0])
 }
 
+/// One letter for where a figure came from: m measured, f frontmatter, r research, ? other.
 fn source_mark(s: &str) -> &'static str {
     match s {
         "measured" => "m",
@@ -74,11 +77,16 @@ fn source_mark(s: &str) -> &'static str {
     }
 }
 
+/// What the screen shows: the table, a popup, or a prompt that waits for typing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mode {
+    /// The table of the current tab, with no popup.
     List,
+    /// The diff of the staged changes, waiting for y (write) or n (back).
     Preview(String),
+    /// Asks before quitting with changes staged; y discards them and quits.
     ConfirmQuit,
+    /// A popup with one message; any key closes it.
     Message(String),
     /// Typing a filter; Enter applies it, Esc clears it.
     Filter(String),
@@ -90,39 +98,57 @@ pub enum Mode {
     SetupFile(String),
     /// Typing a job's new budget: the most per run and per day, in US dollars.
     JobBudget(String),
+    /// The key help, which covers the footer too.
     Help,
 }
 
 /// What the user staged for one agent file (nothing is written before the diff is confirmed).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AgentPending {
+    /// Staged model: None when unchanged, Some(None) to inherit, Some(Some(name)) to set one.
     pub model: Option<Option<String>>,
+    /// Staged tool deny list: None when unchanged, Some(None) to clear it, or the new list.
     pub deny: Option<Option<Vec<String>>>,
 }
 
+/// The models that `m` cycles through: inherit (None), then haiku, sonnet and opus.
 const MODEL_CYCLE: [Option<&str>; 4] = [None, Some("haiku"), Some("sonnet"), Some("opus")];
 
+/// The order of the table rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sort {
+    /// Largest estimated tokens first.
     Tokens,
+    /// By name, A to Z.
     Name,
 }
 
+/// What the main loop does after a key press.
 #[derive(Debug, PartialEq)]
 pub enum Action {
+    /// Nothing more to do; keep the TUI open.
     None,
+    /// Leave the TUI now; nothing staged is written.
     Quit,
     /// Ctrl+C: leave without writing, exit code 130.
     Interrupt,
 }
 
+/// The whole state of the TUI: the open tab, the cursor, what is staged, and what is shown.
 pub struct App {
+    /// The engine that plans and writes the changes, with its environment.
     pub engine: Engine,
+    /// The scope on screen: the user's files or the current project's.
     pub scope: Scope,
+    /// The open tab, as an index into `TABS`.
     pub tab: usize,
+    /// The cursor row of each tab, by tab index.
     pub sel: [usize; 10],
+    /// What the screen shows now: the table, a popup or a prompt.
     pub mode: Mode,
+    /// How the rows of the current tab are sorted.
     pub sort: Sort,
+    /// The filter text of the current tab; empty when no filter is set.
     pub filter: String,
     /// Desired state per (scope, kind, name); only entries that differ from disk are kept.
     pub pending: BTreeMap<(Scope, Kind, String), bool>,
@@ -140,14 +166,19 @@ pub struct App {
     bundle_ops: BTreeMap<(Scope, String), Op>,
     /// What each hook binary answered to `--version` (probed once per path, cleared after a write).
     binary_status: BTreeMap<std::path::PathBuf, String>,
+    /// The items of each scope, read once and kept until a write clears them.
     cache: BTreeMap<Scope, Vec<Item>>,
+    /// The calibration of the token estimates, read when the TUI starts.
     cal: Calibration,
+    /// The last error from reading the files, shown in the footer, if any.
     pub error: Option<String>,
     /// Show the diff but never write (from --dry-run).
     pub dry_run: bool,
     /// With project scope, write the committed .claude/settings.json (from --shared).
     pub shared: bool,
+    /// The text of the last preview: a write goes ahead only while the diff still matches it.
     previewed: String,
+    /// Scroll and selection state of the table, kept between draws.
     table_state: TableState,
     /// Rows visible in the table at the last draw (PageUp/PageDown step).
     page: usize,
@@ -160,6 +191,7 @@ pub struct App {
 }
 
 impl App {
+    /// A new state for `scope`: the first tab, nothing staged, and the calibration loaded.
     pub fn new(engine: Engine, scope: Scope) -> App {
         let cal = Calibration::load(&engine.env);
         App {
@@ -192,6 +224,7 @@ impl App {
         }
     }
 
+    /// The items of `scope`, read on first use and kept in the cache.
     fn items(&mut self, scope: Scope) -> &Vec<Item> {
         if !self.cache.contains_key(&scope) {
             match kit_core::items::load_with(&self.engine, scope, &self.cal) {
@@ -234,6 +267,7 @@ impl App {
         v
     }
 
+    /// How many items the current tab lists in this scope, before the filter.
     fn total_in_tab(&mut self) -> usize {
         let kinds = tab_kinds(self.tab);
         let s = self.scope;
@@ -243,6 +277,7 @@ impl App {
             .count()
     }
 
+    /// Whether a row is on once the staged changes count, else as it is on disk.
     pub fn effective(&self, scope: Scope, i: &Item) -> bool {
         *self
             .pending
@@ -250,6 +285,7 @@ impl App {
             .unwrap_or(&i.enabled)
     }
 
+    /// The estimated tokens of the enabled items in this scope, with the staged changes counted.
     pub fn total_tokens(&mut self) -> u64 {
         let s = self.scope;
         let items = self.items(s).clone();
@@ -260,6 +296,7 @@ impl App {
             .sum()
     }
 
+    /// How many changes are staged, over all tabs.
     pub fn pending_count(&self) -> usize {
         self.pending.len()
             + self.agent_edits.len()
@@ -270,6 +307,7 @@ impl App {
             + self.auto.staged_count()
     }
 
+    /// Where a change in `scope` is written: the user's files, or the shared or local project file.
     fn target_of(&self, scope: Scope) -> Target {
         if scope == Scope::User {
             Target::User
@@ -333,6 +371,7 @@ impl App {
         }
     }
 
+    /// Stages the tools an agent may not use, from a comma-separated list; none or empty clears it.
     fn stage_deny(&mut self, name: &str, text: &str) {
         let t = text.trim();
         let want: Option<Vec<String>> = if t.is_empty() || t == "none" {
@@ -391,6 +430,7 @@ impl App {
         kit_core::limits::project_limits_path(&self.engine.env.project_top).exists()
     }
 
+    /// The limits in the scope's file (project's if it has one, else user's); none set if missing or bad.
     fn limits_disk(&self) -> kit_core::limits::Limits {
         std::fs::read_to_string(self.limits_file())
             .ok()
@@ -433,6 +473,7 @@ impl App {
         }
     }
 
+    /// Stages a change to the Limits row at the cursor: + and - step it, x clears, r sets recommended.
     fn limits_adjust(&mut self, key: char) {
         if self.limits_broken() && key != 'r' {
             self.mode = Mode::Message(
@@ -645,6 +686,7 @@ impl App {
         }
     }
 
+    /// Keeps the cursor of the current tab inside its rows.
     fn clamp(&mut self) {
         let n = self.row_count();
         self.sel[self.tab] = if n == 0 {
@@ -654,6 +696,7 @@ impl App {
         };
     }
 
+    /// Space on the current row: stages turning it on or off (on Bundles, an install or a removal).
     fn toggle(&mut self) {
         if self.tab == 7 {
             self.toggle_bundle(false);
@@ -741,6 +784,7 @@ impl App {
         }
     }
 
+    /// The staged on/off switches as engine Changes, each with the target it is written to.
     fn changes(&mut self) -> Vec<Change> {
         let pend: Vec<_> = self.pending.iter().map(|(k, v)| (k.clone(), *v)).collect();
         pend.into_iter()
@@ -762,6 +806,7 @@ impl App {
             .collect()
     }
 
+    /// Everything staged, as the engine operations to run in order.
     fn ops(&mut self) -> Vec<Op> {
         let kanban_off = self.kanban_off.clone();
         let scope_of = |t: Target| {
@@ -826,6 +871,7 @@ impl App {
         ops
     }
 
+    /// The text of a plan: its notes, the files it keeps, and the diff of each changed file.
     fn plan_text(plan: &kit_core::Plan) -> String {
         let mut s = String::new();
         for n in &plan.notes {
@@ -845,6 +891,7 @@ impl App {
         s
     }
 
+    /// Plans the staged changes and shows the diff in a popup; nothing is written.
     fn preview(&mut self) {
         let ops = self.ops();
         if ops.is_empty() && !self.auto.has_extras() {
@@ -933,6 +980,7 @@ impl App {
         }
     }
 
+    /// Handles one key press and returns what the main loop should do next.
     pub fn on_key(&mut self, k: KeyEvent) -> Action {
         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
             return Action::Interrupt; // never writes
@@ -1182,6 +1230,7 @@ impl App {
         }
     }
 
+    /// Draws the whole screen: the tabs, the context line, the body and the footer, plus any popup.
     pub fn draw(&mut self, f: &mut Frame) {
         let area = f.area();
         let rows = Layout::default()
@@ -1253,6 +1302,7 @@ impl App {
         self.draw_footer(f, rows[3]);
     }
 
+    /// Draws the body of the current tab: Limits, Bundles, Jobs and Inbox have their own screens.
     fn draw_body(&mut self, f: &mut Frame, area: Rect) {
         match self.tab {
             6 => self.draw_limits(f, area),
@@ -1381,11 +1431,17 @@ impl App {
         let inner = block.inner(area);
         f.render_widget(block, area);
 
+        /// One row of the Bundles tab: its mark, its colour, and what it holds.
         struct Row3 {
+            /// The mark before the bundle: [x] installed, [+] install, [^] upgrade, [-] removal, [ ] none.
             mark: &'static str,
+            /// Colour of the mark: pending when a change is staged, on when installed, dim otherwise.
             mark_style: Style,
+            /// Whether a change to this bundle is staged.
             staged: bool,
+            /// The state text as coloured pieces, such as installed 1.2 or -> upgrade.
             state: Vec<(String, Style)>,
+            /// What the bundle holds, as counts such as 2 skills, 1 hook.
             holds: String,
         }
         let mut info: Vec<Row3> = Vec::new();
@@ -1862,6 +1918,7 @@ impl App {
         f.render_widget(Paragraph::new(all), parts[2]);
     }
 
+    /// Draws the context line: the start-of-session size now, and after the staged changes.
     fn draw_context(&mut self, f: &mut Frame, area: Rect) {
         let (now, after, method) = self.context_now_after();
         let w = (area.width as usize).saturating_sub(1); // one column of margin
@@ -1983,6 +2040,7 @@ impl App {
         f.render_widget(Paragraph::new(vec![Line::from(l1), l2]), area);
     }
 
+    /// Draws the table of the current tab: one row per item, with its state, source and tokens.
     fn draw_table(&mut self, f: &mut Frame, area: Rect) {
         let vis = self.visible();
         let total = self.total_in_tab();
@@ -2195,6 +2253,7 @@ impl App {
         }
     }
 
+    /// Draws the key help popup: shared keys, per-tab keys and how to read the screen.
     fn draw_help(&self, f: &mut Frame, area: Rect) {
         let key_w = 32;
         let k = |keys: &str, what: &str| {
@@ -2375,6 +2434,7 @@ impl App {
         }
     }
 
+    /// Draws the footer: the key hints for the current mode and tab, and the totals.
     fn draw_footer(&mut self, f: &mut Frame, area: Rect) {
         let w = (area.width as usize).saturating_sub(1);
         let mut lines: Vec<Line> = Vec::new();
@@ -2451,9 +2511,11 @@ type Segs = Vec<(String, Style)>;
 /// (key, what it does) pairs shown in the footer.
 type Hints = Vec<(&'static str, &'static str)>;
 
+/// Dimmed text, for hints, counts and secondary details.
 fn st_dim() -> Style {
     Style::default().fg(Color::DarkGray)
 }
+/// Bold text, for titles and names.
 fn st_bold() -> Style {
     Style::default().add_modifier(Modifier::BOLD)
 }
@@ -2471,6 +2533,7 @@ fn st_pend() -> Style {
 fn st_warn() -> Style {
     Style::default().fg(Color::Yellow)
 }
+/// Red text, for errors and files that cannot be read.
 fn st_err() -> Style {
     Style::default().fg(Color::Red)
 }
@@ -2652,6 +2715,7 @@ fn popup(f: &mut Frame, body: Rect, title: &str, color: Color, text: &str) {
     );
 }
 
+/// Draws the diff preview: the added and removed line counts, then the coloured diff.
 fn draw_preview(f: &mut Frame, area: Rect, text: &str, scroll: u16) {
     let added = text
         .lines()
@@ -2716,6 +2780,7 @@ fn truncate(s: &str, max: usize) -> String {
     t
 }
 
+/// The label a table shows for an item kind; a desktop tool shows as desktop.
 fn kind_label(k: Kind) -> &'static str {
     match k {
         Kind::Desktop => "desktop",
@@ -2775,8 +2840,10 @@ fn diff_lines(text: &str, w: usize) -> Vec<Line<'static>> {
 
 /// Set while files are being written: the watchdog must not end the process half-way.
 static COMMITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set by SIGTERM or SIGHUP: the loop ends and the terminal is restored.
 static TERMINATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Signal handler for SIGTERM and SIGHUP: it only sets the TERMINATE flag.
 #[cfg(unix)]
 extern "C" fn on_terminate(_: libc::c_int) {
     TERMINATE.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -2795,6 +2862,7 @@ fn terminal_alive() -> bool {
     true
 }
 
+/// Runs the interactive TUI until the user quits, then restores the terminal.
 pub fn run(cli: &Cli, mcp_name: &str) -> Result<(), KitError> {
     let eng = engine(cli)?;
     let mut app = App::new(eng, cli.scope());

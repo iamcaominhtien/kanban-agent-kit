@@ -9,7 +9,9 @@ use super::{
 use crate::theme;
 use egui::{Color32, Id, Pos2, Rect, Response, Sense, Ui};
 
+/// Height of the filter button in points, 30.
 pub const HEIGHT: f32 = 30.0;
+/// Horizontal padding on each side of the label, in points.
 const PAD: f32 = 12.0;
 
 /// Width the button takes for `label`.
