@@ -1,3 +1,4 @@
+//! JSON files read and written with their layout kept, and helpers to reach values.
 use crate::error::{KitError, Result};
 use serde::Serialize;
 use serde_json::{Map, Value};

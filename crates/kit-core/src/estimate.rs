@@ -1,3 +1,4 @@
+//! Token and character estimates for the files that make up the start context.
 use std::fs;
 use std::path::Path;
 

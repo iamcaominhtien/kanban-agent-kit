@@ -527,8 +527,7 @@ pub fn open_app(extra: &[String]) -> Result<u32, KitError> {
     Ok(child.id())
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options passed on to the usage window.
 #[derive(clap::Args)]
 pub struct AppArgs {
     /// Passed on to the window, for example `--sample` or `--projects DIR`

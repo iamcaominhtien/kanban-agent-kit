@@ -1,3 +1,4 @@
+//! Where kanban-kit and Claude Code keep their files, from HOME and the working folder.
 use crate::error::{KitError, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;

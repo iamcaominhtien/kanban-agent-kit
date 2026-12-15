@@ -10,7 +10,7 @@ use std::path::PathBuf;
 pub enum Route {
     /// The Overview screen, the first board.
     Overview,
-    /// The Projects screen (a placeholder until its ticket draws it).
+    /// The Projects screen: one card per repository, with its worktrees, tokens and cost.
     Projects,
     /// The Sessions list.
     Sessions,
@@ -20,7 +20,7 @@ pub enum Route {
     Usage,
     /// The Loaded screen, for config that is loaded but not used.
     Loaded,
-    /// The Start context screen (a placeholder until KAK-35 draws it).
+    /// The Start context screen (a placeholder until its screen is built).
     Context,
     /// The Insights screen (a placeholder until its ticket draws it).
     Insights,

@@ -1,3 +1,4 @@
+//! The terminal UI that `kanban-kit` opens with no command, or with `tui`.
 use crate::cli::{engine, Cli};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{

@@ -1,3 +1,4 @@
+//! The desktop app tools that add to Code sessions, with what each costs.
 /// Tools the Claude desktop app adds to Code sessions. No file switches them
 /// off (docs/research/05-claude-code-config-map.md section 2.5); the only file
 /// lever is a `permissions.deny` rule `mcp__<server>`, which is EXPERIMENTAL.

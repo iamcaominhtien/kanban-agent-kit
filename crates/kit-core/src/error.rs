@@ -1,3 +1,4 @@
+//! The error type of the library and the exit code each kind of error gives.
 use std::fmt;
 use std::path::Path;
 

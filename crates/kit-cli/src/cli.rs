@@ -1,3 +1,4 @@
+//! The command-line parser (clap) and the commands behind each subcommand.
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use kit_core::changes::ALL_CONNECTORS;
 use kit_core::context::{self, Report, WhatIf};
@@ -5,14 +6,14 @@ use kit_core::{Change, Engine, Env, Item, Kind, KitError, Op, Scope, Target};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Parser)]
 #[command(
     name = "kanban-kit",
     version,
     about = "Turn Claude Code plugins, MCP servers, skills, agents and desktop-app tools on or off, per user or per project"
 )]
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 pub struct Cli {
     /// user = ~/.claude/settings.json; project = <repo>/.claude/settings.local.json
     #[arg(long, global = true, value_enum, default_value = "project")]
@@ -96,8 +97,7 @@ pub enum Cmd {
     App(crate::usage::AppArgs),
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `tui` command.
 #[derive(Args)]
 pub struct TuiArgs {
     /// Name of the Kanban MCP server that the K key switches
@@ -105,8 +105,7 @@ pub struct TuiArgs {
     pub mcp_name: String,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// The words after `kb`: a command and its arguments.
 #[derive(Args)]
 pub struct KbArgs {
     /// A command and its arguments; see `kanban-kit kb help`
@@ -114,8 +113,7 @@ pub struct KbArgs {
     pub args: Vec<String>,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `doctor` command.
 #[derive(Args)]
 pub struct DoctorArgs {
     /// Forget the install records of projects whose folder is gone (only the manifest changes; files of projects that still exist are never touched)
@@ -153,8 +151,7 @@ pub struct LimitsArgs {
     pub project: bool,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the agent commands: which agent file to show or change.
 #[derive(Args)]
 pub struct AgentArgs {
     /// Agent name (a file in ~/.claude/agents, or .claude/agents with --scope project --shared)
@@ -167,8 +164,7 @@ pub struct AgentArgs {
     pub deny: Option<String>,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `subagent-model` command.
 #[derive(Args)]
 pub struct SubagentModelArgs {
     /// haiku, sonnet, opus, fable or a full model id; `unset` removes what kanban-kit set; omit to show
@@ -178,8 +174,7 @@ pub struct SubagentModelArgs {
     pub force: bool,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// How the Kanban switch treats the skill and the MCP server.
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 pub enum KanbanMode {
     /// The skill is on in this project (installs it for you if needed); the MCP server is left as it is, or turned off with --mcp-off
@@ -202,8 +197,7 @@ pub struct KanbanArgs {
     pub mcp_off: bool,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `install` command.
 #[derive(Args)]
 pub struct InstallArgs {
     /// Bundle name (see `kanban-kit bundles`)
@@ -216,8 +210,7 @@ pub struct InstallArgs {
     pub hook_command: Option<std::path::PathBuf>,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `uninstall` command.
 #[derive(Args)]
 pub struct UninstallArgs {
     /// Bundle name
@@ -237,8 +230,7 @@ pub struct Toggle {
     pub all: bool,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `context` command.
 #[derive(Args)]
 pub struct ContextArgs {
     /// What if this piece were on: KIND:NAME (repeatable), e.g. plugin:flow@flow
