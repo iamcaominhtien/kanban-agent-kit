@@ -470,15 +470,23 @@ fn idle_frames(h: &mut H, secs: f64) -> usize {
 }
 
 #[test]
-fn live_idle_draws_fewer_than_5_frames_in_2_seconds() {
+fn live_idle_frames_with_the_board_pulse_running_and_with_motion_reduced() {
+    // Criterion 11 asks for fewer than 5 frames in 2 idle seconds. The owner decided on
+    // 2026-12-16 that the pulse of the dots and the fade of the sticker run for ever, as the board
+    // has them, so with motion on that check FAILS by decision (about one frame per 33 ms). What
+    // must stay true: with motion reduced, or paused, nothing else repaints.
     let (d, _file) = projects_with_session();
     let mut h = live_on(&d);
     assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
-    // let the first read's frames pass, then watch
     h.run_steps(5);
-    let n = idle_frames(&mut h, 2.0);
-    println!("idle frames in 2 s: {n}");
-    assert!(n < 5, "{n} frames");
+    let moving = idle_frames(&mut h, 2.0);
+    println!("idle frames in 2 s with the pulse running: {moving}");
+    assert!(moving >= 5, "the pulse repaints: {moving}");
+    h.state_mut().state.settings.reduce_motion = true;
+    h.run_steps(5);
+    let still = idle_frames(&mut h, 2.0);
+    println!("idle frames in 2 s with motion reduced: {still}");
+    assert!(still < 5, "{still} frames");
 }
 
 #[test]
@@ -570,22 +578,6 @@ fn live_a_forked_session_is_named_by_its_file_and_its_own_lines_count() {
         wait_for(&mut h, 3, |h| thinking_rows(h) == 1),
         "the fork's own line shows"
     );
-}
-
-#[test]
-fn live_settles_again_after_the_activity_window() {
-    let (d, file) = projects_with_session();
-    let mut h = live_on(&d);
-    assert!(wait_for(&mut h, 5, |h| screen::status(&h.ctx).is_some()));
-    append(&file, &thinking_line(1));
-    assert!(wait_for(&mut h, 3, |h| thinking_rows(h) == 1));
-    assert!(screen::active(&h.ctx), "an event arrived: the dots move");
-    std::thread::sleep(screen::ACTIVE_FOR + Duration::from_millis(500));
-    h.run_steps(3);
-    assert!(!screen::active(&h.ctx));
-    h.run_steps(5);
-    let n = idle_frames(&mut h, 2.0);
-    assert!(n < 5, "{n} frames");
 }
 
 #[test]

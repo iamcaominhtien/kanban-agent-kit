@@ -6,8 +6,8 @@
 mod follow;
 
 pub use follow::{
-    active, data_for as real_data, fmt_duration, newest_running, paused, set_paused, status,
-    Status2, ACTIVE_FOR, MAX_EVENTS, POLL_EVERY, RUNNING_WINDOW_S, SCAN_EVERY,
+    data_for as real_data, fmt_duration, newest_running, paused, set_paused, status, Status2,
+    MAX_EVENTS, POLL_EVERY, RUNNING_WINDOW_S, SCAN_EVERY,
 };
 
 use super::sessions::{self, fmt_tokens, Status};
@@ -82,7 +82,8 @@ pub enum Action {
 pub struct View {
     /// Following is paused.
     pub paused: bool,
-    /// Events arrived lately, so the dots pulse and the sticker fades.
+    /// The board's animations run (the pulse of the dots and the fade of the sticker); they never
+    /// stop on their own, only when following is paused or motion is reduced.
     pub active: bool,
 }
 
@@ -234,7 +235,7 @@ fn agent_row(ui: &Ui, row: Rect, a: &Agent, view: &View) {
     right_text(ui, count, &n, &T_MONO15);
     let tag = status_of(a.state)
         .pill()
-        .pulse(a.state == AgentState::Running && view.active);
+        .pulse(a.state == AgentState::Running && view.active && !view.paused);
     let w = tag.width(ui).round();
     tag.draw(ui, Pos2::new(count.min.x - 10.0 - w, cy - 12.0));
 }
@@ -375,7 +376,7 @@ pub fn draw(ui: &mut Ui, d: &Data, view: &View, content: Rect) -> Vec<Action> {
     let r = Tag::new(label, soft)
         .dot(dot)
         .size(30.0, 12.0, theme::T_PILL)
-        .pulse(b.running && view.active)
+        .pulse(b.running && view.active && !view.paused)
         .draw(ui, Pos2::new(x0, py));
     let r = Tag::new(&b.short_id, theme::BG_MUTED)
         .size(24.0, 10.0, T_MONO12)
@@ -566,7 +567,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
             }
             let view = View {
                 paused: paused(&ctx),
-                active: active(&ctx),
+                active: true,
             };
             (d, view)
         }

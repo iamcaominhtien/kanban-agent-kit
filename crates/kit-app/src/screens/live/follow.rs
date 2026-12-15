@@ -22,8 +22,6 @@ pub const POLL_EVERY: Duration = Duration::from_secs(1);
 pub const SUBS_EVERY: Duration = Duration::from_secs(60);
 /// How long the app waits between two looks for a running session.
 pub const SCAN_EVERY: Duration = Duration::from_secs(2);
-/// Events newer than this keep the pulse and the sticker moving; after it the screen is still.
-pub const ACTIVE_FOR: Duration = Duration::from_secs(6);
 /// Events shown in the stream.
 pub const MAX_EVENTS: usize = 8;
 
@@ -64,8 +62,6 @@ struct Ctl {
     last_poll: Option<Instant>,
     /// When a session was last looked for.
     last_scan: Option<Instant>,
-    /// When the last event arrived.
-    last_event: Option<Instant>,
 }
 
 /// The shared cell of this context.
@@ -127,13 +123,6 @@ pub fn status(ctx: &Context) -> Option<Status2> {
             notice: f.notice.clone(),
             gone: f.gone,
         })
-    })
-}
-
-/// Whether events arrived lately: only then do the pulse and the sticker move.
-pub fn active(ctx: &Context) -> bool {
-    with(ctx, |c| {
-        c.last_event.is_some_and(|t| t.elapsed() < ACTIVE_FOR)
     })
 }
 
@@ -442,8 +431,6 @@ pub fn data_for(ctx: &Context, st: &State) -> (Data, Option<Duration>) {
             };
             if switch {
                 let f = start(p);
-                // what was already in the file is history, not news: the screen stays still until it grows
-                g.last_event = None;
                 g.follow = Some(f);
                 g.last_poll = Some(Instant::now());
             }
@@ -457,15 +444,8 @@ pub fn data_for(ctx: &Context, st: &State) -> (Data, Option<Duration>) {
     }
     let due = g.last_poll.is_none_or(|t| t.elapsed() >= POLL_EVERY);
     if !paused && due {
-        let was = g.follow.as_ref().map_or(0, |f| f.events.len());
-        let restarted_before = g.follow.as_ref().and_then(|f| f.notice.clone());
         if let Some(f) = g.follow.as_mut() {
             poll(f);
-        }
-        let now_len = g.follow.as_ref().map_or(0, |f| f.events.len());
-        let renotice = g.follow.as_ref().and_then(|f| f.notice.clone()) != restarted_before;
-        if now_len != was || renotice {
-            g.last_event = Some(Instant::now());
         }
         g.last_poll = Some(Instant::now());
     }
