@@ -77,6 +77,16 @@ fn loaded_draws_every_board_visual() {
 
 #[test]
 fn loaded_a_turn_off_button_lifts_on_hover_as_the_board_says() {
+    // no GPU adapter on this machine (a CI runner): the builder panics, the pixel check cannot run
+    if let Err(p) = std::panic::catch_unwind(hover_check) {
+        // only a missing adapter may skip the check; any other failure is a failure
+        if !kit_app::shot::is_no_adapter(&kit_app::shot::panic_text(p.as_ref())) {
+            std::panic::resume_unwind(p);
+        }
+    }
+}
+
+fn hover_check() {
     // `.nb:hover` moves the button by translate(-1px,-1px): its ink edge moves one pixel left
     let mut h = egui_kittest::Harness::builder()
         .with_size(egui::vec2(1440.0, 810.0))

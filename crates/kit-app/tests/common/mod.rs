@@ -285,23 +285,37 @@ impl Drop for Sandbox {
     }
 }
 
-/// The `kanban-kit` binary of this workspace (built once if the target folder has none yet).
+/// The `kanban-kit` binary of this workspace, built (or found up to date) once through cargo, which
+/// reports where it put it: the target folder's layout is cargo's business, not ours.
 pub fn real_kit() -> PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
-        let exe = std::env::current_exe().expect("test exe");
-        let target = exe.parent().and_then(Path::parent).expect("target folder");
-        let bin = target.join("kanban-kit");
-        if !bin.is_file() {
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let st = Command::new(cargo)
-                .args(["build", "-p", "kit-cli", "--locked", "--bin", "kanban-kit"])
-                .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .status()
-                .expect("cargo builds kanban-kit");
-            assert!(st.success(), "cannot build kanban-kit for the tests");
-        }
-        bin
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let out = Command::new(cargo)
+            .args([
+                "build",
+                "-p",
+                "kit-cli",
+                "--locked",
+                "--bin",
+                "kanban-kit",
+                "--message-format=json",
+            ])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stderr(std::process::Stdio::null())
+            .output()
+            .expect("cargo builds kanban-kit");
+        assert!(
+            out.status.success(),
+            "cannot build kanban-kit for the tests"
+        );
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| v["reason"] == "compiler-artifact" && v["target"]["name"] == "kanban-kit")
+            .filter_map(|v| v["executable"].as_str().map(PathBuf::from))
+            .next_back()
+            .expect("cargo reports the kanban-kit executable")
     })
     .clone()
 }
