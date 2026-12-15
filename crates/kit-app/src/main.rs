@@ -1,7 +1,7 @@
 //! `kanban-kit-app`: the usage and token monitor window of kanban-kit.
 //! Exit codes: 0 done, 1 could not draw or start, 2 a mistake of the caller.
 
-use kit_app::{app::App, cli, fonts, shot, state::Route};
+use kit_app::{app::App, cli, shot, state::Route};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -91,8 +91,8 @@ fn run_window(cfg: cli::Config) -> ExitCode {
         "Kanban Kit Monitor",
         opts,
         Box::new(move |cc| {
-            fonts::install(&cc.egui_ctx);
-            egui_extras::install_image_loaders(&cc.egui_ctx);
+            // the same setup as the headless draw: fonts, image loaders, no click radius in gaps
+            shot::setup(&cc.egui_ctx);
             Ok(Box::new(App::new(&cfg, route)))
         }),
     );

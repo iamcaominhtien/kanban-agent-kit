@@ -210,10 +210,20 @@ fn shot_leaves_no_temporary_file_behind_and_names_the_path_on_failure() {
         "--shot",
         out.to_str().unwrap(),
     ]);
-    if o.status.code() != Some(0) {
-        eprintln!("skipped: no GPU adapter");
+    if o.status.code() == Some(1)
+        && String::from_utf8_lossy(&o.stderr)
+            .to_lowercase()
+            .contains("adapter")
+    {
+        eprintln!("skipped: no GPU adapter for the headless renderer on this machine");
         return;
     }
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     let mut names: Vec<String> = std::fs::read_dir(&out)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

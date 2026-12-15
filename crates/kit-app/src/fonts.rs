@@ -63,31 +63,53 @@ mod tests {
     }
 
     #[test]
-    fn the_board_glyphs_the_shell_needs_are_in_the_fonts() {
-        let defs = definitions();
-        let _ = defs;
-        // every text of the shell (rail, search, pill, strip) is drawn without a missing glyph
-        let list = crate::testing::record_ui(|ui| {
-            for s in [
-                "Tổng quan",
-                "Dự án",
-                "Lịch sử phiên",
-                "Usage & chi phí",
-                "Đã tải, chưa dùng",
-                "Cài đặt",
-                "Nhảy tới…",
-                "Sample data",
-                "⌘K",
-            ] {
+    fn the_glyphs_the_shell_needs_are_in_the_fonts() {
+        // a harness that does NOT allow missing glyphs: a string the fonts cannot draw panics here
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(600.0, 200.0))
+            .with_context_setup(crate::shot::setup)
+            .build_ui(|ui| {
+                for s in [
+                    "Tổng quan",
+                    "Dự án",
+                    "Lịch sử phiên",
+                    "Usage & chi phí",
+                    "Đã tải, chưa dùng",
+                    "Start context",
+                    "Cài đặt",
+                    "Kanban Kit Monitor",
+                    "Not built yet: KAK-30",
+                ] {
+                    crate::widgets::text::left(
+                        ui,
+                        egui::pos2(10.0, 10.0),
+                        s,
+                        &crate::theme::T_NAV,
+                        crate::theme::INK,
+                    );
+                }
                 crate::widgets::text::left(
                     ui,
-                    egui::pos2(10.0, 10.0),
-                    s,
-                    &crate::theme::T_NAV,
+                    egui::pos2(10.0, 40.0),
+                    "Nhảy tới…",
+                    &crate::theme::T_INPUT,
                     crate::theme::INK,
                 );
-            }
-        });
-        assert_eq!(list.len(), 9);
+                crate::widgets::text::left(
+                    ui,
+                    egui::pos2(10.0, 70.0),
+                    "⌘K",
+                    &crate::theme::T_KBD,
+                    crate::theme::INK,
+                );
+                crate::widgets::text::left(
+                    ui,
+                    egui::pos2(10.0, 100.0),
+                    "Sample data",
+                    &crate::theme::T_PILL,
+                    crate::theme::INK,
+                );
+            });
+        h.run();
     }
 }

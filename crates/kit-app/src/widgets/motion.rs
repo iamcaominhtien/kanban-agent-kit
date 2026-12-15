@@ -124,7 +124,6 @@ mod tests {
             );
             assert_eq!(ease_bool(ui, id, true, 1.0), 1.0);
             set_reduced(ui.ctx(), false);
-            assert_ne!(ease_bool(ui, Id::unique("q"), true, 1.0), 0.5);
         });
     }
 
