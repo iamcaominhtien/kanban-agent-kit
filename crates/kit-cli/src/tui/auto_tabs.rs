@@ -58,6 +58,17 @@ pub struct AutoState {
     pub preview_scroll: u16,
 }
 
+/// What the Auto tabs show that can change by itself (see `shown_state`).
+#[derive(PartialEq)]
+struct Shown {
+    last_run: Option<(String, String)>,
+    runs: usize,
+    items: usize,
+    pending: usize,
+    jobs_on: Vec<bool>,
+    jobs_running: Vec<bool>,
+}
+
 impl AutoState {
     pub fn new() -> AutoState {
         AutoState {
@@ -345,6 +356,25 @@ impl AutoState {
         self.invalidate();
     }
 
+    /// Everything the tab shows that can change by itself, to compare before and after a reload.
+    fn shown_state(&self, env: &kit_core::Env) -> Shown {
+        Shown {
+            last_run: self
+                .runs
+                .last()
+                .map(|r| (r.run_id.clone(), r.status.clone())),
+            runs: self.runs.len(),
+            items: self.items.len(),
+            pending: self.items.iter().filter(|i| i.status == "pending").count(),
+            jobs_on: self.jobs.iter().map(|j| j.enabled).collect(),
+            jobs_running: self
+                .jobs
+                .iter()
+                .map(|j| kit_core::jobexec::running(env, &j.id).is_some())
+                .collect(),
+        }
+    }
+
     /// Reread the job files, the history and the inbox about once a second. True when what is
     /// shown changed.
     pub fn tick(&mut self, env: &kit_core::Env) -> bool {
@@ -360,33 +390,9 @@ impl AutoState {
             }
             return false;
         }
-        let before = (
-            self.runs
-                .last()
-                .map(|r| (r.run_id.clone(), r.status.clone())),
-            self.runs.len(),
-            self.items.len(),
-            self.items.iter().filter(|i| i.status == "pending").count(),
-            self.jobs.iter().map(|j| j.enabled).collect::<Vec<_>>(),
-            self.jobs
-                .iter()
-                .map(|j| kit_core::jobexec::running(env, &j.id).is_some())
-                .collect::<Vec<_>>(),
-        );
+        let before = self.shown_state(env);
         self.reload(env);
-        let after = (
-            self.runs
-                .last()
-                .map(|r| (r.run_id.clone(), r.status.clone())),
-            self.runs.len(),
-            self.items.len(),
-            self.items.iter().filter(|i| i.status == "pending").count(),
-            self.jobs.iter().map(|j| j.enabled).collect::<Vec<_>>(),
-            self.jobs
-                .iter()
-                .map(|j| kit_core::jobexec::running(env, &j.id).is_some())
-                .collect::<Vec<_>>(),
-        );
+        let after = self.shown_state(env);
         before != after
     }
 
@@ -919,29 +925,9 @@ impl App {
             return;
         }
         let head = format!(" {} ", j.id);
-        let fill = (area.width as usize).saturating_sub(head.chars().count() + 3);
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw("\u{251c}\u{2500}"),
-                Span::styled(head, st_bold()),
-                Span::raw(format!("{}\u{2524}", "\u{2500}".repeat(fill))),
-            ])),
-            Rect {
-                x: area.x,
-                y: sep_y,
-                width: area.width,
-                height: 1,
-            },
-        );
-        let detail = Rect {
-            x: inner.x + 1,
-            y: sep_y + 1,
-            width: inner.width.saturating_sub(2),
-            height: inner.bottom().saturating_sub(sep_y + 1),
-        };
-        if detail.height == 0 || detail.width == 0 {
+        let Some(detail) = draw_rule_and_detail(f, area, inner, sep_y, head) else {
             return;
-        }
+        };
         let w = detail.width as usize;
         let mut lines: Vec<Line> = Vec::new();
         if let Some(on) = self.auto.job_switch.get(&j.id) {
@@ -1169,29 +1155,9 @@ impl App {
             return;
         }
         let head = format!(" #{} {} ", it.id, it.status);
-        let fill = (area.width as usize).saturating_sub(head.chars().count() + 3);
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw("\u{251c}\u{2500}"),
-                Span::styled(head, st_bold()),
-                Span::raw(format!("{}\u{2524}", "\u{2500}".repeat(fill))),
-            ])),
-            Rect {
-                x: area.x,
-                y: sep_y,
-                width: area.width,
-                height: 1,
-            },
-        );
-        let detail = Rect {
-            x: inner.x + 1,
-            y: sep_y + 1,
-            width: inner.width.saturating_sub(2),
-            height: inner.bottom().saturating_sub(sep_y + 1),
-        };
-        if detail.height == 0 || detail.width == 0 {
+        let Some(detail) = draw_rule_and_detail(f, area, inner, sep_y, head) else {
             return;
-        }
+        };
         let w = detail.width as usize;
         let mut lines: Vec<Line> = Vec::new();
         if let Some(a) = self.auto.inbox_acts.get(&it.id) {
@@ -1272,29 +1238,9 @@ impl App {
         }
         let id = rec["id"].as_str().unwrap_or("").to_string();
         let head = format!(" setup {id} {} ", rec["version"].as_str().unwrap_or(""));
-        let fill = (area.width as usize).saturating_sub(head.chars().count() + 3);
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw("\u{251c}\u{2500}"),
-                Span::styled(head, st_bold()),
-                Span::raw(format!("{}\u{2524}", "\u{2500}".repeat(fill))),
-            ])),
-            Rect {
-                x: area.x,
-                y: sep_y,
-                width: area.width,
-                height: 1,
-            },
-        );
-        let detail = Rect {
-            x: inner.x + 1,
-            y: sep_y + 1,
-            width: inner.width.saturating_sub(2),
-            height: inner.bottom().saturating_sub(sep_y + 1),
-        };
-        if detail.height == 0 || detail.width == 0 {
+        let Some(detail) = draw_rule_and_detail(f, area, inner, sep_y, head) else {
             return;
-        }
+        };
         let w = detail.width as usize;
         let mut lines: Vec<Line> = Vec::new();
         match self.auto.setup_staged(&id) {
