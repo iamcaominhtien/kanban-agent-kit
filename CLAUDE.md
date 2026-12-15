@@ -13,12 +13,13 @@ boards in `crates/kit-app/design/`). Research notes: `docs/research/`.
 cargo build                                                    # target/debug/kanban-kit
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --locked -- -D missing_docs -D clippy::missing_docs_in_private_items   # a doc on every item
 cargo test --workspace --locked
 python3 -m unittest discover -s tools -p 'test_*.py'           # the release tool
 ```
 
 Before a commit run `fmt`, `clippy` and the tests related to the change (`cargo test -p <crate>
---test <file>`, the Python tests when `tools/` changed), not the whole suite: CI runs all four on
+--test <file>`, the Python tests when `tools/` changed), not the whole suite: CI runs all five on
 Linux and macOS for every pull request. What to run for what changed:
 
 | Changed | Run |
@@ -51,10 +52,20 @@ need `python3`, `cargo` and `rustfmt`):
   cargo workspace of the edited files. It does not run `clippy --fix`.
   - Lints in the files Claude edited, in a `Cargo.toml`, or an out-of-date `Cargo.lock` go back to
     Claude through exit code 2 and stderr, to fix. Lints elsewhere are not sent.
-  - It runs only that command: CI's other steps (the format check and the tests) are not run by it.
+  - It runs only that command: CI's other steps (the format check, the doc lint and the tests) are
+    not run by it.
   - It needs a `Cargo.toml` in the project's root directory; Rust in a subfolder only gets the format hook.
 - Switch both off with `KANBAN_KIT_RUST_HOOKS=0`: export it before starting `claude`, or put it under
   `"env"` in `.claude/settings.local.json`. CI still runs every check in Commands.
+
+## Documenting
+
+Every function, method, type, field, variant, constant and module outside test code has a one-line
+`///` (`//!` for a module) of at most 100 characters that says what it is or does for the caller, not a
+copy of its name. CI enforces it with the doc lint in Commands; the Stop hook does not run that lint,
+so run it yourself before a commit that adds code. A doc comment on a `clap` type becomes `--help`
+text, so such a type without docs carries `#[allow(missing_docs, clippy::missing_docs_in_private_items)]`
+and a one-line reason instead.
 
 ## Rules that protect the user's machine
 

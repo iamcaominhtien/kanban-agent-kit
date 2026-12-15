@@ -5,11 +5,14 @@ use super::Sample;
 use crate::screens::session::{AgentRow, Detail, EventKind, EventPill};
 use crate::screens::sessions::{CostCell, Status};
 
+/// Fake data of the Session screen for --sample: the one session it shows.
 #[derive(Clone, Debug, Default)]
 pub struct Data {
+    /// The fake session 3f9a21, as the Session screen reads it.
     pub detail: Detail,
 }
 
+/// One fake agent row of the sample session, from its name, tokens and bar.
 fn agent(name: &str, tokens: u64, status: Status, start: f32, end: f32) -> AgentRow {
     AgentRow {
         key: name.into(),
@@ -22,6 +25,7 @@ fn agent(name: &str, tokens: u64, status: Status, start: f32, end: f32) -> Agent
     }
 }
 
+/// Fills the sample store with the fake session 3f9a21 for the Session screen.
 pub fn fill(sample: &mut Sample) {
     sample.session = Data {
         detail: Detail {

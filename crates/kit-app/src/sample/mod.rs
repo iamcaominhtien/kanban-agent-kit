@@ -20,19 +20,33 @@ pub mod usage;
 /// ticket adds fields to its own module's `Data` and fills it in its own `fill`; nothing here changes.
 #[derive(Clone, Debug, Default)]
 pub struct Sample {
+    /// Fake data for the Overview screen.
     pub overview: overview::Data,
+    /// Fake data for the Projects screen.
     pub projects: projects::Data,
+    /// Fake data for the Sessions screen.
     pub sessions: sessions::Data,
+    /// Fake data for the Session screen.
     pub session: session::Data,
+    /// Fake data for the Usage screen.
     pub usage: usage::Data,
+    /// Fake data for the loaded screen.
     pub loaded: loaded::Data,
+    /// Fake data for the context screen.
     pub context: context::Data,
+    /// Fake data for the insights screen.
     pub insights: insights::Data,
+    /// Fake data for the live screen.
     pub live: live::Data,
+    /// Fake data for the settings screen.
     pub settings: settings::Data,
+    /// Fake data for the states screen.
     pub states: states::Data,
+    /// Fake data for the palette screen.
     pub palette: palette::Data,
+    /// Fake data for the turnoff screen.
     pub turnoff: turnoff::Data,
+    /// Fake data for the airun screen.
     pub airun: airun::Data,
 }
 

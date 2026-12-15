@@ -8,12 +8,19 @@ use std::collections::BTreeMap;
 
 /// Price per million tokens, valid from `from` (YYYY-MM-DD) on. Matched by model-name prefix.
 pub struct Price {
+    /// Model-name prefix this row prices; the longest matching prefix wins.
     pub prefix: &'static str,
+    /// Sort key for rows of one prefix: the latest from on or before the day wins.
     pub from: &'static str,
+    /// Price of input tokens, in USD per million.
     pub input: f64,
+    /// Price of output tokens, in USD per million.
     pub output: f64,
+    /// Price of tokens read from the cache, in USD per million.
     pub cache_read: f64,
+    /// Price of 5-minute cache writes, in USD per million.
     pub cache_write_5m: f64,
+    /// Price of 1-hour cache writes, in USD per million.
     pub cache_write_1h: f64,
 }
 
@@ -142,14 +149,17 @@ pub fn price_for_in<'a>(table: &'a [Price], model: &str, day: &str) -> Option<&'
     rows.iter().rev().find(|p| p.from <= day).copied()
 }
 
+/// The price row for a model on a day (YYYY-MM-DD), or None when none matches.
 pub fn price_for(model: &str, day: &str) -> Option<&'static Price> {
     price_for_in(PRICES, model, day)
 }
 
 /// Where the rates of `PRICES` come from and the day they were read (shown with every estimate).
 pub const PRICE_TABLE_URL: &str = "https://platform.claude.com/docs/en/about-claude/pricing";
+/// The day the rates in PRICES were read, as YYYY-MM-DD.
 pub const PRICE_TABLE_DATE: &str = "2026-12-14";
 
+/// Estimated cost in USD of a model's tokens on a day; None when it has no price.
 pub fn estimate_usd(model: &str, day: &str, t: &ModelTotals) -> Option<f64> {
     let p = price_for(model, day)?;
     let m = 1_000_000.0;
@@ -166,6 +176,7 @@ pub fn estimate_usd(model: &str, day: &str, t: &ModelTotals) -> Option<f64> {
 /// What a screen prints for a session whose model is not in the price table (never 0).
 pub const NOT_PRICED: &str = "not priced";
 
+/// What a session cost, and where the number came from.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Cost {
     /// Why the number needs a word, when it does (a cost-state that went down).
@@ -174,22 +185,33 @@ pub struct Cost {
     /// For an estimate: the price table used (its vendor page) and the day it was read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_table: Option<&'static str>,
+    /// The day the price table was read, for an estimate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_table_date: Option<&'static str>,
+    /// The cost in USD; None when it is not known (see source).
     pub usd: Option<f64>,
     /// "cost-state", "estimate" (price table), "pending" (a running session), "unknown" (no price) or "no-usage".
     pub source: &'static str,
 }
 
+/// One session as the usage sessions view shows it: tokens, cost and state.
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionRow {
+    /// Id of the main session.
     pub session_id: String,
+    /// The folder under projects, an encoded path.
     pub project_dir: String,
+    /// Working folder recorded in the transcript, if any.
     pub cwd: Option<String>,
+    /// Timestamp of the first record, if any.
     pub first_ts: Option<String>,
+    /// Timestamp of the last record, if any.
     pub last_ts: Option<String>,
+    /// Claude Code version recorded in the transcript, if any.
     pub version: Option<String>,
+    /// Models with usage in the main transcript, sorted; a row whose main is gone lists its subagents'.
     pub models: Vec<String>,
+    /// The effort level used most often in the session, if recorded.
     pub effort: Option<String>,
     /// The main transcript plus its subagents.
     pub tokens: ModelTotals,
@@ -197,6 +219,7 @@ pub struct SessionRow {
     pub tokens_main: ModelTotals,
     /// Tokens of the first request: the start context, measured. None when not recorded.
     pub start_tokens: Option<u64>,
+    /// Cost in USD and its source: cost-state, estimate, pending, unknown or no-usage.
     pub cost: Cost,
     /// The main agent plus its subagent files.
     pub agents: usize,
@@ -222,13 +245,19 @@ pub struct SessionRow {
     pub started_at: Option<String>,
     /// None when the version did not record them (never shown as 0).
     pub lines_added: Option<u64>,
+    /// Lines removed, as the version recorded them; None when not recorded.
     pub lines_removed: Option<u64>,
+    /// How many times the context was compacted.
     pub compactions: u64,
+    /// True when the transcript file was deleted.
     pub deleted: bool,
+    /// True while the session is still being written.
     pub running: bool,
+    /// True when the session ran in a temporary or scratch folder.
     pub sandbox: bool,
 }
 
+/// All models of one main transcript, added together.
 fn main_total(e: &Entry) -> ModelTotals {
     let mut t = ModelTotals::default();
     for m in e.agg.models.values() {
@@ -318,10 +347,12 @@ fn session_start(a: &crate::transcript::SessionAgg) -> Option<String> {
         .or_else(|| a.first_ts.clone())
 }
 
+/// The earliest first timestamp among some transcript files.
 fn first_ts_of(files: &[&Entry]) -> Option<String> {
     files.iter().filter_map(|f| f.agg.first_ts.clone()).min()
 }
 
+/// True when written to within window_s seconds before now_iso and not ended.
 pub(crate) fn is_running(e: &Entry, now_iso: &str, window_s: i64) -> bool {
     !e.deleted
         && !e.agg.ends_with_cost_state
@@ -535,6 +566,7 @@ pub fn secs_between(a: &str, b: &str) -> Option<i64> {
     Some(epoch(b)? - epoch(a)?)
 }
 
+/// Unix seconds of a YYYY-MM-DDTHH:MM:SS prefix, read as UTC; None when unreadable.
 fn epoch(s: &str) -> Option<i64> {
     let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
     let (y, m, d, h, mi, se) = (
@@ -570,12 +602,17 @@ pub fn project_key(e: &Entry) -> String {
 /// Group tokens (main sessions and their subagents) by project / model / day, and by agent type.
 #[derive(Debug, Default, Serialize)]
 pub struct Totals {
+    /// Tokens per model.
     pub by_model: BTreeMap<String, ModelTotals>,
+    /// Tokens per local day, YYYY-MM-DD; a suspect date gets a label instead.
     pub by_day: BTreeMap<String, ModelTotals>,
+    /// Tokens per project.
     pub by_project: BTreeMap<String, ModelTotals>,
+    /// Tokens per agent type; the main agent is under main.
     pub by_agent: BTreeMap<String, ModelTotals>,
 }
 
+/// Token totals over all sessions read; nothing counts as running.
 pub fn totals(idx: &Index, include_sandbox: bool) -> Totals {
     // nothing is running at the end of time
     totals_at(idx, include_sandbox, "9999-12-31T00:00:00Z", 0)
@@ -677,21 +714,29 @@ pub fn totals_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i6
 /// and where it came from (`cost-state`, `estimate`, `pending`, `unknown`, or `mixed` when parts differ).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GroupCost {
+    /// The group's cost in USD; None when no part of it could be priced.
     pub cost_usd: Option<f64>,
+    /// Where the cost came from: one source, or mixed when they differ.
     pub cost_source: String,
     /// How many sessions (model-session pairs in a model group) of the group have no price: `cost_usd` leaves them out.
     pub unpriced: usize,
 }
 
+/// Running sum of the costs of one group while it is built.
 #[derive(Debug, Default)]
 struct Acc {
+    /// Sum of the priced parts, in USD.
     usd: f64,
+    /// True once one part had a price.
     priced: bool,
+    /// Number of parts whose cost is unknown.
     unpriced: usize,
+    /// Every source seen, so one source can be told from mixed.
     sources: std::collections::BTreeSet<&'static str>,
 }
 
 impl Acc {
+    /// Adds one part with its cost and its source.
     fn add(&mut self, usd: Option<f64>, source: &'static str) {
         if let Some(u) = usd {
             self.usd += u;
@@ -702,6 +747,7 @@ impl Acc {
         }
         self.sources.insert(source);
     }
+    /// Turns the running sum into a GroupCost.
     fn done(self) -> GroupCost {
         let cost_source = match self.sources.len() {
             0 => "unknown".to_string(),
@@ -716,14 +762,20 @@ impl Acc {
     }
 }
 
+/// Cost of each group shown by usage report.
 #[derive(Debug, Default)]
 pub struct CostTotals {
+    /// Cost per model.
     pub by_model: BTreeMap<String, GroupCost>,
+    /// Cost per local day.
     pub by_day: BTreeMap<String, GroupCost>,
+    /// Cost per project.
     pub by_project: BTreeMap<String, GroupCost>,
+    /// Cost per agent type.
     pub by_agent: BTreeMap<String, GroupCost>,
 }
 
+/// Calls keep for each model-day with tokens in files (synthetic skipped), priced or not.
 fn estimate_all<'a>(
     files: impl Iterator<Item = &'a Entry>,
     mut keep: impl FnMut(&str, &str, &ModelTotals),

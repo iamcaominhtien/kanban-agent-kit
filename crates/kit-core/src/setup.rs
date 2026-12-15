@@ -23,44 +23,66 @@ use crate::router::{self, Category, Destination};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
+/// Version of the setup record format this kit writes into the manifest.
 pub const RECORD_V: u64 = 1;
 
+/// One piece of a setup; each kind is written, and later removed, in its own way.
 #[derive(Clone, Debug)]
 pub enum Artifact {
+    /// A marked block of text in a personal Markdown file, placed by the router.
     Block {
         /// A router category: `personal-project`, `personal-all` or `exploratory`.
         dest: String,
+        /// The block's id, used to find the block again when it is updated or removed.
         id: String,
+        /// The text inside the block, without the markers.
         text: String,
     },
+    /// One line added to git's exclude file, so a file stays out of `git status`.
     Exclude {
+        /// The pattern to add; must be one non-empty line.
         line: String,
     },
     /// A new file inside the project (relative path), made by the kit and removed with it.
     File {
+        /// Where the file goes, relative to the project folder.
         path: String,
+        /// The whole text of the file.
         text: String,
     },
+    /// A marked region appended to a git hook, which starts the jobs bound to one git event.
     GitHook {
+        /// The git event whose hook gets the region, e.g. `post-commit` or `pre-push`.
         event: String,
     },
+    /// A job file that the setup writes under the jobs folder.
     Job {
+        /// The job to write, as read from the setup file.
         job: Box<JobSpec>,
     },
+    /// A note that a scheduled task exists where the kit cannot reach it; recorded, never created.
     ScheduleRecord {
+        /// The name of the scheduled task; must be a valid id.
         name: String,
+        /// Free text saying where the scheduled task lives; may be empty.
         note: String,
     },
 }
 
+/// A parsed setup file: its id, version, description and artifacts.
 #[derive(Clone, Debug)]
 pub struct SetupDef {
+    /// The setup's id, checked as a valid id.
     pub id: String,
+    /// Dotted numbers such as `1` or `1.2`.
     pub version: String,
+    /// One line saying what the setup does; empty if the file has none.
     pub description: String,
+    /// The pieces the setup installs, in the order of the file.
     pub artifacts: Vec<Artifact>,
 }
 
+/// Read a text field from a JSON object; the error names the artifact and the missing key.
 fn str_field(v: &Value, k: &str, what: &str) -> Result<String> {
     v.get(k)
         .and_then(Value::as_str)
@@ -72,6 +94,7 @@ fn str_field(v: &Value, k: &str, what: &str) -> Result<String> {
         })
 }
 
+/// Read one artifact from its JSON object, choosing the kind from its `kind` field.
 fn artifact_from(v: &Value) -> Result<Artifact> {
     let kind = str_field(v, "kind", "an artifact")?;
     match kind.as_str() {
@@ -133,6 +156,7 @@ pub fn read_setup_text(arg: &str) -> Result<String> {
 }
 
 impl SetupDef {
+    /// Parse setup text into a `SetupDef` and check it; a file never grants remote permission.
     pub fn parse(text: &str) -> Result<SetupDef> {
         let v: Value = serde_json::from_str(text)
             .map_err(|e| KitError::User(format!("invalid setup file: {e}")))?;
@@ -163,6 +187,7 @@ impl SetupDef {
         Ok(d)
     }
 
+    /// Check the whole setup: ids, version, categories, markers, paths and hook events.
     pub fn validate(&self) -> Result<()> {
         jobs::valid_id("setup id", &self.id)?;
         if self.version.is_empty()
@@ -246,8 +271,10 @@ impl SetupDef {
     }
 }
 
+/// What an install needs: the setup, the kit binary the hook lines run, and the options.
 #[derive(Clone, Debug)]
 pub struct SetupInstall {
+    /// The setup to install.
     pub def: SetupDef,
     /// Absolute path of the kanban-kit binary the hook lines run.
     pub binary: PathBuf,
@@ -257,19 +284,25 @@ pub struct SetupInstall {
     pub replace: bool,
 }
 
+/// What a removal needs: the id of the setup to remove.
 #[derive(Clone, Debug)]
 pub struct SetupRemove {
+    /// The id of the installed setup to remove.
     pub id: String,
 }
 
 // ---- marked regions -------------------------------------------------------
 
+/// How the marker lines of a region look.
 #[derive(Clone, Copy)]
 pub(crate) enum Style {
+    /// Markers as `<!-- ... -->` comments, for Markdown files.
     Html,
+    /// Markers as `# ...` lines, for shell scripts such as git hooks.
     Hash,
 }
 
+/// The begin or end marker line of a region, in the given style.
 pub(crate) fn marker(style: Style, edge: &str, setup: &str, what: &str, id: &str) -> String {
     match style {
         Style::Html => format!("<!-- kanban-kit:{edge} setup={setup} {what}={id} -->"),
@@ -277,6 +310,7 @@ pub(crate) fn marker(style: Style, edge: &str, setup: &str, what: &str, id: &str
     }
 }
 
+/// The line ending that most of a text uses: CRLF or LF.
 pub(crate) fn eol_of(text: &str) -> &'static str {
     let crlf = text.matches("\r\n").count();
     let lf = text.matches('\n').count() - crlf;
@@ -290,18 +324,25 @@ pub(crate) fn eol_of(text: &str) -> &'static str {
 /// Byte range of the region that starts at the begin marker line and ends after the end marker
 /// line (and its line break), plus the range of the body between them.
 pub(crate) struct Found {
+    /// Byte offset where the region starts, at its begin marker line.
     pub start: usize,
+    /// Byte offset just after the region's end marker line and its line break.
     pub end: usize,
+    /// Byte range of the text between the two marker lines.
     pub body: std::ops::Range<usize>,
 }
 
+/// What `find_region` found in a text.
 pub(crate) enum Look {
+    /// No region with these markers.
     None,
+    /// Exactly one region, with its position in the text.
     One(Found),
     /// Markers are not balanced or appear more than once: do not guess.
     Broken,
 }
 
+/// Find the one region with these begin and end markers; Broken when the markers are damaged.
 pub(crate) fn find_region(text: &str, begin: &str, end: &str) -> Look {
     let nb = text.matches(begin).count();
     let ne = text.matches(end).count();
@@ -366,6 +407,7 @@ pub(crate) fn only_kit_regions(text: &str, hash: bool) -> bool {
     !inside
 }
 
+/// The text with Windows line endings changed to `\n`.
 pub(crate) fn norm(s: &str) -> String {
     s.replace("\r\n", "\n")
 }
@@ -386,12 +428,15 @@ fn region_text(style: Style, setup: &str, what: &str, id: &str, body: &str, eol:
 
 /// What a region edit did, kept so that removal can undo exactly it.
 pub(crate) struct Added {
+    /// The whole file text after the edit.
     pub text: String,
     /// The text put before the region (a line break the file lacked, a blank line).
     pub prefix: String,
+    /// Hash of the region body as written, to detect a later edit by the user.
     pub body_sha: String,
 }
 
+/// Put a marked region into a text: replace an earlier one, or add it at the end or before `exit`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_region(
     text: &str,
@@ -468,14 +513,19 @@ pub(crate) fn add_region(
     })
 }
 
+/// The result of removing a region from a text.
 pub(crate) enum Removed {
+    /// The region is gone; carries the new text of the file.
     Done(String),
     /// The text between the markers is not what the kit wrote.
     Edited,
+    /// No region with these markers: nothing to remove.
     Missing,
+    /// The markers are damaged, so nothing was removed.
     Broken,
 }
 
+/// Remove a region only if its body still matches the hash the kit recorded.
 pub(crate) fn remove_region(
     text: &str,
     style: Style,
@@ -509,6 +559,7 @@ pub(crate) fn remove_region(
 
 // ---- manifest records ----------------------------------------------------------
 
+/// The manifest's JSON value, loaded for editing and backed up before any write.
 pub(crate) fn manifest_value<'a, 'b>(docs: &'b mut Docs<'a>) -> Result<&'b mut Value> {
     let mp = docs.env.manifest();
     // backed up like any file the kit changes: the error messages send the user there
@@ -516,6 +567,7 @@ pub(crate) fn manifest_value<'a, 'b>(docs: &'b mut Docs<'a>) -> Result<&'b mut V
     Ok(&mut d.value)
 }
 
+/// The setup records in the manifest; an error if the manifest was written by a newer kit.
 pub fn records(docs: &mut Docs) -> Result<Vec<Value>> {
     let env = docs.env;
     let mp = env.manifest();
@@ -543,6 +595,7 @@ pub fn records(docs: &mut Docs) -> Result<Vec<Value>> {
     }
 }
 
+/// Replace the setup records in the manifest; an empty list removes the key.
 pub(crate) fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     let v = manifest_value(docs)?;
     let obj = v.as_object_mut().expect("manifest is an object");
@@ -610,10 +663,12 @@ pub fn journal_dir(env: &Env) -> PathBuf {
     jobs::state_root(env).join("journal")
 }
 
+/// The journal file of setup `id`, in the kit's state folder.
 pub fn journal_path(env: &Env, id: &str) -> PathBuf {
     journal_dir(env).join(format!("{id}.json"))
 }
 
+/// A setup's journal, or None when there is no readable one.
 fn read_journal(env: &Env, id: &str) -> Option<Value> {
     let t = std::fs::read_to_string(journal_path(env, id)).ok()?;
     serde_json::from_str(&t).ok()
@@ -711,6 +766,7 @@ pub fn unfinished(env: &Env) -> Vec<(String, String)> {
 
 // ---- install ------------------------------------------------------------------
 
+/// Quote a path for a shell command line, unless it needs no quotes.
 fn shell_arg(p: &Path) -> String {
     let s = crate::paths::for_shell(p);
     if !s.is_empty()
@@ -769,6 +825,7 @@ fn refuse_symlinked_folders(top: &Path, full: &Path) -> Result<()> {
     Ok(())
 }
 
+/// True for a relative path inside the project that does not go up or into `.git`.
 fn rel_ok(rel: &str) -> bool {
     let p = Path::new(rel);
     !rel.is_empty()
@@ -820,6 +877,7 @@ fn edited_regions(docs: &mut Docs, rec: &Value, journal: Option<&Value>) -> Vec<
     out
 }
 
+/// Plan the install of a setup: write its artifacts, record it; an update replaces the old one.
 pub fn install(
     docs: &mut Docs,
     i: &SetupInstall,
@@ -1403,6 +1461,7 @@ fn inherit_flags(prior: &Value, art_recs: &mut [Value]) {
     }
 }
 
+/// Add one line to a git exclude file unless it is already there, and record what was added.
 pub(crate) fn add_exclude(
     docs: &mut Docs,
     setup: &str,
@@ -1455,6 +1514,7 @@ pub(crate) fn add_exclude(
 
 // ---- remove -------------------------------------------------------------------
 
+/// Plan the removal of an installed setup, or of an install that was never finished.
 pub fn uninstall(
     docs: &mut Docs,
     r: &SetupRemove,
@@ -1536,6 +1596,7 @@ pub(crate) fn drop_job_state(docs: &mut Docs, id: &str, notes: &mut Vec<String>)
     }
 }
 
+/// Note a path that a removal left in place, with the reason.
 fn keep(kept: &mut Vec<Kept>, path: &str, why: String) {
     kept.push(Kept {
         path: PathBuf::from(path),
@@ -1752,6 +1813,7 @@ pub(crate) fn drop_exclude(
     }
 }
 
+/// Undo one installed setup, last artifact first; what no longer matches is kept and reported.
 fn remove_one(
     docs: &mut Docs,
     recs: &mut Vec<Value>,

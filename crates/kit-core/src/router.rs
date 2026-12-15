@@ -33,6 +33,7 @@ pub enum Category {
 }
 
 impl Category {
+    /// Every category, in declaration order.
     pub const ALL: [Category; 7] = [
         Category::TeamWide,
         Category::CodeArea,
@@ -42,6 +43,7 @@ impl Category {
         Category::PersonalAll,
         Category::Exploratory,
     ];
+    /// The category's name as text, such as `team-wide`.
     pub fn as_str(&self) -> &'static str {
         match self {
             Category::TeamWide => "team-wide",
@@ -53,6 +55,7 @@ impl Category {
             Category::Exploratory => "exploratory",
         }
     }
+    /// Reads a category from its name; an unknown name is an error that lists them.
     pub fn parse(s: &str) -> Result<Category> {
         Category::ALL
             .iter()
@@ -77,19 +80,29 @@ pub enum Destination {
     /// A marked block in this untracked file. `exclude` is `(exclude file, line)` to add first
     /// when git would otherwise show the file as untracked.
     Block {
+        /// The file the marked block is written into.
         file: PathBuf,
+        /// The exclude file and the line to add to it, when git would show the file as new.
         exclude: Option<(PathBuf, String)>,
     },
     /// The kit does not write: show the text and say where the user could put it.
+    // The fields are named in the variant's doc; a doc line on each would force a line break.
+    #[allow(missing_docs)]
     Suggestion { place: String },
     /// No safe place on this layout; nothing is written.
+    // The fields are named in the variant's doc; a doc line on each would force a line break.
+    #[allow(missing_docs)]
     Unsupported { why: String },
 }
 
+/// Where one lesson goes: its category, layout, destination and reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
+    /// The category the lesson was routed as.
     pub category: Category,
+    /// How the project is laid out in git.
     pub layout: Layout,
+    /// Where the lesson is written, or why it cannot be.
     pub destination: Destination,
     /// One line the user can read: where and why.
     pub why: String,
@@ -106,6 +119,7 @@ impl Route {
     }
 }
 
+/// The git layout of the project, which decides which places are safe.
 pub fn layout_of(env: &Env) -> Layout {
     gitx::layout(&env.project_top, &env.project_main)
 }
@@ -214,10 +228,12 @@ fn personal_area(env: &Env, layout: Layout, area: Option<&str>) -> Result<Destin
     Ok(Destination::Block { file, exclude })
 }
 
+/// Routes a lesson that needs no code area.
 pub fn route(env: &Env, category: Category) -> Result<Route> {
     route_area(env, category, None)
 }
 
+/// Routes a lesson; a code-area lesson also needs the folder it is about.
 pub fn route_area(env: &Env, category: Category, area: Option<&str>) -> Result<Route> {
     let layout = layout_of(env);
     let (destination, why) = match category {

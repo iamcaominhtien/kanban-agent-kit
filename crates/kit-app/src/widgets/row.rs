@@ -5,9 +5,12 @@ use super::record::{self, Element};
 use crate::theme;
 use egui::{Id, Rect, Response, Sense, Ui};
 
+/// Height of a row in points.
 pub const HEIGHT: f32 = 48.0;
+/// Height of a tight row in points.
 pub const HEIGHT_TIGHT: f32 = 26.0;
 
+/// Draws a row's hover fill and, unless `last`, its bottom line in `rect`; returns the response.
 pub fn draw(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,

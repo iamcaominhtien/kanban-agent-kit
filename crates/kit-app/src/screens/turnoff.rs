@@ -20,6 +20,7 @@ use egui::{Align2, Context, Pos2, Rect, Ui, Vec2};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The 15 px monospace style of the command line in the dialog.
 const MONO15: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 15.0,
@@ -27,6 +28,7 @@ const MONO15: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// The 13 px monospace style of the scope path, on a 24 px line.
 const MONO13_24: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 13.0,
@@ -34,6 +36,7 @@ const MONO13_24: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// The 13 px monospace style of the backup folder, on a 20 px line.
 const MONO13: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 13.0,
@@ -41,6 +44,7 @@ const MONO13: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// The 12 px monospace style of the diff lines, on a 19 px line.
 const DIFF: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 12.0,
@@ -65,6 +69,7 @@ fn pick(style: TextStyle, s: &str) -> TextStyle {
 /// The widths of the two buttons on the board (padding 16 and the label as Chrome sets it; egui
 /// sets the same labels a few px narrower).
 pub const CANCEL_W: f32 = 62.81;
+/// The width in px of the confirm button of the dialog.
 pub const CONFIRM_W: f32 = 122.39;
 
 /// The diff area of the board: 13 lines of 19 px from 206 px below the dialog's text origin.
@@ -82,6 +87,7 @@ pub fn scope_flag(scope: &str) -> Option<&'static str> {
     }
 }
 
+/// The label of a scope flag in the scope pill: User for user, else Project.
 fn scope_label(flag: &str) -> &'static str {
     if flag == "user" {
         "User"
@@ -90,18 +96,22 @@ fn scope_label(flag: &str) -> &'static str {
     }
 }
 
+/// The key that names a row by its kind, name and scope; the off list uses it.
 fn key_of(r: &Row) -> String {
     format!("{}:{}:{}", r.kind, r.name, r.scope)
 }
 
+/// The egui id under which the row of the open dialog is kept.
 fn target_id() -> egui::Id {
     egui::Id::unique("turnoff-target")
 }
 
+/// The egui id under which the preview and the outcome of the dialog are kept.
 fn run_id() -> egui::Id {
     egui::Id::unique("turnoff-run")
 }
 
+/// The egui id under which the items turned off in this run are kept.
 fn off_id() -> egui::Id {
     egui::Id::unique("turnoff-off")
 }
@@ -109,7 +119,9 @@ fn off_id() -> egui::Id {
 /// An item that was turned off in this run of the app, with the backup the command made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Off {
+    /// The row key: kind, name and scope joined with colons.
     pub key: String,
+    /// The backup copies that the command made for the write.
     pub backups: Vec<String>,
 }
 
@@ -118,6 +130,7 @@ pub fn forget_offs(ctx: &Context) {
     ctx.data_mut(|d| d.remove_temp::<Vec<Off>>(off_id()));
 }
 
+/// The items turned off since the list was last read.
 pub fn offs(ctx: &Context) -> Vec<Off> {
     ctx.data(|d| d.get_temp::<Vec<Off>>(off_id()))
         .unwrap_or_default()
@@ -143,6 +156,7 @@ pub fn target(ctx: &Context) -> Option<Row> {
     ctx.data(|d| d.get_temp::<Row>(target_id()))
 }
 
+/// Closes the dialog and forgets its row and run; goes back to the route before it.
 fn close(ctx: &Context, st: &mut State) {
     ctx.data_mut(|d| {
         d.remove_temp::<Row>(target_id());
@@ -280,7 +294,9 @@ fn sample_preview(st: &State, row: &Row) -> Preview {
 /// What the dialog keeps between frames: the preview of one row and the outcome of the confirm.
 #[derive(Clone)]
 struct Run {
+    /// The key of the row that the preview is for.
     key: String,
+    /// The preview of the command, or the sentence that says why it did not run.
     preview: Result<Preview, String>,
     /// Set by a confirm that failed: shown instead of the notes, the dialog stays open.
     write_error: Option<String>,
@@ -299,6 +315,7 @@ impl Default for Run {
     }
 }
 
+/// The preview of the row, from the sample or a dry run; kept until the dialog closes.
 fn run_for(ctx: &Context, st: &State, row: &Row, flag: Option<&str>) -> Run {
     let key = key_of(row);
     if let Some(r) = ctx
@@ -432,6 +449,7 @@ pub fn command_text(row: &Row, flag: &str) -> String {
     s
 }
 
+/// Adds the element to the recording of the screen, when a recording is running.
 fn rec(e: Element) {
     if record::active() {
         record::push(e);
@@ -463,6 +481,7 @@ fn flow(ui: &Ui, s: &str, style: &TextStyle, first: f32, max: f32) -> Vec<String
     lines
 }
 
+/// Draws the loaded screen, then the Turn off dialog over it when a row is chosen.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let d = data::data_for(ui, st);
     loaded::draw(ui, st, content, &d);
@@ -866,6 +885,7 @@ fn body(
     }
 }
 
+/// The backup folder in the home folder, with a trailing slash; shown when no backup was made yet.
 fn backup_dir() -> String {
     kit_core::paths::home_dir().map_or_else(
         || "~/.claude/backups/kanban-kit/".to_string(),

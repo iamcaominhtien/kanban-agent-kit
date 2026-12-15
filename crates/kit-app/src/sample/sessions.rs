@@ -6,12 +6,16 @@
 use super::Sample;
 use crate::screens::sessions::{CostCell, Extra, Row, Status};
 
+/// Fake data of the Sessions screen for --sample: its table rows and extra totals.
 #[derive(Clone, Debug, Default)]
 pub struct Data {
+    /// The six fake rows the table shows.
     pub rows: Vec<Row>,
+    /// Fake totals of the sessions of the week that the table does not list.
     pub extra: Extra,
 }
 
+/// One fake row of the sample table; n sets its place in the order, 0 being the newest.
 #[allow(clippy::too_many_arguments)]
 fn row(
     n: i64,
@@ -45,6 +49,7 @@ fn row(
     }
 }
 
+/// Fills the sample store with the fake Sessions table: its rows and the extra totals.
 pub fn fill(sample: &mut Sample) {
     use CostCell::*;
     sample.sessions = Data {

@@ -21,21 +21,31 @@ use std::sync::Arc;
 pub mod real;
 
 // ---- the board's grid (spec/Projects.md) ----
+/// Left and right padding of the screen, in px.
 const PAD: f32 = 24.0;
+/// Space between two cards, in px, across and down.
 const GAP: f32 = 16.0;
 /// A card is 278.5 px high: two rows fill the board exactly.
 pub const CARD_H: f32 = 278.5;
 /// Inner padding of a card: 2 px border and 20 px of padding on the left, 18 on top.
 const CARD_X: f32 = 22.0;
+/// Top padding of a card, in px: where its header row starts.
 const CARD_Y: f32 = 18.0;
 /// Top of the stats (number, cost, sessions) with and without the worktrees block.
 const STATS_Y_WORKTREES: f32 = 57.63;
+/// Top of the stats row in a card with no worktrees block, in px from the card top.
 const STATS_Y_PLAIN: f32 = 99.25;
+/// Top of the worktrees label in a card, in px from the card top.
 const WORKTREES_Y: f32 = 137.25;
+/// Top of the row of worktree chips in a card, in px from the card top.
 const CHIPS_Y: f32 = 176.88;
+/// Top of the token share label in a card, in px from the card top.
 const SHARE_Y: f32 = 220.5;
+/// Top of the token share bar in a card, in px from the card top.
 const BAR_Y: f32 = 244.5;
+/// Height of a worktree chip, in px.
 const CHIP_H: f32 = 28.0;
+/// Space between two worktree chips, in px.
 const CHIP_GAP: f32 = 6.0;
 
 /// `.fill { animation: nb-grow .8s cubic-bezier(.2,.8,.2,1) both }`: the share bar grows.
@@ -51,6 +61,7 @@ const ICONS: [&str; 6] = [
     "nav-folder",
 ];
 
+/// The background colour of each card by its position: the six colours of the board.
 fn fills() -> [Color32; 6] {
     [
         theme::BUTTER,
@@ -62,16 +73,19 @@ fn fills() -> [Color32; 6] {
     ]
 }
 
+/// Text style of the big token count on a card: the theme's big text at 36 px.
 const T_BIG_36: TextStyle = TextStyle {
     size: 36.0,
     line: 44.0,
     ..theme::T_BIG
 };
+/// Text style of a card's project name: the mono text at 15 px.
 const T_MONO_15: TextStyle = TextStyle {
     size: 15.0,
     line: 24.0,
     ..theme::T_MONO
 };
+/// Text style of a card's cost pill: the number text at 16 px.
 const T_COST: TextStyle = TextStyle {
     size: 16.0,
     line: 20.0,
@@ -82,6 +96,7 @@ const T_COST: TextStyle = TextStyle {
 /// What a click on the screen asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    /// No action: nothing was clicked.
     None,
     /// Open Sessions filtered to this project: its name, or its folder when another project has
     /// the same name.
@@ -114,6 +129,7 @@ fn tokens_text(p: &Project) -> String {
     }
 }
 
+/// The cost pill text of a card: the price, marked when it is an estimate or unpriced.
 fn cost_text(p: &Project) -> String {
     // `đang tính` only while no session of the project has finished
     let finished = p.sessions.saturating_sub(p.running);
@@ -129,6 +145,7 @@ fn cost_text(p: &Project) -> String {
     }
 }
 
+/// The line under the screen title: the project, session and token totals.
 pub fn subtitle(d: &Data) -> String {
     if d.projects.is_empty() {
         return "Chưa có dự án nào".to_string();
@@ -171,6 +188,7 @@ fn label(ui: &Ui, pos: Pos2, box_w: f32, s: &str, style: &TextStyle) {
 /// How often real data is read again, in seconds.
 const RELOAD_SECONDS: f64 = 10.0;
 
+/// The settings one read depends on; a change of any of them starts a new read.
 type Key = (
     Option<std::path::PathBuf>,
     Option<std::path::PathBuf>,
@@ -178,11 +196,16 @@ type Key = (
     bool,
 );
 
+/// Cached data of the screen and the state of its background reads.
 #[derive(Default)]
 struct Loader {
+    /// The settings the cached data was read with.
     key: Option<Key>,
+    /// The last data read, shown until a newer read replaces it.
     data: Option<Arc<Data>>,
+    /// Screen time, in seconds, when the last read started.
     started: f64,
+    /// True while a background read runs, so that no second one starts.
     reading: bool,
 }
 
@@ -239,6 +262,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
 
 // ---- screen ----
 
+/// Draws the Projects screen in `content` and applies what a click on it asked for.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let data = data_for(ui, st);
     match draw(ui, &data, content) {
@@ -552,6 +576,7 @@ fn record_share(track: Rect, frac: f32) {
     );
 }
 
+/// Width of a chip showing `s`: its text and padding, rounded to whole px.
 fn chip_width(ui: &Ui, s: &str) -> f32 {
     (text::width(ui, s, &theme::T_CHIP) + 2.0 * (12.0 + theme::BORDER_THIN.floor())).round()
 }
@@ -588,6 +613,7 @@ fn worktree_chips(ui: &Ui, p: &Project, pos: Pos2, max_w: f32) {
     }
 }
 
+/// Draws one chip with the text `s` at `pos`: a worktree name or the `+N` count.
 fn chip(ui: &Ui, pos: Pos2, s: &str) {
     let r = Rect::from_min_size(pos, vec2(chip_width(ui, s), CHIP_H));
     paint_box(
@@ -617,6 +643,7 @@ fn chip(ui: &Ui, pos: Pos2, s: &str) {
 
 // ---- empty states ----
 
+/// What the Projects screen shows in place of the cards when there is no card to show.
 enum Empty<'a> {
     /// No session at all: the "Dự án trống" card of the States board.
     NoSessions,

@@ -1,4 +1,6 @@
+//! The icon and sticker files compiled into the app, as name and bytes pairs.
 // Generated from assets/icons and assets/stickers (see icons.rs). A file that is missing is a compile error.
+/// Every icon and sticker file, by name, with its bytes.
 pub const TABLE: &[(&str, &[u8])] = &[
     (
         "action-compare",

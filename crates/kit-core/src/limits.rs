@@ -9,18 +9,26 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// The model families a limit can name. Any other model counts as `other`.
 pub const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+/// Minutes before a stuck subagent slot expires, when the file sets no value.
 pub const DEFAULT_STALE_MINUTES: u64 = 60;
+/// The highest count a total or per-family limit may be set to (not stale minutes).
 const MAX_LIMIT: u64 = 100;
 
+/// The parallel-subagent limits from `limits.json`; a missing value means no limit.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Limits {
+    /// Most subagents running at once across all models, or `None` for no total.
     pub total: Option<u32>,
+    /// Most subagents running at once per model family, keyed by family name.
     pub models: BTreeMap<String, u32>,
+    /// Minutes before a stuck slot expires, or `None` for the default.
     pub stale_minutes: Option<u64>,
 }
 
 impl Limits {
+    /// The example set from --recommended and the TUI r key: 6 in total, 2 opus, 4 sonnet, 8 haiku.
     pub fn recommended() -> Limits {
         Limits {
             total: Some(6),
@@ -32,10 +40,12 @@ impl Limits {
         }
     }
 
+    /// Minutes before a stuck slot expires: the set value, or the default.
     pub fn stale(&self) -> u64 {
         self.stale_minutes.unwrap_or(DEFAULT_STALE_MINUTES)
     }
 
+    /// Checks that the families are known and the numbers are in range; returns the first problem.
     pub fn validate(&self) -> Result<(), String> {
         for (k, v) in &self.models {
             if !FAMILIES.contains(&k.as_str()) {
@@ -60,6 +70,7 @@ impl Limits {
         Ok(())
     }
 
+    /// Writes the limits as the pretty JSON stored in `limits.json`, with a final newline.
     pub fn to_json(&self) -> String {
         let mut m = Map::new();
         m.insert("version".into(), json!(1));
@@ -115,9 +126,11 @@ impl Limits {
     }
 }
 
+/// The kanban-kit folder inside a home folder.
 pub fn kit_dir(home: &Path) -> PathBuf {
     home.join(".claude/kanban-kit")
 }
+/// The user's `limits.json`, inside the kit folder of `home`.
 pub fn limits_path(home: &Path) -> PathBuf {
     kit_dir(home).join("limits.json")
 }
@@ -145,10 +158,12 @@ pub fn find_project_limits(start: &Path, home: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The folder where the hook keeps one state file per session.
 pub fn state_dir(home: &Path) -> PathBuf {
     kit_dir(home).join("agents")
 }
 
+/// True if the id is short and has only letters, digits, `-` and `_`, so it is safe in a file name.
 pub fn valid_session_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 128
@@ -175,17 +190,22 @@ pub fn family(raw: &str) -> &'static str {
 
 // ---- the hook --------------------------------------------------------------------------
 
+/// What the hook needs from its surroundings: the home folder, the project and the time.
 pub struct HookCtx {
+    /// The user's home folder, where the limit and state files live.
     pub home: PathBuf,
     /// Project folder (CLAUDE_PROJECT_DIR), used when the event has no `cwd`.
     pub project_dir: Option<PathBuf>,
+    /// The subagent model from `CLAUDE_CODE_SUBAGENT_MODEL`, if it is set.
     pub env_model: Option<String>,
+    /// True when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is `1`, so that model beats the agent's own.
     pub env_force: bool,
     /// Seconds since the epoch.
     pub now: u64,
 }
 
 impl HookCtx {
+    /// Builds the context from the running hook's environment; `None` if there is no home folder.
     pub fn from_process() -> Option<HookCtx> {
         let home = crate::paths::home_dir()?;
         Some(HookCtx {
@@ -201,14 +221,20 @@ impl HookCtx {
     }
 }
 
+/// One running subagent counted against the limits.
 #[derive(Clone, Debug, Default)]
 struct Slot {
+    /// Model family of the subagent, as `family` reports it.
     family: String,
+    /// The model name Claude Code reported, shortened for display.
     raw: String,
+    /// The id Claude Code gave the agent once it started, if it is known yet.
     agent_id: Option<String>,
+    /// When the slot was taken, in seconds since the epoch.
     t: u64,
 }
 
+/// Appends one line to `hook.log`, moving the file aside once it passes 1 MB.
 fn log(ctx: &HookCtx, msg: &str) {
     let dir = kit_dir(&ctx.home);
     if fs::create_dir_all(&dir).is_err() {
@@ -230,6 +256,7 @@ fn log(ctx: &HookCtx, msg: &str) {
 /// Agents whose SubagentStop came before their PostToolUse bound the id: id -> time.
 type Stopped = BTreeMap<String, u64>;
 
+/// Reads a session's state file: its running slots and the agents that already stopped.
 fn load_state(path: &Path) -> (BTreeMap<String, Slot>, Stopped) {
     let Ok(text) = fs::read_to_string(path) else {
         return Default::default();
@@ -260,6 +287,7 @@ fn load_state(path: &Path) -> (BTreeMap<String, Slot>, Stopped) {
     (out, stopped)
 }
 
+/// Writes a session's state file through a temporary file, then renames it into place.
 fn save_state(
     path: &Path,
     slots: &BTreeMap<String, Slot>,
@@ -282,14 +310,17 @@ fn save_state(
     fs::rename(&tmp, path)
 }
 
+/// Makes a file readable and writable by its owner only.
 #[cfg(unix)]
 fn set_private(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o600));
 }
+/// Makes a file readable and writable by its owner only; a no-op off Unix.
 #[cfg(not(unix))]
 fn set_private(_: &Path) {}
 
+/// True if the path is a real folder, not a symlink or a file.
 fn is_plain_dir(p: &Path) -> bool {
     fs::symlink_metadata(p)
         .map(|m| m.is_dir() && !m.file_type().is_symlink())
@@ -321,6 +352,7 @@ fn with_lock<T>(dir: &Path, f: impl FnOnce() -> T) -> Option<T> {
     None
 }
 
+/// The model set in the agent file called `name`, looked up in the project, then at home.
 fn agent_file_model(ctx: &HookCtx, cwd: Option<&Path>, name: &str) -> Option<String> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(c) = ctx.project_dir.as_deref().or(cwd) {
@@ -383,6 +415,7 @@ fn effective_model(ctx: &HookCtx, v: &Value) -> String {
     v["model"].as_str().unwrap_or("").to_string()
 }
 
+/// The JSON answer that makes Claude Code refuse a subagent, with `reason` shown to Claude.
 fn deny(reason: &str) -> String {
     json!({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
@@ -392,6 +425,7 @@ fn deny(reason: &str) -> String {
     .to_string()
 }
 
+/// Drops control characters and keeps at most 64 characters of a model name.
 fn shorten(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(64).collect()
 }
@@ -618,6 +652,7 @@ pub fn handle(ctx: &HookCtx, input: &str) -> Option<String> {
     }
 }
 
+/// Drops slots older than the stale limit, and slots dated in the future.
 fn expire(slots: &mut BTreeMap<String, Slot>, now: u64, stale_minutes: u64) {
     let max = stale_minutes * 60;
     // A slot from the future (the clock went back) counts as expired.

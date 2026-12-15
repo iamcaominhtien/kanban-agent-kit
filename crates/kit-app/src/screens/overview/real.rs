@@ -23,11 +23,13 @@ pub struct Sources {
     pub limit_file: Option<PathBuf>,
     /// The loaded items, to count what is loaded and unused; None when they cannot be read.
     pub items: Option<Vec<kit_core::Item>>,
+    /// Whether the sessions of the sandbox folder count in the numbers.
     pub include_sandbox: bool,
     /// Seconds since the epoch.
     pub now: i64,
 }
 
+/// The saved index file for a projects folder: the well-known name for the default one.
 fn default_index_path(home: &std::path::Path, root: &std::path::Path) -> PathBuf {
     // the same naming as `kanban-kit usage`: the default folder keeps the well-known file name
     let key = Index::root_key(root);
@@ -42,6 +44,7 @@ fn default_index_path(home: &std::path::Path, root: &std::path::Path) -> PathBuf
 }
 
 impl Sources {
+    /// The sources the app reads, from its flags and the home folder.
     pub fn from_state(st: &State) -> Sources {
         // without a HOME nothing is read or written under a made-up folder: the CLI stops with an
         // error there, the screen shows the empty state
@@ -78,6 +81,7 @@ impl Sources {
     }
 }
 
+/// The overview's real data for the state, read now.
 pub fn load(st: &State) -> Data {
     load_from(&Sources::from_state(st))
 }
@@ -105,11 +109,13 @@ pub fn load_from(src: &Sources) -> Data {
     week_from_index(&idx, src)
 }
 
+/// The YYYY-MM-DD date k days after day; None when day is not shaped like YYYY-MM-DD.
 fn add_days(day: &str, k: i64) -> Option<String> {
     let t = timeutil::parse_iso(&format!("{day}T12:00:00Z"))?;
     Some(timeutil::day(t + k * 86400))
 }
 
+/// True when `s` has the shape `YYYY-MM-DD`; the day itself is not checked.
 fn is_date(s: &str) -> bool {
     s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-'
 }
@@ -123,11 +129,13 @@ fn weekday_label(day: &str) -> String {
     }
 }
 
+/// The day and month numbers of a `YYYY-MM-DD` date; 0 when they are missing.
 fn md(day: &str) -> (u32, u32) {
     let n = |r: std::ops::Range<usize>| day.get(r).and_then(|s| s.parse().ok()).unwrap_or(0);
     (n(8..10), n(5..7))
 }
 
+/// The icon of an agent kind, from the words in its name; `agent-main` by default.
 fn agent_icon(kind: &str) -> &'static str {
     let k = kind.to_lowercase();
     if k.contains("tester-writer") {

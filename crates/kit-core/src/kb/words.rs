@@ -22,6 +22,7 @@ pub trait Word: Sized + Copy + 'static {
     }
 }
 
+/// Declares a closed set of words: an enum and its Word impl, from name and text pairs.
 macro_rules! words {
     ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$meta])*

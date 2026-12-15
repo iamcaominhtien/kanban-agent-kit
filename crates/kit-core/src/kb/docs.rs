@@ -14,6 +14,7 @@ use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
 use std::io::Read;
 
+/// Refuses a flag the command does not take, and names the ones it takes.
 fn check(a: &Args, known: &[&str]) -> Result<()> {
     match a.unknown(known) {
         Some(f) => Err(KitError::User(format!(
@@ -24,6 +25,7 @@ fn check(a: &Args, known: &[&str]) -> Result<()> {
     }
 }
 
+/// Whether a word has the shape of a board id: 36 characters with four dashes.
 fn looks_like_id(w: &str) -> bool {
     w.len() == 36 && w.chars().filter(|c| *c == '-').count() == 4
 }
@@ -176,6 +178,7 @@ pub fn read(cx: &Cx, a: &Args) -> Result<Outcome> {
     Ok(Outcome::lines(lines))
 }
 
+/// The one-line answer for a page that was written: its id, version, title and changes.
 fn page_line(v: &Value, what: &str) -> Outcome {
     let id = v
         .get("id")
@@ -212,6 +215,7 @@ fn page_line(v: &Value, what: &str) -> Outcome {
     }
 }
 
+/// Sends a docs_write call, or says what it would send with --dry-run.
 fn call(cx: &Cx, m: Map<String, Value>, a: &Args, what: &str) -> Result<Outcome> {
     if a.has("dry-run") {
         return Ok(Outcome::text(format!(
@@ -223,6 +227,7 @@ fn call(cx: &Cx, m: Map<String, Value>, a: &Args, what: &str) -> Result<Outcome>
     Ok(page_line(&v, what))
 }
 
+/// The text of a command: --text or --body, else the words after the verb or a --file.
 fn body(a: &Args, from: usize, what: &str, stdin: &mut dyn Read) -> Result<String> {
     if let Some(t) = a.get("text").or_else(|| a.get("body")) {
         return Ok(t.to_string());
@@ -280,6 +285,7 @@ fn verify_kept(cx: &Cx, id: &str, written: &str) -> Result<()> {
     Ok(())
 }
 
+/// The flags every docs write command takes.
 const COMMON: &[&str] = &["project", "dry-run", "json", "full"];
 
 /// `doc VERB ...` where VERB writes; the verbs of reading are in [`read`].
@@ -510,6 +516,7 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
     }
 }
 
+/// Builds a JSON object from key and value pairs.
 fn obj(pairs: &[(&str, Value)]) -> Map<String, Value> {
     pairs
         .iter()

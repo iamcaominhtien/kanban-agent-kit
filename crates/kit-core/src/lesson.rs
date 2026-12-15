@@ -17,12 +17,15 @@ use std::path::PathBuf;
 /// The marker owner for lessons (the `setup=` field of the markers).
 pub const OWNER: &str = "inbox";
 
+/// The marker id of the lesson written from proposal item, as item-N.
 pub fn block_id(item: u64) -> String {
     format!("item-{item}")
 }
 
+/// What to write for one approved proposal: the proposal and the time to record.
 #[derive(Clone, Debug)]
 pub struct LessonApply {
+    /// The proposal to apply, as read from the inbox.
     pub item: Item,
     /// The time written into the record (ISO, UTC). A caller that shows a preview before it
     /// writes fixes it when the proposal is approved, so the preview and the write are the same
@@ -30,11 +33,14 @@ pub struct LessonApply {
     pub at: Option<String>,
 }
 
+/// A lesson to take out again, named by the number of the proposal it came from.
 #[derive(Clone, Debug)]
 pub struct LessonRemove {
+    /// The number of the proposal the lesson came from.
     pub item: u64,
 }
 
+/// The lesson records kept under lessons in the manifest, or none.
 pub(crate) fn records(docs: &mut Docs) -> Result<Vec<Value>> {
     let v = manifest_value(docs)?;
     Ok(v.get("lessons")
@@ -43,6 +49,7 @@ pub(crate) fn records(docs: &mut Docs) -> Result<Vec<Value>> {
         .unwrap_or_default())
 }
 
+/// Stores the lesson records under lessons in the manifest; an empty list removes the key.
 pub(crate) fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     let v = manifest_value(docs)?;
     let obj = v.as_object_mut().expect("manifest is an object");
@@ -54,6 +61,7 @@ pub(crate) fn set_records(docs: &mut Docs, list: Vec<Value>) -> Result<()> {
     Ok(())
 }
 
+/// The lesson records as the manifest has them now; none when it cannot be read.
 pub fn read_records(env: &crate::paths::Env) -> Vec<Value> {
     std::fs::read_to_string(env.manifest())
         .ok()
@@ -62,6 +70,7 @@ pub fn read_records(env: &crate::paths::Env) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The conflict error for a proposal that no longer matches the file it was written for.
 fn outdated(item: &Item, why: &str) -> KitError {
     KitError::Conflict(format!(
         "proposal {} is outdated: {why}. It was not applied; run the learner again to get a fresh proposal",

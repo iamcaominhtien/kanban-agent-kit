@@ -6,8 +6,10 @@ use kit_usage::report;
 use serde_json::json;
 use std::path::PathBuf;
 
+/// Options of the `usage` command: what to show and where the transcripts are.
 #[derive(clap::Args)]
 pub struct UsageArgs {
+    /// The usage report to show.
     #[command(subcommand)]
     pub what: UsageCmd,
     /// Folder of transcripts (default ~/.claude/projects)
@@ -24,6 +26,8 @@ pub struct UsageArgs {
     pub include_sandbox: bool,
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(clap::Subcommand)]
 pub enum UsageCmd {
     /// One row per session
@@ -56,6 +60,8 @@ pub enum UsageCmd {
     },
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(clap::Subcommand)]
 pub enum AiCmd {
     /// What a run on N unlabelled sessions would cost; runs nothing
@@ -78,6 +84,8 @@ pub enum AiCmd {
     Agree { hand: PathBuf },
 }
 
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Clone, clap::ValueEnum)]
 pub enum By {
     Project,
@@ -98,10 +106,12 @@ fn shell_quote(s: &str) -> String {
     }
 }
 
+/// Turns an I/O error into a kit error, keeping its message.
 fn io(e: std::io::Error) -> KitError {
     KitError::Io(e.to_string())
 }
 
+/// Runs the `usage` command: its report or list, read from the transcripts or the index.
 pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), KitError> {
     let home =
         kit_core::paths::home_dir().ok_or_else(|| KitError::User("HOME is not set".into()))?;
@@ -452,6 +462,7 @@ fn timezone_info() -> serde_json::Value {
     })
 }
 
+/// The current time as an ISO 8601 UTC string, such as 2026-01-02T03:04:05Z.
 fn now_iso() -> String {
     let s = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -516,6 +527,7 @@ pub fn open_app(extra: &[String]) -> Result<u32, KitError> {
     Ok(child.id())
 }
 
+/// Options passed on to the usage window.
 #[derive(clap::Args)]
 pub struct AppArgs {
     /// Passed on to the window, for example `--sample` or `--projects DIR`
@@ -523,6 +535,7 @@ pub struct AppArgs {
     pub args: Vec<String>,
 }
 
+/// Starts the usage monitor window and prints its process id.
 pub fn run_app(a: &AppArgs, json_out: bool) -> Result<(), KitError> {
     let pid = open_app(&a.args)?;
     if json_out {
@@ -533,6 +546,7 @@ pub fn run_app(a: &AppArgs, json_out: bool) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Whether AI labels were switched on in the usage settings; false if unreadable.
 fn ai_enabled(home: &std::path::Path) -> bool {
     std::fs::read(home.join(".claude/kanban-kit/usage-settings.json"))
         .ok()
@@ -541,6 +555,7 @@ fn ai_enabled(home: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Runs an `ai` subcommand: quote the cost, run the labelling, or compare with a hand file.
 fn ai(
     home: &std::path::Path,
     root: &std::path::Path,

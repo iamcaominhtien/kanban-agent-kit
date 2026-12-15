@@ -1,6 +1,7 @@
 //! Dates without a date crate: UTC seconds to and from `2026-12-14T06:43:00Z`.
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Current time in Unix seconds; KANBAN_KIT_NOW pins it when set (for tests).
 pub fn now_secs() -> i64 {
     // A test can pin the clock: KANBAN_KIT_NOW=<unix seconds>.
     if let Some(v) = std::env::var("KANBAN_KIT_NOW")
@@ -26,6 +27,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
+/// Civil (year, month, day) for days since 1970-01-01: the inverse of days_from_civil.
 fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
@@ -39,6 +41,7 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// UTC time as YYYY-MM-DDTHH:MM:SSZ for Unix seconds.
 pub fn iso(secs: i64) -> String {
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);

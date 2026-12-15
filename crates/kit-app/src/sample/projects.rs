@@ -14,6 +14,7 @@ pub struct Worktree {
 }
 
 impl Worktree {
+    /// A worktree with this name that is not deleted.
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
@@ -30,12 +31,15 @@ pub struct Project {
     pub key: String,
     /// The name Sessions filters by: the last folder of the repository.
     pub name: String,
+    /// Total tokens of the project's sessions.
     pub tokens: u64,
+    /// Cost in dollars, or None when no session of the project has a price.
     pub cost: Option<f64>,
     /// The cost comes (in part) from the price table, not from Claude Code.
     pub estimated: bool,
     /// Sessions of the project that have no price (the cost leaves them out).
     pub unpriced: usize,
+    /// Number of sessions of the project, running ones included.
     pub sessions: usize,
     /// How many of the sessions are still running: their usage is not final yet.
     pub running: usize,
@@ -46,6 +50,7 @@ pub struct Project {
 }
 
 impl Project {
+    /// A project with these figures: priced, not estimated, no worktrees.
     pub fn new(name: &str, tokens: u64, cost: f64, sessions: usize) -> Self {
         Self {
             key: name.to_string(),
@@ -62,6 +67,7 @@ impl Project {
     }
 }
 
+/// What the Projects screen shows: its cards, the hidden sessions and a note.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     /// Most tokens first.
@@ -73,9 +79,11 @@ pub struct Data {
 }
 
 impl Data {
+    /// Sum of the tokens of all projects on the screen.
     pub fn total_tokens(&self) -> u64 {
         self.projects.iter().map(|p| p.tokens).sum()
     }
+    /// Sum of the sessions of all projects on the screen.
     pub fn total_sessions(&self) -> usize {
         self.projects.iter().map(|p| p.sessions).sum()
     }

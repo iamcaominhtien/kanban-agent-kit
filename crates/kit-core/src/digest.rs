@@ -15,10 +15,12 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Who produced a turn of the digest, decided from the fields of its record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
     /// Typed by the user.
     User,
+    /// Text the assistant wrote, with the names of the tools it called.
     Assistant,
     /// A tool call the user refused, with the reason they typed.
     Rejection,
@@ -30,6 +32,7 @@ pub enum Label {
 }
 
 impl Label {
+    /// The label printed before a turn, such as `USER`.
     pub fn tag(&self) -> &'static str {
         match self {
             Label::User => "USER",
@@ -41,31 +44,44 @@ impl Label {
     }
 }
 
+/// One kept turn of a transcript, in the order it happened.
 #[derive(Clone, Debug)]
 pub struct Turn {
     /// 1-based position in the digest.
     pub n: usize,
+    /// Who the turn is from; see `Label`.
     pub label: Label,
+    /// What was kept of the turn, after secrets are masked.
     pub text: String,
 }
 
+/// The kept turns of one session, with notes on what was dropped or masked.
 #[derive(Clone, Debug, Default)]
 pub struct Digest {
+    /// The session id, taken from the transcript's file name.
     pub session: String,
+    /// The kept turns, in order.
     pub turns: Vec<Turn>,
     /// Things worth telling the user: unknown record types, masked secrets, dropped bodies.
     pub notes: Vec<String>,
+    /// How many secret-shaped strings were masked.
     pub masked: usize,
+    /// How many tool results were dropped as bulk output.
     pub dropped_results: usize,
+    /// Record types the kit does not know; they were skipped.
     pub unknown_types: Vec<String>,
 }
 
 /// Longest part of a turn that is not the user's own words (assistant text, errors, notices).
 const OTHER_CAP: usize = 4000;
+/// How many lines of a failed tool call are kept.
 const ERROR_LINES: usize = 3;
+/// The most characters kept from a failed tool call.
 const ERROR_CHARS: usize = 400;
+/// The most characters kept from a notice the user did not type.
 const NOTICE_CHARS: usize = 200;
 
+/// The text of a message: a plain string, or the text blocks of a content list.
 fn text_blocks(c: &Value) -> String {
     match c {
         Value::String(s) => s.clone(),
@@ -84,6 +100,7 @@ fn text_blocks(c: &Value) -> String {
     }
 }
 
+/// The text of a tool result, with its text parts joined by new lines.
 fn result_text(b: &Value) -> String {
     match b.get("content") {
         Some(Value::String(s)) => s.clone(),
@@ -96,6 +113,7 @@ fn result_text(b: &Value) -> String {
     }
 }
 
+/// Keeps the first `max` characters of `s` and adds " [cut]" when it was longer.
 fn cut(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
@@ -104,6 +122,7 @@ fn cut(s: &str, max: usize) -> String {
     format!("{t} [cut]")
 }
 
+/// Record types that carry nothing for the digest, so they are skipped.
 const KNOWN_NOISE: &[&str] = &[
     "attachment",
     "api-request",
@@ -127,10 +146,13 @@ const KNOWN_NOISE: &[&str] = &[
 
 /// Who produced a `user` record that is not a tool result.
 enum Origin {
+    /// The user typed this.
     Typed,
+    /// The program or a subagent produced this, not the user.
     Other,
 }
 
+/// Decides whether a plain user record was typed by the user or made by the program.
 fn user_origin(r: &Value, text: &str) -> Origin {
     if r.get("isCompactSummary")
         .and_then(Value::as_bool)
@@ -209,6 +231,7 @@ pub(crate) fn strip_wrappers(text: &str) -> String {
     out
 }
 
+/// Adds a turn to the digest, numbering it from one.
 fn push(d: &mut Digest, label: Label, text: String) {
     let n = d.turns.len() + 1;
     d.turns.push(Turn { n, label, text });
@@ -224,6 +247,7 @@ pub fn from_file(path: &Path) -> std::io::Result<Digest> {
     Ok(from_text(&session, &raw))
 }
 
+/// Builds the digest from the raw text of a transcript, one JSON record per line.
 pub fn from_text(session: &str, raw: &str) -> Digest {
     let mut d = Digest {
         session: session.to_string(),
@@ -357,10 +381,12 @@ impl Digest {
         self.turns.iter().filter(|t| t.label == Label::User).count()
     }
 
+    /// The turn with number `n`, counted from one, if it exists.
     pub fn turn(&self, n: usize) -> Option<&Turn> {
         self.turns.get(n.wrapping_sub(1)).filter(|t| t.n == n)
     }
 
+    /// One turn as a line: its number, its label and its text.
     fn render_turn(t: &Turn) -> String {
         format!("[{} {}] {}\n", t.n, t.label.tag(), t.text)
     }
@@ -436,6 +462,7 @@ pub fn project_dir_name(path: &Path) -> String {
         .collect()
 }
 
+/// The folder under `home` that holds the transcripts of every project.
 pub fn projects_root(home: &Path) -> PathBuf {
     home.join(".claude/projects")
 }

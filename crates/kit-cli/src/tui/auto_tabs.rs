@@ -9,16 +9,23 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
+/// What the user stages on an inbox proposal: apply, reject, mark done, or forget it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InboxAct {
+    /// Write the proposal into its file as a lesson.
     Apply,
+    /// Reject it: the next learner run is told not to propose it again.
     Reject,
+    /// Mark it done: the user put it in place by hand.
     Done,
+    /// Take an applied lesson out of its file again.
     Forget,
 }
 
+/// What the user stages on an installed setup row in the Bundles tab.
 #[derive(Clone, Debug)]
 pub enum SetupAct {
+    /// Remove the installed setup.
     Remove,
     /// Install the setup file again over the installed one (a newer version).
     Update(Box<Op>, String),
@@ -27,16 +34,23 @@ pub enum SetupAct {
 /// How the TUI starts a background run: a function so a test can watch instead of spawning.
 pub type Spawner = Box<dyn Fn(&[String])>;
 
+/// State of the Jobs, Inbox and setup rows: what was read from disk and what is staged.
 pub struct AutoState {
+    /// The job definitions, as read from disk.
     jobs: Vec<JobSpec>,
+    /// The run history, oldest first, kept to the last 400 runs.
     runs: Vec<jobrun::RunRecord>,
+    /// The inbox proposals, as read from disk.
     items: Vec<Item>,
+    /// The installed setup records, as JSON.
     setups: Vec<Value>,
+    /// Whether the lists above were read since the last write.
     loaded: bool,
     /// A write invalidated what was read: the next tick rereads it, even with a popup open.
     stale: bool,
     /// Job files that could not be read (name and why).
     bad_jobs: Vec<String>,
+    /// When the files were last checked, so the poll runs about once a second.
     last_poll: Instant,
     /// Staged on/off switches (true = on).
     job_switch: BTreeMap<String, bool>,
@@ -44,13 +58,16 @@ pub struct AutoState {
     job_run: BTreeSet<String>,
     /// Staged budget changes: (per run, per day) in US dollars.
     job_budget: BTreeMap<String, (Option<f64>, Option<f64>)>,
+    /// The staged inbox actions, by proposal id.
     inbox_acts: BTreeMap<u64, InboxAct>,
     /// When each approval was staged: the time its record gets, so the preview and the write
     /// show the same text.
     inbox_at: BTreeMap<u64, String>,
+    /// The staged setup actions, by setup id.
     setup_acts: BTreeMap<String, SetupAct>,
     /// Set by `e`: the proposal to edit in `$EDITOR`; the main loop takes it.
     pub editor: Option<(u64, String)>,
+    /// Starts a background run from its arguments. A test replaces it to watch the calls.
     pub spawn: Spawner,
     /// How many lines the open history view is scrolled.
     pub history_scroll: u16,
@@ -61,15 +78,22 @@ pub struct AutoState {
 /// What the Auto tabs show that can change by itself (see `shown_state`).
 #[derive(PartialEq)]
 struct Shown {
+    /// The run id and status of the newest run, if there is one.
     last_run: Option<(String, String)>,
+    /// How many run records were read.
     runs: usize,
+    /// How many inbox proposals were read.
     items: usize,
+    /// How many inbox proposals are pending.
     pending: usize,
+    /// Each job's enabled flag, in job order.
     jobs_on: Vec<bool>,
+    /// For each job, whether a run holds its lock now.
     jobs_running: Vec<bool>,
 }
 
 impl AutoState {
+    /// An empty state: nothing is read yet and nothing is staged.
     pub fn new() -> AutoState {
         AutoState {
             jobs: Vec::new(),
@@ -96,6 +120,7 @@ impl AutoState {
         }
     }
 
+    /// How many changes are staged on the Jobs, Inbox and Bundles rows.
     pub fn staged_count(&self) -> usize {
         self.job_switch.len()
             + self.job_run.len()
@@ -104,6 +129,7 @@ impl AutoState {
             + self.setup_acts.len()
     }
 
+    /// Reads the jobs, the run history, the inbox and the setup records from disk.
     fn reload(&mut self, env: &kit_core::Env) {
         let (list, bad) = jobs::load_all(env);
         self.jobs = list;
@@ -118,6 +144,7 @@ impl AutoState {
         self.loaded = true;
     }
 
+    /// Reads everything, unless it was read since the last write.
     fn ensure(&mut self, env: &kit_core::Env) {
         if !self.loaded {
             self.reload(env);
@@ -130,10 +157,12 @@ impl AutoState {
         self.loaded = false;
     }
 
+    /// The job's newest run among the last 400 records read; None if it has none there.
     fn last_run(&self, job: &str) -> Option<&jobrun::RunRecord> {
         self.runs.iter().rev().find(|r| r.job == job)
     }
 
+    /// The inbox proposals shown: pending ones first, then applied ones, each by id.
     fn visible_items(&self) -> Vec<&Item> {
         let mut v: Vec<&Item> = self
             .items
@@ -144,14 +173,17 @@ impl AutoState {
         v
     }
 
+    /// How many installed setups the Bundles tab lists below its bundles.
     pub fn setup_count(&self) -> usize {
         self.setups.len()
     }
 
+    /// The setup record at row `i`, or null when there is none.
     pub fn setup_rec(&self, i: usize) -> Value {
         self.setups.get(i).cloned().unwrap_or(Value::Null)
     }
 
+    /// The id of the setup at row `i`, if there is one.
     pub fn setup_id(&self, i: usize) -> Option<String> {
         self.setups
             .get(i)
@@ -159,10 +191,12 @@ impl AutoState {
             .map(str::to_string)
     }
 
+    /// The action staged on the setup `id`, if any.
     pub fn setup_staged(&self, id: &str) -> Option<&SetupAct> {
         self.setup_acts.get(id)
     }
 
+    /// Whether tab has setup, job or inbox actions staged (tabs 7, 8, 9); bundle ops are not counted.
     pub fn tab_has_staged(&self, tab: usize) -> bool {
         match tab {
             7 => !self.setup_acts.is_empty(),
@@ -176,6 +210,7 @@ impl AutoState {
         }
     }
 
+    /// Forgets everything staged and reads the files again next time.
     pub fn clear_staged(&mut self) {
         self.job_switch.clear();
         self.job_run.clear();
@@ -263,6 +298,7 @@ impl AutoState {
         s
     }
 
+    /// Whether something staged is not a file change: a background run, a rejection or a done mark.
     pub fn has_extras(&self) -> bool {
         !self.job_run.is_empty()
             || self
@@ -396,6 +432,7 @@ impl AutoState {
         before != after
     }
 
+    /// Saves the edited text of proposal `id` to the inbox, then reads the files again.
     pub fn finish_edit(&mut self, env: &kit_core::Env, id: u64, text: &str) -> Result<(), String> {
         inbox::set_text(env, id, text)
             .map(|_| ())
@@ -411,6 +448,7 @@ impl Default for AutoState {
     }
 }
 
+/// A short label for a job's trigger, as the Jobs tab shows it.
 fn trigger_short(t: &Trigger) -> String {
     match t {
         Trigger::Manual => "by hand".into(),
@@ -419,6 +457,7 @@ fn trigger_short(t: &Trigger) -> String {
     }
 }
 
+/// How long ago an ISO time was, as a short phrase such as 5 min ago.
 fn ago(iso: &str) -> String {
     let Some(t) = kit_core::timeutil::parse_iso(iso) else {
         return iso.to_string();
@@ -433,6 +472,7 @@ fn ago(iso: &str) -> String {
 }
 
 impl App {
+    /// The environment the Auto tabs read and write with.
     fn auto_env(&self) -> kit_core::Env {
         self.engine.env.clone()
     }
@@ -451,6 +491,7 @@ impl App {
         }
     }
 
+    /// Reads the Auto tabs' data if not loaded yet or a write made it stale; the Inbox cursor stays.
     pub(super) fn auto_load(&mut self) {
         let env = self.auto_env();
         if self.auto.loaded {
@@ -461,6 +502,7 @@ impl App {
         self.inbox_cursor_to(keep);
     }
 
+    /// Polls the files about once a second. True when what is shown changed.
     pub fn auto_tick(&mut self) -> bool {
         let env = self.auto_env();
         let keep = self.inbox_cursor_id();
@@ -471,31 +513,37 @@ impl App {
         changed
     }
 
+    /// How many jobs the Jobs tab lists.
     pub(super) fn jobs_rows(&mut self) -> usize {
         self.auto_load();
         self.auto.jobs.len()
     }
 
+    /// How many proposals the Inbox tab lists.
     pub(super) fn inbox_rows(&mut self) -> usize {
         self.auto_load();
         self.auto.visible_items().len()
     }
 
+    /// How many setup rows the Bundles tab adds below its bundle rows.
     pub(super) fn bundle_rows_extra(&mut self) -> usize {
         self.auto_load();
         self.auto.setup_count()
     }
 
+    /// After a write: applies the staged inbox actions and starts the staged runs. Returns a note.
     pub(super) fn after_commit_auto(&mut self) -> String {
         let env = self.auto_env();
         self.auto.after_commit(&env)
     }
 
+    /// Tells the auto state that a write failed, so stale staged proposals are dropped.
     pub(super) fn commit_error_auto(&mut self, msg: &str) {
         let env = self.auto_env();
         self.auto.on_commit_error(&env, msg);
     }
 
+    /// The preview lines for staged items that are not file changes.
     pub(super) fn extra_text_auto(&mut self) -> String {
         let env = self.auto_env();
         self.auto.extra_text(&env)
@@ -580,6 +628,7 @@ impl App {
         }
     }
 
+    /// Space on a job row: stages turning the job on or off, or unstages it.
     fn job_switch_toggle(&mut self) {
         let Some(j) = self.auto.jobs.get(self.sel[8]).cloned() else {
             return;
@@ -590,6 +639,7 @@ impl App {
         self.auto.job_switch.insert(j.id.clone(), !j.enabled);
     }
 
+    /// r on a job row: stages a background run, or unstages it; refused while the job runs.
     fn job_run_toggle(&mut self) {
         let Some(j) = self.auto.jobs.get(self.sel[8]).cloned() else {
             return;
@@ -641,6 +691,7 @@ impl App {
         }
     }
 
+    /// Stages the action on the proposal under the cursor, or unstages it if already staged.
     fn inbox_stage(&mut self, act: InboxAct) {
         let Some(it) = self
             .auto
@@ -759,6 +810,7 @@ impl App {
 
     // ---- drawing ----
 
+    /// Draws the Jobs tab: each job with its state, last run and cost, and today's spend.
     pub(super) fn draw_jobs(&mut self, f: &mut Frame, area: Rect) {
         self.auto_load();
         let n = self.auto.jobs.len();
@@ -1061,6 +1113,7 @@ impl App {
         f.render_widget(Paragraph::new(lines), detail);
     }
 
+    /// Draws the Inbox tab: pending proposals first, then applied ones, with any staged action.
     pub(super) fn draw_inbox(&mut self, f: &mut Frame, area: Rect) {
         self.auto_load();
         let items: Vec<Item> = self.auto.visible_items().into_iter().cloned().collect();

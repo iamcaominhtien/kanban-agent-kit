@@ -1,3 +1,4 @@
+//! The pieces Claude Code loads at session start, and whether each one is switched on.
 use crate::changes::{find_project_key, mcp_json_servers, Kind, ALL_CONNECTORS, DEFAULT_OFF_MCP};
 use crate::desktop;
 use crate::error::Result;
@@ -10,13 +11,17 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Which settings to read: the user's own, or those of the current project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Scope {
+    /// The user's settings, shared by every project.
     User,
+    /// The current project: its local and shared settings, with the user's under them.
     Project,
 }
 
 impl Scope {
+    /// The scope's name: `user` or `project`.
     pub fn as_str(&self) -> &'static str {
         match self {
             Scope::User => "user",
@@ -25,13 +30,18 @@ impl Scope {
     }
 }
 
+/// One piece Claude Code loads at session start, and whether it is on.
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
+    /// What sort of piece it is: a plugin, skill, agent, MCP server and so on.
     pub kind: Kind,
+    /// The name the piece goes by: plugin id, skill or agent name, server or tool name.
     pub name: String,
     /// File that decides the state, or where the piece comes from.
     pub source: String,
+    /// Where it applies: `user` or `project`.
     pub scope: String,
+    /// Whether Claude Code loads it in a new session.
     pub enabled: bool,
     /// Estimate (characters / 3.18), not a measured count.
     pub est_tokens: u64,
@@ -40,26 +50,31 @@ pub struct Item {
     pub est_source: String,
     /// "yes", "experimental" or "no".
     pub controllable: String,
+    /// A short remark for the user, such as why it is off, when there is one.
     pub note: Option<String>,
 }
 
 /// Settings files in precedence order, highest first.
 struct View {
+    /// Each settings file with its parsed JSON, highest precedence first.
     files: Vec<(PathBuf, Value)>,
 }
 
 impl View {
+    /// The value at a key path in the first file that sets it, with that file.
     fn lookup(&self, p: &[&str]) -> Option<(&PathBuf, &Value)> {
         self.files
             .iter()
             .find_map(|(f, v)| get_path(v, p).map(|x| (f, x)))
     }
+    /// The first file with a permissions.deny rule that names one of the rules.
     fn deny_source(&self, rules: &[String]) -> Option<&PathBuf> {
         self.files.iter().find_map(|(f, v)| {
             let l = str_list(v, &["permissions"], "deny");
             rules.iter().any(|r| l.contains(r)).then_some(f)
         })
     }
+    /// The first file whose list under `key` contains `name`.
     fn any_list_has(&self, key: &str, name: &str) -> Option<&PathBuf> {
         self.files
             .iter()
@@ -67,10 +82,12 @@ impl View {
     }
 }
 
+/// Reads a settings file as JSON; a missing file reads as an empty object.
 fn read(path: &Path) -> Result<Value> {
     Ok(Doc::load(path, false, true)?.value)
 }
 
+/// The paths in a folder, sorted; empty when the folder cannot be read.
 fn dir_entries(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = fs::read_dir(dir)
         .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
@@ -79,11 +96,13 @@ fn dir_entries(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// Lists the items of one scope, using the token calibration of this environment.
 pub fn load(engine: &Engine, scope: Scope) -> Result<Vec<Item>> {
     let cal = crate::context::Calibration::load(&engine.env);
     load_with(engine, scope, &cal)
 }
 
+/// Lists the items of one scope, using the given token calibration.
 pub fn load_with(
     engine: &Engine,
     scope: Scope,

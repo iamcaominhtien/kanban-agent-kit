@@ -10,6 +10,7 @@ use super::Sample;
 pub struct Row {
     /// `mcp`, `skill`, `plugin`, `agent`, `connector`, `desktop` or `tool`.
     pub kind: String,
+    /// The name of the item, as Claude Code and the board spell it.
     pub name: String,
     /// `user`, `project` or another place the item is defined in.
     pub scope: String,
@@ -26,13 +27,16 @@ pub struct Row {
 }
 
 impl Row {
+    /// Whether the item was loaded and never called in the sessions read.
     pub fn unused(&self) -> bool {
         self.used == 0
     }
 }
 
+/// The data of the loaded screen: its rows, the start context and the limit.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
+    /// Every loaded item, one row each.
     pub rows: Vec<Row>,
     /// Why nothing could be read (a sentence for the user); `None` for an empty folder.
     pub note: Option<String>,
@@ -45,6 +49,7 @@ pub struct Data {
 }
 
 impl Data {
+    /// The rows that were loaded and never called.
     pub fn unused(&self) -> Vec<&Row> {
         self.rows.iter().filter(|r| r.unused()).collect()
     }
@@ -59,6 +64,7 @@ impl Data {
     }
 }
 
+/// Builds a sample row with the given numbers; it is measured and controllable.
 fn row(kind: &str, name: &str, scope: &str, tokens: u64, used: u64, sessions: usize) -> Row {
     Row {
         kind: kind.into(),
@@ -128,6 +134,7 @@ pub fn sample_data() -> Data {
     }
 }
 
+/// Puts the sample loaded data into the sample set that the screens read under --sample.
 pub fn fill(sample: &mut Sample) {
     sample.loaded = sample_data();
 }

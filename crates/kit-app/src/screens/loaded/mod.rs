@@ -19,16 +19,24 @@ use crate::widgets::{
 };
 use egui::{Align2, Id, Pos2, Rect, Ui, Vec2};
 
+/// The padding in px from the content edge to the title and the cards.
 const PAD: f32 = 24.0;
+/// The space in px between the three tiles.
 const GAP: f32 = 16.0;
+/// The height in px of one row of the list.
 pub const ROW_H: f32 = 42.0;
+/// The height in px of the sentence under the unused list.
 const NOTE_H: f32 = 28.0;
 
 /// The five tabs of the board, in order; the first three show a count.
 pub const TAB_ALL: usize = 0;
+/// The index of the tab that lists the unused items.
 pub const TAB_UNUSED: usize = 1;
+/// The index of the tab that lists the skills.
 pub const TAB_SKILLS: usize = 2;
+/// The index of the tab that lists the MCP servers.
 pub const TAB_MCP: usize = 3;
+/// The index of the tab that lists the plugins.
 pub const TAB_PLUGINS: usize = 4;
 
 /// `.nb-rays{animation:nb-blink 1.4s steps(2,jump-none) infinite}` (the rays of the bulb sticker).
@@ -40,6 +48,7 @@ pub const RAYS_LOW_OPACITY: f32 = 0.3;
 /// Chrome sets it; egui sets the same label about 4 px narrower).
 pub const TURN_OFF_W: f32 = 89.61;
 
+/// The 15 px monospace style of the names; the other row styles are based on it.
 const MONO15: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 15.0,
@@ -47,10 +56,12 @@ const MONO15: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// The 15 px sans style of names with letters the monospace font lacks.
 const SANS15: TextStyle = TextStyle {
     face: Face::Sans500,
     ..MONO15
 };
+/// The 32 px style of the big numbers on the tiles, from the theme's number style.
 const NUM32: TextStyle = TextStyle {
     size: 32.0,
     ..theme::T_NUM
@@ -125,6 +136,7 @@ pub fn rows_of(d: &Data, tab: usize) -> Vec<&Row> {
         .collect()
 }
 
+/// The labels of the five tabs; the all and unused tabs show their counts.
 pub fn tab_labels(d: &Data) -> [String; 5] {
     [
         format!("Tất cả ({})", d.rows.len()),
@@ -144,6 +156,7 @@ pub fn tab(st: &State) -> usize {
         .unwrap_or(TAB_UNUSED)
 }
 
+/// Makes the tab at index i the only one selected.
 pub fn set_tab(st: &mut State, i: usize) {
     st.filters.loaded_chips = (0..5).map(|k| k == i).collect();
 }
@@ -192,6 +205,7 @@ pub fn block_reason(r: &Row) -> Option<String> {
     None
 }
 
+/// Adds the element to the recording of the screen, when a recording is running.
 fn rec(e: Element) {
     if record::active() {
         record::push(e);
@@ -238,11 +252,13 @@ fn bulb(ui: &Ui, rect: Rect) {
 
 // ----------------------------------------------------------------------------------------- show
 
+/// Draws the screen with the data of this frame, read again after a minute at most.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let data = data::data_for(ui, st);
     draw(ui, st, content, &data);
 }
 
+/// Draws the title, the tiles and the list from the given data, without reading any folder.
 pub fn draw(ui: &mut Ui, st: &mut State, content: Rect, d: &Data) {
     let x0 = content.min.x + PAD;
     let width = content.max.x - PAD - x0;
@@ -319,6 +335,7 @@ pub fn draw(ui: &mut Ui, st: &mut State, content: Rect, d: &Data) {
     list(ui, st, big, d);
 }
 
+/// Draws the five tabs and the rows of the current tab, with their scroll.
 fn list(ui: &mut Ui, st: &mut State, big: Rect, d: &Data) {
     let x = big.min.x + 22.0;
     // the five tabs
@@ -523,6 +540,7 @@ fn draw_row(ui: &mut Ui, rect: Rect, r: &Row, id: (&str, usize, usize)) -> bool 
     enabled && resp.clicked()
 }
 
+/// The 15 px monospace style of the token figure on a row.
 const MONO15_B: TextStyle = TextStyle {
     face: Face::Mono500,
     ..MONO15
@@ -542,6 +560,7 @@ pub fn fit(ui: &Ui, s: &str, style: &TextStyle, max: f32) -> String {
 
 // ------------------------------------------------------------------------------------ empty card
 
+/// Splits the text into lines of at most max px, breaking between words.
 fn wrap(ui: &Ui, s: &str, style: &TextStyle, max: f32) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();

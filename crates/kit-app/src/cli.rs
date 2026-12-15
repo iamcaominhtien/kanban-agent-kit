@@ -3,6 +3,7 @@
 use crate::state::Route;
 use std::path::PathBuf;
 
+/// The usage text, shown for --help and after a usage error.
 pub const USAGE: &str = "kanban-kit-app [--sample] [--screen NAME] [--shot DIR] [--dump-text]\n\
     \x20                [--projects DIR] [--index FILE] [--no-index] [--project-dir DIR]\n\
     \n\
@@ -10,16 +11,26 @@ pub const USAGE: &str = "kanban-kit-app [--sample] [--screen NAME] [--shot DIR] 
     into DIR/NAME.png (1440x810) with NAME.layout.json and NAME.elements.json. --dump-text prints\n\
     the strings the screen draws, one per line. No window opens for either.";
 
+/// The options read from the command line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
+    /// The folder given by --projects, if any.
     pub projects: Option<PathBuf>,
+    /// The file given by --index, if any.
     pub index: Option<PathBuf>,
+    /// Ignore any index file and read every transcript afresh (--no-index).
     pub no_index: bool,
+    /// True when --sample is given: draw the sample data.
     pub sample: bool,
+    /// The screen given by --screen, if any.
     pub screen: Option<Route>,
+    /// The folder given by --shot, if any: the screens are drawn into it.
     pub shot: Option<PathBuf>,
+    /// True when --dump-text is given: print the text of the screen.
     pub dump_text: bool,
+    /// The project folder given by --project-dir, if any.
     pub project_dir: Option<PathBuf>,
+    /// True when -h or --help is given.
     pub help: bool,
 }
 
@@ -27,6 +38,7 @@ pub struct Config {
 #[derive(Debug, PartialEq)]
 pub struct UsageError(pub String);
 
+/// The names of all 14 screens, joined with commas, for messages.
 pub fn screen_names() -> String {
     Route::ALL
         .iter()
@@ -35,6 +47,7 @@ pub fn screen_names() -> String {
         .join(", ")
 }
 
+/// Read the command-line arguments into a Config, or say what is wrong with them.
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Config, UsageError> {
     let mut cfg = Config::default();
     let mut it = args.into_iter();

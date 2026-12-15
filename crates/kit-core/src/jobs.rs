@@ -16,10 +16,13 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// How a job does its work: a fixed command, or a model call.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum JobKind {
+    /// A command the user approved word for word; no model runs.
     Deterministic,
+    /// A model with no tools; its proposals go to the inbox.
     Model,
 }
 
@@ -30,12 +33,15 @@ pub enum Trigger {
     /// Only when the user runs it (`jobs run`).
     Manual,
     /// A git event in `repo` (`post-commit`, `post-merge`, `post-checkout`, `pre-push`).
+    // The fields are named in the variant's doc; a doc line on each would force a line break.
+    #[allow(missing_docs)]
     Git { event: String, repo: PathBuf },
     /// When a Claude Code session opens (the SessionStart hook runs `jobs tick`), at most
     /// once a day. Off until the user turns the tick on.
     SessionStart,
 }
 
+/// Spending limits of one job, in US dollars.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Budget {
     /// Highest cost, in US dollars, one run may reach (each model call gets what is left).
@@ -57,6 +63,7 @@ impl Default for Budget {
 /// tool whose command line the user approved.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DocsSpec {
+    /// The git repository the job reads its changed files from.
     pub repo: PathBuf,
     /// Only paths under one of these folders (relative to `repo`) are converted; empty = all.
     #[serde(default)]
@@ -123,6 +130,7 @@ impl DocsSpec {
 pub struct LearnerSpec {
     /// Model for stage 1 (one session per call) and stage 2 (merge).
     pub stage1_model: String,
+    /// Model for stage 2, the merge of the stage 1 results.
     pub stage2_model: String,
     /// Sessions older than this many days are skipped on the first run.
     pub window_days: u32,
@@ -144,10 +152,13 @@ impl Default for LearnerSpec {
     }
 }
 
+/// What a job does, chosen by its preset: documents or the learner.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "preset", rename_all = "kebab-case")]
 pub enum Work {
+    /// The documents preset: converts changed files with the approved command.
     Docs(DocsSpec),
+    /// The learner preset: reads local sessions and proposes inbox items.
     Learner(LearnerSpec),
 }
 
@@ -200,17 +211,24 @@ impl<'de> Deserialize<'de> for Work {
     }
 }
 
+/// One installed job: what starts it, what it does and its limits.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct JobSpec {
+    /// Short id, also the job file name; see `valid_id`.
     pub id: String,
+    /// Short text saying what the job is for.
     #[serde(default)]
     pub description: String,
+    /// Whether its trigger (git event or session start) starts it; a run by hand works either way.
     pub enabled: bool,
+    /// What starts the job: a git event, a session start or a manual run.
     pub trigger: Trigger,
+    /// What the job does, with its own settings.
     pub work: Work,
     /// The setup that installed it, if any.
     #[serde(default)]
     pub setup: Option<String>,
+    /// Spending limits for each run and for each day.
     #[serde(default)]
     pub budget: Budget,
     /// Documents jobs: run even though the repository has a git remote (the user said so).
@@ -219,6 +237,7 @@ pub struct JobSpec {
 }
 
 impl JobSpec {
+    /// The job's kind, from its work: a documents job is Deterministic, a learner job is Model.
     pub fn kind(&self) -> JobKind {
         match self.work {
             Work::Docs(_) => JobKind::Deterministic,
@@ -266,6 +285,7 @@ impl JobSpec {
         Ok(())
     }
 
+    /// The job as pretty-printed JSON, ending with a newline.
     pub fn to_json(&self) -> String {
         let mut s = serde_json::to_string_pretty(self).expect("job spec is plain data");
         s.push('\n');
@@ -273,6 +293,7 @@ impl JobSpec {
     }
 }
 
+/// The git hooks a git trigger may name.
 pub const GIT_EVENTS: [&str; 4] = ["post-commit", "post-merge", "post-checkout", "pre-push"];
 
 /// A short id usable in file names and commands: lower case letters, digits and `-`.
@@ -297,16 +318,20 @@ pub fn valid_id(what: &str, id: &str) -> Result<()> {
 pub fn state_root(env: &Env) -> PathBuf {
     env.home.join(".claude/kanban-kit")
 }
+/// Folder holding one JSON file per job.
 pub fn jobs_dir(env: &Env) -> PathBuf {
     state_root(env).join("jobs")
 }
+/// File that stores the job with this id.
 pub fn job_path(env: &Env, id: &str) -> PathBuf {
     jobs_dir(env).join(format!("{id}.json"))
 }
+/// The run history file: one JSON line per finished run.
 pub fn runs_path(env: &Env) -> PathBuf {
     state_root(env).join("runs.jsonl")
 }
 
+/// Read and check one installed job by its id.
 pub fn load(env: &Env, id: &str) -> Result<JobSpec> {
     valid_id("job id", id)?;
     let p = job_path(env, id);

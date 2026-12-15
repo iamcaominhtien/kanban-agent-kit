@@ -31,91 +31,154 @@ pub const fn hex(s: &str) -> Color32 {
     }
 }
 
+/// Page colour: the fill of the whole app frame, under the rail, top bar and content.
 pub const BG_CANVAS: Color32 = hex("#FFF9F0");
+/// Background of cards, the rail and the search field.
 pub const BG_SURFACE: Color32 = hex("#FFFDF8");
+/// Soft background of hovered items and muted tags.
 pub const BG_MUTED: Color32 = hex("#F3ECE0");
+/// Main text and line colour.
 pub const INK: Color32 = hex("#1C1917");
+/// Secondary text colour, for less important text.
 pub const INK_SECONDARY: Color32 = hex("#4A443F");
+/// Purple accent colour.
 pub const LAVENDER: Color32 = hex("#8B72FF");
+/// Light tint of LAVENDER, for a running status.
 pub const LAVENDER_SOFT: Color32 = hex("#E9E4FF");
+/// Coral accent colour, also the danger colour.
 pub const CORAL: Color32 = hex("#FF7A59");
+/// Light tint of CORAL, for a danger fill.
 pub const CORAL_SOFT: Color32 = hex("#FFE4DC");
+/// Mint green accent colour, also the success colour.
 pub const MINT: Color32 = hex("#5CE1B8");
+/// Light tint of MINT, for a done status.
 pub const MINT_SOFT: Color32 = hex("#DCF9EF");
+/// Yellow accent colour, also the warning colour and the lit rail item.
 pub const BUTTER: Color32 = hex("#FFD86B");
+/// Light tint of BUTTER, for a highlighted agent row and a hovered segment.
 pub const BUTTER_SOFT: Color32 = hex("#FFF3CC");
+/// Pink accent colour: the Haiku family, bars of 5M+ tokens on Overview, and the Blush button tint.
 pub const BLUSH: Color32 = hex("#FF9EC2");
+/// Light tint of BLUSH.
 pub const BLUSH_SOFT: Color32 = hex("#FFE6F0");
+/// Translucent dark layer that dims the screen behind a dialog.
 pub const SCRIM: Color32 = hex("#1C191780");
 
+/// The colour of the info tone, the same as LAVENDER.
 pub const INFO: Color32 = LAVENDER;
+/// The background of the info tone, the same as LAVENDER_SOFT.
 pub const INFO_SOFT: Color32 = LAVENDER_SOFT;
+/// The colour of the success tone, the same as MINT.
 pub const SUCCESS: Color32 = MINT;
+/// The background of the success tone, the same as MINT_SOFT.
 pub const SUCCESS_SOFT: Color32 = MINT_SOFT;
+/// The colour of the warning tone, the same as BUTTER.
 pub const WARNING: Color32 = BUTTER;
+/// The background of the warning tone, the same as BUTTER_SOFT.
 pub const WARNING_SOFT: Color32 = BUTTER_SOFT;
+/// The colour of the danger tone, the same as CORAL.
 pub const DANGER: Color32 = CORAL;
+/// The background of the danger tone, the same as CORAL_SOFT.
 pub const DANGER_SOFT: Color32 = CORAL_SOFT;
+/// Colour of the keyboard focus ring.
 pub const FOCUS_RING: Color32 = LAVENDER;
 
 // the three border widths of the stylesheet (Chrome snaps 1.5 to 1 and 2.5 to 2 in the board
 // pictures; the authored values are these)
+/// Thin border width in px, for small marks such as dots and chips.
 pub const BORDER_THIN: f32 = 1.5;
+/// Standard border width in px, for boxes and the frame lines.
 pub const BORDER_BASE: f32 = 2.0;
+/// Thick border width in px, for dialogs.
 pub const BORDER_THICK: f32 = 2.5;
 
+/// Corner radius in px of small boxes, such as the search field.
 pub const RADIUS_SM: f32 = 8.0;
+/// Corner radius in px of medium boxes, such as the rail items.
 pub const RADIUS_MD: f32 = 12.0;
+/// Corner radius in px of large boxes, such as cards and dialogs.
 pub const RADIUS_LG: f32 = 16.0;
+/// Corner radius in px that makes a box a full pill.
 pub const RADIUS_PILL: f32 = 9999.0;
 
+/// Offset in px of the small hard shadow under a box.
 pub const SHADOW_SM: f32 = 2.0;
+/// Offset in px of the medium hard shadow under a box.
 pub const SHADOW_MD: f32 = 4.0;
+/// Offset in px of the large hard shadow under a box.
 pub const SHADOW_LG: f32 = 6.0;
 /// `.nb:hover` lifts the shadow to 5 and moves the box by (-1, -1); `.nb:active` pushes it to 0
 /// and moves the box by (+4, +4).
 pub const SHADOW_HOVER: f32 = 5.0;
+/// Shadow offset in px of a pressed box, which has no shadow.
 pub const SHADOW_PRESSED: f32 = 0.0;
+/// Move in px of a box while the pointer is over it.
 pub const HOVER_SHIFT: f32 = -1.0;
+/// Move in px of a box while it is pressed.
 pub const PRESS_SHIFT: f32 = 4.0;
 /// `transition: ... 90ms`
 pub const PRESS_SECONDS: f32 = 0.09;
 
+/// A spacing step of 4 px.
 pub const SPACE_1: f32 = 4.0;
+/// A spacing step of 8 px.
 pub const SPACE_2: f32 = 8.0;
+/// A spacing step of 12 px.
 pub const SPACE_3: f32 = 12.0;
+/// A spacing step of 16 px.
 pub const SPACE_4: f32 = 16.0;
+/// A spacing step of 20 px.
 pub const SPACE_5: f32 = 20.0;
+/// A spacing step of 24 px.
 pub const SPACE_6: f32 = 24.0;
+/// A spacing step of 32 px.
 pub const SPACE_8: f32 = 32.0;
+/// A spacing step of 40 px.
 pub const SPACE_10: f32 = 40.0;
+/// A spacing step of 48 px.
 pub const SPACE_12: f32 = 48.0;
 
+/// Height in px of the top bar.
 pub const TOPBAR_H: f32 = 60.0;
+/// Width in px of the sidebar rail.
 pub const SIDEBAR_W: f32 = 232.0;
+/// Width in px of the rail when it is collapsed.
 pub const SIDEBAR_W_COLLAPSED: f32 = 72.0;
+/// Width in px of a side panel.
 pub const PANEL_W: f32 = 320.0;
+/// Gap in px between the cards of a bento layout.
 pub const GAP_BENTO: f32 = 16.0;
+/// Height in px at the top that content keeps clear of the title bar.
 pub const TITLEBAR_SAFE: f32 = 32.0;
 
 /// The board frame is 1440 x 810 CSS px.
 pub const FRAME_W: f32 = 1440.0;
+/// Height in px of the board frame.
 pub const FRAME_H: f32 = 810.0;
 
 /// Fonts: one `FontFamily::Name` per weight (see `fonts.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Face {
+    /// Space Grotesk at weight 500, for display text.
     Display500,
+    /// Space Grotesk at weight 600, for display text.
     Display600,
+    /// Space Grotesk at weight 700, for display text.
     Display700,
+    /// Be Vietnam Pro at weight 400, for body text.
     Sans400,
+    /// Be Vietnam Pro at weight 500.
     Sans500,
+    /// Be Vietnam Pro at weight 600.
     Sans600,
+    /// Be Vietnam Pro at weight 700.
     Sans700,
+    /// JetBrains Mono at weight 500, for code.
     Mono500,
 }
 
 impl Face {
+    /// Every face, in the order that fonts.rs loads them.
     pub const ALL: [Face; 8] = [
         Face::Display500,
         Face::Display600,
@@ -127,6 +190,7 @@ impl Face {
         Face::Mono500,
     ];
 
+    /// The egui font family name that fonts.rs registers for this face.
     pub fn family_name(self) -> &'static str {
         match self {
             Face::Display500 => "space-grotesk-500",
@@ -140,6 +204,7 @@ impl Face {
         }
     }
 
+    /// The egui font family of this face.
     pub fn family(self) -> FontFamily {
         FontFamily::Name(self.family_name().into())
     }
@@ -153,6 +218,7 @@ impl Face {
         }
     }
 
+    /// The CSS font weight of this face.
     pub fn weight(self) -> u16 {
         match self {
             Face::Display500 | Face::Sans500 | Face::Mono500 => 500,
@@ -166,14 +232,20 @@ impl Face {
 /// A type style of the stylesheet: font, size and line height in CSS px, letter spacing in em.
 #[derive(Clone, Copy, Debug)]
 pub struct TextStyle {
+    /// Font face of the style.
     pub face: Face,
+    /// Font size in CSS px.
     pub size: f32,
+    /// Line height in CSS px.
     pub line: f32,
+    /// Letter spacing in em.
     pub spacing_em: f32,
+    /// Whether the text is drawn in capitals.
     pub upper: bool,
 }
 
 impl TextStyle {
+    /// A style with no letter spacing and no capitals.
     const fn new(face: Face, size: f32, line: f32) -> Self {
         Self {
             face,
@@ -183,44 +255,68 @@ impl TextStyle {
             upper: false,
         }
     }
+    /// The same style with the given letter spacing in em.
     const fn spaced(mut self, em: f32) -> Self {
         self.spacing_em = em;
         self
     }
+    /// The same style, drawn in capitals.
     const fn upper(mut self) -> Self {
         self.upper = true;
         self
     }
+    /// The egui font, with family and size, for this style.
     pub fn font_id(&self) -> FontId {
         FontId::new(self.size, self.face.family())
     }
 }
 
+/// Display heading style, the largest text.
 pub const T_DISPLAY: TextStyle = TextStyle::new(Face::Display700, 44.0, 48.0).spaced(-0.02);
+/// Level 1 heading: bold display face, 32 px on 38 px lines, slightly tight letters.
 pub const T_H1: TextStyle = TextStyle::new(Face::Display700, 32.0, 38.0).spaced(-0.01);
+/// Level 2 heading: bold display face, 24 px on 30 px lines.
 pub const T_H2: TextStyle = TextStyle::new(Face::Display700, 24.0, 30.0);
+/// Level 3 heading: semibold display face, 18 px on 24 px lines.
 pub const T_H3: TextStyle = TextStyle::new(Face::Display600, 18.0, 24.0);
+/// Body text: regular sans face, 15 px on 24 px lines.
 pub const T_BODY: TextStyle = TextStyle::new(Face::Sans400, 15.0, 24.0);
+/// Smaller body text style.
 pub const T_BODY_SM: TextStyle = TextStyle::new(Face::Sans400, 13.0, 20.0);
+/// Small label style, with spaced letters.
 pub const T_LABEL: TextStyle = TextStyle::new(Face::Sans600, 12.0, 16.0).spaced(0.02);
+/// Monospace style, for code and paths.
 pub const T_MONO: TextStyle = TextStyle::new(Face::Mono500, 13.0, 20.0);
 /// `.h`: the page title, drawn in capitals.
 pub const T_PAGE_TITLE: TextStyle = TextStyle::new(Face::Display700, 34.0, 38.0)
     .spaced(-0.01)
     .upper();
+/// Big figure style, the .big class of the stylesheet.
 pub const T_BIG: TextStyle = TextStyle::new(Face::Display700, 40.0, 44.0).spaced(-0.02);
+/// Number style, the .num class of the stylesheet.
 pub const T_NUM: TextStyle = TextStyle::new(Face::Display700, 30.0, 34.0).spaced(-0.01);
+/// Style of the rail item labels.
 pub const T_NAV: TextStyle = TextStyle::new(Face::Sans600, 14.0, 20.0);
+/// Style of button text.
 pub const T_BTN: TextStyle = TextStyle::new(Face::Sans600, 14.0, 20.0);
+/// Style of a keyboard shortcut key.
 pub const T_KBD: TextStyle = TextStyle::new(Face::Mono500, 11.0, 16.0);
+/// Style of the text in a pill.
 pub const T_PILL: TextStyle = TextStyle::new(Face::Sans600, 12.0, 16.0);
+/// Style of the text in a filter chip.
 pub const T_CHIP: TextStyle = TextStyle::new(Face::Sans500, 13.0, 20.0);
+/// Style of the text typed into an input field.
 pub const T_INPUT: TextStyle = TextStyle::new(Face::Sans400, 14.0, 20.0);
+/// Style of a table header cell.
 pub const T_TH: TextStyle = TextStyle::new(Face::Sans600, 14.0, 20.0);
+/// Style of a table body cell.
 pub const T_TD: TextStyle = TextStyle::new(Face::Sans400, 14.0, 20.0);
+/// Style of a segmented control.
 pub const T_SEG: TextStyle = TextStyle::new(Face::Sans600, 13.0, 18.0);
+/// Style of the title in the title strip.
 pub const T_TITLEBAR: TextStyle = TextStyle::new(Face::Sans600, 13.0, 20.0);
 
+/// A stroke of the given width in the ink colour.
 pub fn ink_stroke(width: f32) -> Stroke {
     Stroke::new(width, INK)
 }

@@ -8,12 +8,17 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+/// Format version of the saved index. Another version is not read: it is kept aside and rebuilt.
 pub const INDEX_VERSION: u32 = 10;
 
+/// One transcript file in the index: what was read from it, its size and its project folder.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Entry {
+    /// Everything read from the transcript so far: tokens, tools, cost and the read offset.
     pub agg: SessionAgg,
+    /// File size in bytes at the last refresh.
     pub size: u64,
+    /// True while the file is missing from disk; the entry stays so its usage is kept.
     pub deleted: bool,
     /// For a subagent file: the agent type from `meta.json` (never its description).
     pub agent_type: Option<String>,
@@ -30,6 +35,7 @@ pub struct Entry {
     pub finished: Option<bool>,
 }
 
+/// FNV-1a hash of a byte slice; stable across runs, unlike the std hasher.
 fn fnv_bytes(b: &[u8]) -> u64 {
     b.iter().fold(0xcbf29ce484222325u64, |h, x| {
         (h ^ *x as u64).wrapping_mul(0x100000001b3)
@@ -47,13 +53,17 @@ pub(crate) fn head_hash(path: &Path, len: u64) -> Option<u64> {
 /// What a saved index file is, without keeping or changing it.
 #[derive(Debug, PartialEq)]
 pub enum IndexFile {
+    /// No index file exists yet.
     Missing,
+    /// A readable index of the current version.
     Ok,
     /// Made by a newer kanban-kit (its format version is given).
     Newer(u32),
+    /// Present, but corrupt, unreadable, or of a version this build does not read.
     Unreadable,
 }
 
+/// Says what a saved index file is; it reads the file and changes nothing.
 pub fn inspect(path: &Path) -> IndexFile {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -74,8 +84,10 @@ pub fn inspect(path: &Path) -> IndexFile {
     }
 }
 
+/// The saved index: one entry per transcript file, keyed by its path.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Index {
+    /// Format version (INDEX_VERSION) this index was written with.
     pub version: u32,
     /// The projects folder this index was read from; another folder starts a new index.
     #[serde(default)]
@@ -87,9 +99,13 @@ pub struct Index {
 /// What a refresh did, so a test can check that a second scan reads only new bytes.
 #[derive(Debug, Default, PartialEq)]
 pub struct RefreshStats {
+    /// Transcript files this refresh looked at.
     pub files_seen: usize,
+    /// Transcript files this refresh read new bytes from.
     pub files_changed: usize,
+    /// Bytes read from transcripts by this refresh: new bytes, or whole files that were replaced.
     pub bytes_read: u64,
+    /// Transcripts that vanished since the last refresh.
     pub files_deleted: usize,
     /// Transcripts that exist but could not be read this time (permissions, a vanished file).
     pub files_unreadable: usize,
@@ -122,6 +138,7 @@ impl Index {
         }
     }
 
+    /// Loads the index at path; a missing, corrupt or other-version file gives an empty index.
     pub fn load(path: &Path) -> Index {
         let bytes = std::fs::read(path).ok();
         match bytes
@@ -270,6 +287,7 @@ impl Index {
     }
 }
 
+/// Makes the entry for the transcript at rel, reading a subagent's meta.json.
 fn new_entry(rel: &str, abs: &Path) -> Entry {
     let parts: Vec<&str> = rel.split('/').collect();
     let mut e = Entry {
@@ -303,6 +321,7 @@ fn new_entry(rel: &str, abs: &Path) -> Entry {
     e
 }
 
+/// Reads the bytes appended to abs since agg.offset and feeds them into agg.
 pub(crate) fn read_new(abs: &Path, agg: &mut SessionAgg) -> std::io::Result<()> {
     let mut f = File::open(abs)?;
     f.seek(SeekFrom::Start(agg.offset))?;

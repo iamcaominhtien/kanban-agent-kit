@@ -25,9 +25,11 @@ pub use data::{
 
 /// `nb-up .7s cubic-bezier(.2,.8,.2,1)` with `animation-delay` 0.05 s more for each bar.
 pub const BAR_UP_SECONDS: f32 = 0.7;
+/// Delay between two chart bars, in seconds.
 pub const BAR_DELAY_STEP: f32 = 0.05;
 /// `nb-ringdraw 1s cubic-bezier(.2,.8,.2,1) 1.1s`
 pub const RING_DRAW_SECONDS: f32 = 1.0;
+/// Seconds after the load before the usage ring starts to draw.
 pub const RING_DRAW_DELAY: f32 = 1.1;
 /// `nb-grow .8s cubic-bezier(.2,.8,.2,1)` (the meters)
 pub const METER_GROW_SECONDS: f32 = crate::widgets::meter::GROW_SECONDS;
@@ -35,12 +37,16 @@ pub const METER_GROW_SECONDS: f32 = crate::widgets::meter::GROW_SECONDS;
 /// The views of the group-by switch that stay on this screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
+    /// Tokens by agent, in a table.
     Agent,
+    /// Tokens by model, in a table.
     Model,
+    /// Tokens by day, in the chart.
     Day,
 }
 
 impl View {
+    /// Index of this view's label in `GROUP_LABELS`.
     fn cell(self) -> usize {
         match self {
             View::Agent => 2,
@@ -50,14 +56,18 @@ impl View {
     }
 }
 
+/// Labels of the group-by switch; the first two open other screens, the rest set the view.
 pub const GROUP_LABELS: [&str; 5] = ["Project", "Session", "Agent", "Model", "Day"];
 
 /// How long real data is used before the transcripts are read again.
 pub const REFRESH_SECONDS: f64 = 60.0;
 
+/// Gap between the cards of the page grid, in px.
 const GAP: f32 = 16.0;
+/// Space between the page edge and the cards, in px.
 const PAD: f32 = 24.0;
 
+/// Monospace 14 px style for the names in the tables.
 const MONO14: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 14.0,
@@ -77,6 +87,7 @@ fn name_style(s: &str) -> TextStyle {
     }
 }
 
+/// Monospace 13 px style, 24 px line, for the peak value over the chart.
 const MONO13_24: TextStyle = TextStyle {
     face: Face::Mono500,
     size: 13.0,
@@ -84,6 +95,7 @@ const MONO13_24: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// Bold 15 px body style, for the effort percentages.
 const BODY_B: TextStyle = TextStyle {
     face: Face::Sans700,
     size: 15.0,
@@ -91,6 +103,7 @@ const BODY_B: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// 13 px style of the chart legend.
 const LEGEND: TextStyle = TextStyle {
     face: Face::Sans500,
     size: 13.0,
@@ -98,6 +111,7 @@ const LEGEND: TextStyle = TextStyle {
     spacing_em: 0.0,
     upper: false,
 };
+/// Display 35 px style of the percentage in the cache ring.
 const RING_TEXT: TextStyle = TextStyle {
     face: Face::Display700,
     size: 35.0,
@@ -108,6 +122,7 @@ const RING_TEXT: TextStyle = TextStyle {
 
 // ---------------------------------------------------------------------------------- formatting
 
+/// Tokens as text: `1.2B`, `1.2M`, `27.9k`, or the plain number under 1000.
 pub fn fmt_tokens(n: u64) -> String {
     if n >= 999_950_000 {
         format!("{:.1}B", n as f64 / 1_000_000_000.0)
@@ -123,10 +138,12 @@ pub fn fmt_tokens(n: u64) -> String {
     }
 }
 
+/// A USD amount with two decimals, like `$38.40`.
 pub fn fmt_usd(x: f64) -> String {
     format!("${x:.2}")
 }
 
+/// An optional cost as text: a USD amount, or `not priced` when there is none.
 fn fmt_cost(c: Option<f64>) -> String {
     c.map(fmt_usd)
         .unwrap_or_else(|| kit_usage::NOT_PRICED.to_string())
@@ -141,6 +158,7 @@ fn fmt_share(pct: f64) -> String {
     }
 }
 
+/// Share of `tokens` in `total`, in per cent; 0 when the total is 0.
 fn share(tokens: u64, total: u64) -> f64 {
     if total == 0 {
         0.0
@@ -168,6 +186,7 @@ pub fn subtitle(d: &Data) -> String {
     s
 }
 
+/// The colour of a model family in the chart and its legend.
 fn family_color(f: Family) -> Color32 {
     match f {
         Family::Opus => theme::LAVENDER,
@@ -179,15 +198,18 @@ fn family_color(f: Family) -> Color32 {
 
 // ------------------------------------------------------------------------------ view and clock
 
+/// The egui memory id under which the group-by view is kept.
 fn view_id() -> Id {
     Id::unique("usage-view")
 }
 
+/// The group-by view the usage screen shows; Day when none is set.
 pub fn view(ctx: &egui::Context) -> View {
     ctx.data(|d| d.get_temp::<View>(view_id()))
         .unwrap_or(View::Day)
 }
 
+/// Sets the group-by view the usage screen shows.
 pub fn set_view(ctx: &egui::Context, v: View) {
     ctx.data_mut(|d| d.insert_temp(view_id(), v));
 }
@@ -221,20 +243,29 @@ fn progress(ui: &Ui, delay: f32, seconds: f32) -> f32 {
 
 // --------------------------------------------------------------------------------- data source
 
+/// The identity of the real data read: projects folder, index file and no-index flag.
 type DataKey = (Option<std::path::PathBuf>, Option<std::path::PathBuf>, bool);
 
+/// The slot where a refresh running on another thread leaves its result.
 type Refresh = Arc<std::sync::Mutex<Option<Option<Data>>>>;
 
 /// What the screen keeps between frames for real data: the last numbers, the loader that holds
 /// the index in memory, and the result of a refresh that runs on another thread.
 #[derive(Clone)]
 struct Live {
+    /// The DataKey the numbers were read with; a change of the flags reads again.
     key: DataKey,
+    /// The last numbers shown.
     data: Arc<Data>,
+    /// Frame time, in seconds, of the last read or refresh.
     at: f64,
+    /// The sandbox filter the numbers were folded with.
     sandbox: bool,
+    /// The loader that holds the index in memory.
     loader: Arc<std::sync::Mutex<Loader>>,
+    /// The result of a refresh on another thread, until the next frame takes it.
     pending: Refresh,
+    /// True while a refresh runs on another thread.
     busy: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -335,20 +366,26 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
 
 // ----------------------------------------------------------------------------------- recording
 
+/// Adds `e` to the recorded elements when a recording runs.
 fn rec(e: Element) {
     if record::active() {
         record::push(e);
     }
 }
 
+/// Sets the font of a recorded element from the face, size and weight of `s`.
 fn style_font(e: Element, s: &TextStyle) -> Element {
     e.font(s.face.css_family(), s.size, s.face.weight())
 }
 
+/// Where text sits in its box: at the left, centre or right.
 #[derive(Clone, Copy, PartialEq)]
 enum Align {
+    /// Text starts at the box's left edge.
     Left,
+    /// Text is centred in the box.
     Center,
+    /// Text ends at the box's right edge.
     Right,
 }
 
@@ -374,6 +411,7 @@ fn put(ui: &Ui, bx: Rect, align: Align, dy: f32, s: &str, style: &TextStyle, col
     }
 }
 
+/// A round dot of `fill`, the colour key in a legend.
 fn dot(ui: &Ui, rect: Rect, fill: Color32) {
     paint_box(ui, rect, fill, theme::BORDER_THIN, rect.width() / 2.0, 0.0);
     rec(Element::new("shape", rect)
@@ -430,6 +468,7 @@ fn track(ui: &Ui, rect: Rect, frac: f32, grow: f32) {
 
 // ----------------------------------------------------------------------------------------- show
 
+/// Draws the usage screen for `content`: header, group switch and cards.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let data = data_for(ui, st);
     let o = content.min + Vec2::splat(PAD);
@@ -509,6 +548,7 @@ fn clipped(ui: &mut Ui, card: Rect, f: impl FnOnce(&mut Ui)) {
     ui.set_clip_rect(old);
 }
 
+/// The group-by switch at the top right, with its five labels.
 fn group_switch(ui: &mut Ui, st: &mut State, y: f32, right: f32) {
     let total: f32 = GROUP_LABELS
         .iter()
@@ -555,6 +595,7 @@ fn group_switch(ui: &mut Ui, st: &mut State, y: f32, right: f32) {
 
 // ------------------------------------------------------------------------------------ empty card
 
+/// Breaks `s` into lines no wider than `max` px, at spaces.
 fn wrap(ui: &Ui, s: &str, style: &TextStyle, max: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut cur = String::new();
@@ -620,6 +661,7 @@ fn empty(ui: &mut Ui, o: Pos2, d: &Data) {
 
 // ------------------------------------------------------------------------------------ chart card
 
+/// The chart card: tokens per day, stacked by model family, with its legend.
 fn chart_card(ui: &mut Ui, r: Rect, d: &Data) {
     Card::default()
         .fill(theme::BUTTER)
@@ -709,6 +751,7 @@ fn chart_card(ui: &mut Ui, r: Rect, d: &Data) {
     }
 }
 
+/// Tooltip text of a day: label, date, tokens and cost, or that it has no sessions.
 pub fn day_tip(day: &Day) -> String {
     if day.total() == 0 {
         return format!("{} {} · no sessions", day.label, day.date);
@@ -722,6 +765,7 @@ pub fn day_tip(day: &Day) -> String {
     )
 }
 
+/// Draws the chart legend: Opus, Sonnet and Haiku always, Other only when it has tokens.
 fn legend(ui: &Ui, inner: Rect, d: &Data) {
     let mut fams = vec![Family::Opus, Family::Sonnet, Family::Haiku];
     if d.days.iter().any(|x| x.tokens[3] > 0) {
@@ -765,6 +809,7 @@ fn segments(day: &Day, inner_h: f32) -> Vec<(Family, f32)> {
         .collect()
 }
 
+/// Corner radius of a chart bar: rounded at the top only, 8 px.
 fn bar_corners() -> CornerRadius {
     CornerRadius {
         nw: 8,
@@ -774,6 +819,7 @@ fn bar_corners() -> CornerRadius {
     }
 }
 
+/// Draws one chart bar from its family segments; an empty stub when not filled.
 fn draw_bar(ui: &Ui, bar: Rect, day: &Day, filled: bool) {
     let p = ui.painter();
     p.rect_filled(
@@ -817,6 +863,7 @@ fn draw_bar(ui: &Ui, bar: Rect, day: &Day, filled: bool) {
     );
 }
 
+/// Records one chart bar for the screen record; an empty day is a stub.
 fn record_bar(bar: Rect, day: &Day) {
     rec(Element::new("shape", bar)
         .border(theme::BORDER_BASE)
@@ -929,11 +976,13 @@ fn plain_table_card(
     );
 }
 
+/// Draws `s` in a table cell from `x0` to `x1`, left aligned.
 fn cell(ui: &Ui, x0: f32, x1: f32, rr: Rect, s: &str) {
     let bx = Rect::from_min_size(Pos2::new(x0, rr.min.y), Vec2::new(x1 - x0, rr.height()));
     put(ui, bx, Align::Left, 3.0, s, &theme::T_TD, theme::INK);
 }
 
+/// Cost text of a table row: the amount, `est.` when estimated, `not priced` if unknown.
 fn cost_text(r: &Row) -> String {
     match (r.cost, r.estimate) {
         (Some(c), true) => format!("{} est.", fmt_usd(c)),
@@ -944,6 +993,7 @@ fn cost_text(r: &Row) -> String {
 
 // --------------------------------------------------------------------------------- the ring card
 
+/// The cache card: the hit ring, the saving, the compactions and the cache tokens.
 fn ring_card(ui: &mut Ui, r: Rect, d: &Data) {
     Card::default().show(ui, "usage-ring", r);
     let cx = r.center().x;
@@ -1075,6 +1125,7 @@ fn draw_ring(ui: &Ui, rect: Rect, hit: Option<f64>) {
 
 // ------------------------------------------------------------------------------ the tables
 
+/// Distance from the top of a table card to its header row, in px.
 const TABLE_TOP: f32 = 572.66 - 530.66;
 
 /// Rows of a table inside `body`, scrolled when they do not fit.
@@ -1106,6 +1157,7 @@ fn rows_area(
         });
 }
 
+/// Draws one header cell of a table on a grey band.
 fn head_cell(ui: &Ui, rect: Rect, s: &str, pad: f32) {
     ui.painter().rect_filled(rect, 0.0, theme::BG_MUTED);
     text::left(
@@ -1121,6 +1173,7 @@ fn head_cell(ui: &Ui, rect: Rect, s: &str, pad: f32) {
     ));
 }
 
+/// Draws the ink line under a table header.
 fn head_line(ui: &Ui, rect: Rect) {
     ui.painter().rect_filled(
         Rect::from_min_max(
@@ -1153,6 +1206,7 @@ fn fit(ui: &Ui, s: &str, style: &TextStyle, max: f32) -> String {
     format!("{out}…")
 }
 
+/// The by-model table card: model, tokens, cost and share of the total.
 fn model_card(ui: &mut Ui, r: Rect, d: &Data) {
     Card::default().show(ui, "usage-models", r);
     let inner = Rect::from_min_max(
@@ -1216,6 +1270,7 @@ fn model_card(ui: &mut Ui, r: Rect, d: &Data) {
     });
 }
 
+/// The by-agent table card: agent, tokens, cost and a meter of the share.
 fn agent_card(ui: &mut Ui, r: Rect, d: &Data) {
     Card::default().show(ui, "usage-agents", r);
     let inner = Rect::from_min_max(
@@ -1285,10 +1340,12 @@ fn agent_card(ui: &mut Ui, r: Rect, d: &Data) {
     });
 }
 
+/// The 0 to 1 grow progress of the meters on this screen.
 fn progress_meter(ui: &Ui) -> f32 {
     progress(ui, 0.0, METER_GROW_SECONDS)
 }
 
+/// The effort card: one meter per effort level, with its share in per cent.
 fn effort_card(ui: &mut Ui, r: Rect, d: &Data) {
     Card::default().show(ui, "usage-effort", r);
     let inner = Rect::from_min_max(
