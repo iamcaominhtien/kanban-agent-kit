@@ -393,7 +393,6 @@ fn tilde(p: &str) -> String {
     }
 }
 
-/// The command the dialog names, as the board writes it.
 /// The edit of a plan: per file its path and the removed and added lines, without the hunk
 /// headers and context that move when another program rewrites the file in between.
 fn edit_of(files: &[FileDiff]) -> Vec<(String, Vec<String>)> {
@@ -414,6 +413,7 @@ fn edit_of(files: &[FileDiff]) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// The command the dialog names, as the board writes it.
 pub fn command_text(row: &Row, flag: &str) -> String {
     // the name before the flags, as the board writes it; one that starts with a dash goes last,
     // after `--`, so the line can be pasted as it stands
@@ -556,10 +556,21 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
                 });
                 d.insert_temp(off_id(), list);
             });
-            if !differs && !p.notes.is_empty() {
+            // notes the preview did not already show (a warning only the write prints)
+            let fresh: Vec<String> = p
+                .notes
+                .iter()
+                .filter(|n| {
+                    !run.preview
+                        .as_ref()
+                        .is_ok_and(|pv| pv.notes.iter().any(|m| m == *n))
+                })
+                .cloned()
+                .collect();
+            if !differs && !fresh.is_empty() {
                 // the command had something to say about the write (a running Claude Code may
                 // undo it): keep the dialog so it is read; Hủy closes it
-                let notes = p.notes.join(" ");
+                let notes = fresh.join(" ");
                 ctx.data_mut(|d| {
                     let mut r = run.clone();
                     r.sent = true;
@@ -572,7 +583,8 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
                     let mut r = run.clone();
                     r.sent = true;
                     r.write_error = Some(format!(
-                        "Đã ghi, nhưng nội dung khác bản xem trước (file đổi trong lúc xem). Bản sao lưu: {backup}. Kiểm tra lại file."
+                        "Đã ghi, nhưng nội dung khác bản xem trước (file đổi trong lúc xem). Bản sao lưu: {backup}. Kiểm tra lại file. {}",
+                        fresh.join(" ")
                     ));
                     d.insert_temp(run_id(), r);
                 });
@@ -836,11 +848,12 @@ fn body(
         Tint::Coral,
         can,
     );
+    // after a write the button closes the dialog; it cancels nothing any more
     let cancel = button::draw_in(
         ui,
         "turnoff-cancel",
         at_btn(right - bw - 10.0 - cw2, cw2),
-        "Hủy",
+        if run.sent { "Đóng" } else { "Hủy" },
         Tint::Secondary,
         true,
     );

@@ -363,7 +363,7 @@ fn turnoff_a_real_write_changes_only_the_lines_the_dialog_showed_and_keeps_a_bac
             "{t:?}"
         );
         let list = frame(&mut h);
-        click(&mut h, center(&button(&list, "Hủy")));
+        click(&mut h, center(&button(&list, "Đóng")));
     }
     assert_eq!(route(&h), Route::Loaded);
     let t = texts(&frame(&mut h));
@@ -780,5 +780,24 @@ fn turnoff_a_name_that_starts_with_a_dash_goes_after_double_dash() {
     assert_eq!(
         turnoff::command_text(&r, "project"),
         "kanban-kit disable skill --dry-run -- -odd"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn turnoff_a_note_the_preview_already_showed_does_not_keep_the_dialog_open() {
+    let sb = Sandbox::new();
+    sb.stub(
+        r#"case "$*" in *--dry-run*) printf '%s\n' '{"changed":true,"dry_run":true,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n"}],"backups":[],"notes":["same note"]}';; *) printf '%s\n' '{"changed":true,"dry_run":false,"files":[{"path":"/x/f","diff":"--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n"}],"backups":["/x/backup"],"notes":["same note"]}';; esac"#,
+    );
+    let mut h = harness(&sb.config(), Route::Loaded);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_of(&list, "computer-use")));
+    let list = frame(&mut h);
+    click(&mut h, center(&button(&list, "Tắt mục này")));
+    assert_eq!(
+        route(&h),
+        Route::Loaded,
+        "nothing new to read: the dialog closes"
     );
 }
