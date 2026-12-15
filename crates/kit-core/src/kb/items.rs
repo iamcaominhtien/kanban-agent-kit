@@ -5,7 +5,10 @@
 //! (`TC-5`). The board has no edit for criteria and sub-tasks, and no repeat check for anything.
 
 use super::args::Args;
+use super::cli;
 use super::ctx::{key, norm, one_text, texts, Cx};
+use super::fields;
+use super::words::{RunResult, Word};
 use super::{Outcome, Who};
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
@@ -52,7 +55,7 @@ impl Noun {
     fn text_key(self) -> &'static str {
         match self {
             Noun::Log => "note",
-            Noun::Test => "title",
+            Noun::Test => fields::TITLE,
             _ => "text",
         }
     }
@@ -78,15 +81,30 @@ pub const ROLES: [&str; 6] = ["PM", "Developer", "BA", "Tester", "Designer", "Ot
 
 /// The values the item commands accept as flags.
 const FLAGS: &[&str] = &[
-    "as", "role", "kind", "pin", "is", "file", "json", "full", "yes", "again", "dry-run", "proof",
-    "steps", "expected", "status", "notes", "title",
+    "as",
+    "role",
+    "kind",
+    "pin",
+    "is",
+    "file",
+    "json",
+    "full",
+    "yes",
+    "again",
+    "dry-run",
+    "proof",
+    "steps",
+    "expected",
+    cli::STATUS,
+    "notes",
+    cli::TITLE,
 ];
 
 /// Where the items of a ticket are, as the board gives them.
 pub fn items_of(cx: &Cx, key: &str, noun: Noun) -> Result<Vec<Value>> {
     let v = cx.call_json(
         "get_ticket",
-        json!({"ticket_id": key, "fields": [noun.list_key()]}),
+        json!({fields::TICKET_ID: key, "fields": [noun.list_key()]}),
     )?;
     Ok(v.get(noun.list_key())
         .and_then(Value::as_array)
@@ -355,9 +373,9 @@ pub fn run(cx: &Cx, noun: Noun, a: &Args, stdin: &mut dyn Read) -> Result<Outcom
 
 fn base(noun: Noun, k: &str, action: &str) -> Map<String, Value> {
     let mut m = Map::new();
-    m.insert("ticket_id".into(), json!(k));
+    m.insert(fields::TICKET_ID.into(), json!(k));
     m.insert("item".into(), json!(noun.item()));
-    m.insert("action".into(), json!(action));
+    m.insert(fields::ACTION.into(), json!(action));
     m.insert("response".into(), json!("id"));
     m
 }
@@ -490,7 +508,7 @@ fn add(
 
 fn test_fields(m: &mut Map<String, Value>, a: &Args) {
     if let Some(s) = a.get("steps") {
-        m.insert("description".into(), json!(s));
+        m.insert(fields::DESCRIPTION.into(), json!(s));
     }
     if let Some(s) = a.get("expected") {
         m.insert("expected_result".into(), json!(s));
@@ -501,8 +519,8 @@ fn test_fields(m: &mut Map<String, Value>, a: &Args) {
     if let Some(s) = a.get("proof") {
         m.insert("proof".into(), json!(s));
     }
-    if let Some(s) = a.get("status") {
-        m.insert("status".into(), json!(s));
+    if let Some(s) = a.get(cli::STATUS) {
+        m.insert(fields::STATUS.into(), json!(s));
     }
 }
 
@@ -700,7 +718,10 @@ fn stored_run(
             at(x).cmp(&at(y))
         });
     let kept = last.and_then(|r| r.get("proof")).and_then(Value::as_str);
-    let same = last.and_then(|r| r.get("status")).and_then(Value::as_str) == Some(st)
+    let same = last
+        .and_then(|r| r.get(fields::STATUS))
+        .and_then(Value::as_str)
+        == Some(st)
         && match proof {
             Some(p) => kept.map(str::trim) == Some(p.trim()),
             None => true,
@@ -710,7 +731,7 @@ fn stored_run(
             None => format!("no {role} run"),
             Some(r) => format!(
                 "{role} {} with {}",
-                r.get("status").and_then(Value::as_str).unwrap_or("?"),
+                r.get(fields::STATUS).and_then(Value::as_str).unwrap_or("?"),
                 match kept {
                     Some(p) if !p.is_empty() => format!("a proof of {} chars", p.chars().count()),
                     _ => "no proof".to_string(),
@@ -744,7 +765,15 @@ fn test_code(
         "run" => &["role", "proof", "file", "as", "dry-run", "json"],
         "rm" => &["as", "dry-run", "json"],
         "edit" => &[
-            "title", "steps", "expected", "notes", "proof", "status", "file", "as", "dry-run",
+            cli::TITLE,
+            "steps",
+            "expected",
+            "notes",
+            "proof",
+            cli::STATUS,
+            "file",
+            "as",
+            "dry-run",
             "json",
         ],
         _ => &[],
@@ -785,7 +814,7 @@ fn test_code(
     match verb {
         "run" => {
             let st = a.pos.get(4).map(String::as_str).unwrap_or("");
-            if st != "pass" && st != "fail" {
+            if !RunResult::names().contains(&st) {
                 return Err(KitError::User(format!(
                     "`kb test {k} {code} run` needs pass or fail"
                 )));
@@ -803,7 +832,7 @@ fn test_code(
             }
             let mut m = base(Noun::Test, k, "record_run");
             m.insert("item_id".into(), json!(code));
-            m.insert("status".into(), json!(st));
+            m.insert(fields::STATUS.into(), json!(st));
             m.insert("role".into(), json!(role));
             m.insert("author".into(), json!(who.author));
             let proof = run_proof(a)?;
@@ -834,8 +863,8 @@ fn test_code(
             let mut m = base(Noun::Test, k, "update");
             m.insert("item_id".into(), json!(code));
             test_fields(&mut m, a);
-            if let Some(t) = a.get("title") {
-                m.insert("title".into(), json!(t));
+            if let Some(t) = a.get(cli::TITLE) {
+                m.insert(fields::TITLE.into(), json!(t));
             }
             if m.len() == 5 {
                 return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected".into()));

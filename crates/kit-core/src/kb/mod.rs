@@ -4,9 +4,11 @@
 
 pub mod args;
 mod batch;
+pub mod cli;
 pub mod client;
 pub mod ctx;
 mod docs;
+pub mod fields;
 mod items;
 mod meta;
 mod misc;
@@ -14,6 +16,7 @@ mod more;
 pub mod render;
 mod tickets;
 mod usage;
+pub mod words;
 
 use crate::error::{KitError, Result};
 use args::Args;
@@ -79,7 +82,15 @@ impl Who {
 
 /// Flags whose value is a text: `--desc -` reads it from standard input (once).
 const TEXT_FLAGS: &[&str] = &[
-    "desc", "steps", "expected", "proof", "text", "body", "note", "notes", "title",
+    "desc",
+    "steps",
+    "expected",
+    "proof",
+    "text",
+    "body",
+    "note",
+    "notes",
+    cli::TITLE,
 ];
 
 fn dash_to_stdin(a: &mut Args, stdin: &mut dyn Read) -> Result<()> {
@@ -108,85 +119,54 @@ fn dash_to_stdin(a: &mut Args, stdin: &mut dyn Read) -> Result<()> {
     Ok(())
 }
 
+/// The commands every part of `kb` knows (the rest are in `more`).
+const COMMANDS: &[&str] = &[
+    "help",
+    "call",
+    "tools",
+    "tool",
+    "projects",
+    "list",
+    "show",
+    "new",
+    "edit",
+    cli::STATUS,
+    "start",
+    "finish",
+    "rm",
+    "batch",
+    "rel",
+    "reopen",
+    "resume",
+    "pend",
+    "project",
+    "member",
+    "branch",
+    "wait",
+    "workspace",
+    "docs",
+    "search",
+    "doc",
+    "comment",
+    "log",
+    "ac",
+    "task",
+    "test",
+];
+
+/// Spellings `exec` also understands as a command, but never suggests.
+const ALIASES: &[&str] = &["ac-add", "task-add", "test-add", "test-run"];
+
 /// The words `exec` understands as a command.
 pub(crate) fn is_known_command(w: &str) -> bool {
-    const WORDS: &[&str] = &[
-        "help",
-        "call",
-        "tools",
-        "tool",
-        "projects",
-        "list",
-        "show",
-        "new",
-        "edit",
-        "status",
-        "start",
-        "finish",
-        "rm",
-        "batch",
-        "rel",
-        "reopen",
-        "resume",
-        "pend",
-        "project",
-        "member",
-        "branch",
-        "wait",
-        "workspace",
-        "docs",
-        "search",
-        "doc",
-        "comment",
-        "log",
-        "ac",
-        "task",
-        "test",
-        "ac-add",
-        "task-add",
-        "test-add",
-        "test-run",
-    ];
-    WORDS.contains(&w) || more::first_words().contains(&w)
+    COMMANDS.contains(&w) || ALIASES.contains(&w) || more::first_words().contains(&w)
 }
 
 /// The nearest known command to a mistyped one, when it is close enough to be a typo.
 fn did_you_mean(w: &str) -> Option<String> {
     let mut best: Option<(usize, String)> = None;
-    let mut words: Vec<&str> = vec![
-        "help",
-        "call",
-        "tools",
-        "tool",
-        "projects",
-        "list",
-        "show",
-        "new",
-        "edit",
-        "status",
-        "start",
-        "finish",
-        "rm",
-        "batch",
-        "rel",
-        "reopen",
-        "resume",
-        "pend",
-        "project",
-        "member",
-        "branch",
-        "wait",
-        "workspace",
-        "docs",
-        "search",
-        "doc",
-        "comment",
-        "log",
-        "ac",
-        "task",
-        "test",
-        "doctor",
-    ];
+    let mut words: Vec<&str> = COMMANDS.to_vec();
+    words.push("doctor");
     words.extend(more::first_words());
     for c in words {
         let d = edit_distance(w, c);
@@ -239,7 +219,7 @@ pub fn exec(cx: &ctx::Cx, argv: &[String], stdin: &mut dyn Read) -> Result<Outco
         "show" => tickets::show(cx, &a),
         "new" => tickets::new(cx, &a, stdin),
         "edit" => tickets::edit(cx, &a, stdin),
-        "status" | "start" | "finish" => tickets::status(cx, &a, &cmd),
+        cli::STATUS | "start" | "finish" => tickets::status(cx, &a, &cmd),
         "rm" => tickets::rm(cx, &a),
         "batch" => batch::run(cx, &a, stdin),
         "rel" => misc::rel(cx, &a),

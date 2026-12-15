@@ -1581,29 +1581,9 @@ impl App {
         }
         // a rule that joins the frame, with the name of the selected bundle in it
         let head = format!(" {} {} ", b.name, b.version);
-        let fill = (area.width as usize).saturating_sub(head.chars().count() + 3);
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw("\u{251c}\u{2500}"),
-                Span::styled(head, st_bold()),
-                Span::raw(format!("{}\u{2524}", "\u{2500}".repeat(fill))),
-            ])),
-            Rect {
-                x: area.x,
-                y: sep_y,
-                width: area.width,
-                height: 1,
-            },
-        );
-        let detail = Rect {
-            x: inner.x + 1,
-            y: sep_y + 1,
-            width: inner.width.saturating_sub(2),
-            height: inner.bottom().saturating_sub(sep_y + 1),
-        };
-        if detail.height == 0 || detail.width == 0 {
+        let Some(detail) = draw_rule_and_detail(f, area, inner, sep_y, head) else {
             return;
-        }
+        };
         let w = detail.width as usize;
         let have = self.bundle_version(scope, &b.name);
         let mut sections: Vec<Vec<Line>> = Vec::new();
@@ -2601,6 +2581,38 @@ fn message_kind(m: &str) -> (&'static str, Color) {
     } else {
         ("Notice", Color::Yellow)
     }
+}
+
+/// A rule across the panel, at row `sep_y`, that joins the frame and carries `head`; returns the
+/// area under it for the details, or `None` when there is no room left.
+fn draw_rule_and_detail(
+    f: &mut Frame,
+    area: Rect,
+    inner: Rect,
+    sep_y: u16,
+    head: String,
+) -> Option<Rect> {
+    let fill = (area.width as usize).saturating_sub(head.chars().count() + 3);
+    f.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::raw("\u{251c}\u{2500}"),
+            Span::styled(head, st_bold()),
+            Span::raw(format!("{}\u{2524}", "\u{2500}".repeat(fill))),
+        ])),
+        Rect {
+            x: area.x,
+            y: sep_y,
+            width: area.width,
+            height: 1,
+        },
+    );
+    let detail = Rect {
+        x: inner.x + 1,
+        y: sep_y + 1,
+        width: inner.width.saturating_sub(2),
+        height: inner.bottom().saturating_sub(sep_y + 1),
+    };
+    (detail.height != 0 && detail.width != 0).then_some(detail)
 }
 
 /// A box over the middle of `body`, sized to its text; what is under it is dimmed.
