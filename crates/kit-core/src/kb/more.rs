@@ -5,6 +5,7 @@
 
 use super::args::Args;
 use super::ctx::{key, Cx};
+use super::fields;
 use super::render::compact;
 use super::{Outcome, Who};
 use crate::error::{KitError, Result};
@@ -63,7 +64,7 @@ const TABLE: &[C] = &[
         words: "diagrams",
         tool: "docs_read",
         action: "diagrams",
-        pos: &[p("PROJECT", "project_id", Project, false)],
+        pos: &[p("PROJECT", fields::PROJECT_ID, Project, false)],
         flags: &[],
         yes: false,
         who: false,
@@ -85,11 +86,11 @@ const TABLE: &[C] = &[
         tool: "docs_write",
         action: "diagram_create",
         pos: &[
-            p("PROJECT", "project_id", Project, true),
+            p("PROJECT", fields::PROJECT_ID, Project, true),
             p("FILE.drawio", "path", Abs, true),
         ],
         flags: &[
-            p("title", "title", Str, true),
+            p("title", fields::TITLE, Str, true),
             p("summary", "summary", Str, false),
             p("svg", "svg_path", Abs, false),
         ],
@@ -133,7 +134,7 @@ const TABLE: &[C] = &[
         words: "sketches",
         tool: "docs_read",
         action: "sketches",
-        pos: &[p("PROJECT", "project_id", Project, false)],
+        pos: &[p("PROJECT", fields::PROJECT_ID, Project, false)],
         flags: &[],
         yes: false,
         who: false,
@@ -153,7 +154,7 @@ const TABLE: &[C] = &[
         action: "sketch_create",
         pos: &[p("FILE.png", "path", Abs, true)],
         flags: &[
-            p("title", "title", Str, true),
+            p("title", fields::TITLE, Str, true),
             p("owner-kind", "owner_kind", Str, true),
             p("owner", "owner_id", Str, true),
             p("source", "source_path", Abs, false),
@@ -178,7 +179,7 @@ const TABLE: &[C] = &[
         words: "canvases",
         tool: "docs_read",
         action: "canvases",
-        pos: &[p("PROJECT", "project_id", Project, false)],
+        pos: &[p("PROJECT", fields::PROJECT_ID, Project, false)],
         flags: &[],
         yes: false,
         who: false,
@@ -259,7 +260,7 @@ const TABLE: &[C] = &[
         pos: &[p("FILE", "path", Abs, true)],
         flags: &[
             p("page", "page_id", Str, false),
-            p("ticket", "ticket_id", Key, false),
+            p("ticket", fields::TICKET_ID, Key, false),
             p("alt", "alt", Str, false),
             p("body", "body", Str, false),
             p("section", "section", Str, false),
@@ -275,7 +276,7 @@ const TABLE: &[C] = &[
         tool: "ticket_items",
         action: "add",
         pos: &[
-            p("KEY", "ticket_id", Key, true),
+            p("KEY", fields::TICKET_ID, Key, true),
             p("FILE", "path", Abs, true),
         ],
         flags: &[],
@@ -286,8 +287,8 @@ const TABLE: &[C] = &[
         words: "schedule list",
         tool: "ai_schedules",
         action: "list",
-        pos: &[p("PROJECT", "project_id", Project, false)],
-        flags: &[p("ticket", "ticket_id", Key, false)],
+        pos: &[p("PROJECT", fields::PROJECT_ID, Project, false)],
+        flags: &[p("ticket", fields::TICKET_ID, Key, false)],
         yes: false,
         who: false,
     },
@@ -304,10 +305,10 @@ const TABLE: &[C] = &[
         words: "schedule new",
         tool: "ai_schedules",
         action: "create",
-        pos: &[p("KEY", "ticket_id", Key, true)],
+        pos: &[p("KEY", fields::TICKET_ID, Key, true)],
         flags: &[
             p("fields", "fields", Json, true),
-            p("project", "project_id", Project, false),
+            p("project", fields::PROJECT_ID, Project, false),
         ],
         yes: false,
         who: false,
@@ -328,8 +329,8 @@ const TABLE: &[C] = &[
         pos: &[],
         flags: &[
             p("fields", "fields", Json, true),
-            p("ticket", "ticket_id", Key, false),
-            p("project", "project_id", Project, false),
+            p("ticket", fields::TICKET_ID, Key, false),
+            p("project", fields::PROJECT_ID, Project, false),
         ],
         yes: false,
         who: false,
@@ -375,7 +376,7 @@ const TABLE: &[C] = &[
         tool: "knowledge",
         action: "index",
         pos: &[],
-        flags: &[p("project", "project_id", Project, false)],
+        flags: &[p("project", fields::PROJECT_ID, Project, false)],
         yes: false,
         who: false,
     },
@@ -384,7 +385,7 @@ const TABLE: &[C] = &[
         tool: "knowledge",
         action: "search",
         pos: &[p("WORDS", "query", Str, true)],
-        flags: &[p("project", "project_id", Project, false)],
+        flags: &[p("project", fields::PROJECT_ID, Project, false)],
         yes: false,
         who: false,
     },
@@ -395,7 +396,7 @@ const TABLE: &[C] = &[
         pos: &[p("DOC", "doc_id", Str, true)],
         flags: &[
             p("start", "start", Int, false),
-            p("project", "project_id", Project, false),
+            p("project", fields::PROJECT_ID, Project, false),
         ],
         yes: false,
         who: false,
@@ -406,9 +407,9 @@ const TABLE: &[C] = &[
         action: "memory",
         pos: &[],
         flags: &[
-            p("project", "project_id", Project, false),
+            p("project", fields::PROJECT_ID, Project, false),
             p("scope", "scope", Str, false),
-            p("ticket", "ticket_id", Key, false),
+            p("ticket", fields::TICKET_ID, Key, false),
         ],
         yes: false,
         who: false,
@@ -419,11 +420,11 @@ const TABLE: &[C] = &[
         action: "remember",
         pos: &[p("TEXT", "text", Str, true)],
         flags: &[
-            p("project", "project_id", Project, false),
+            p("project", fields::PROJECT_ID, Project, false),
             p("scope", "scope", Str, false),
             p("kind", "kind", Str, false),
             p("note", "note_id", Str, false),
-            p("ticket", "ticket_id", Key, false),
+            p("ticket", fields::TICKET_ID, Key, false),
         ],
         yes: false,
         who: false,
@@ -433,7 +434,7 @@ const TABLE: &[C] = &[
         tool: "knowledge",
         action: "forget",
         pos: &[p("NOTE", "note_id", Str, true)],
-        flags: &[p("project", "project_id", Project, false)],
+        flags: &[p("project", fields::PROJECT_ID, Project, false)],
         yes: true,
         who: false,
     },
@@ -625,7 +626,7 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
     if c.tool == "ticket_items" {
         m.insert("item".into(), json!("attachment"));
     }
-    m.insert("action".into(), json!(c.action));
+    m.insert(fields::ACTION.into(), json!(c.action));
     for (i, x) in c.pos.iter().enumerate() {
         match a.pos.get(skip + i) {
             Some(raw) => {
@@ -692,8 +693,11 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
         || c.tool == "knowledge"
         || c.words == "schedule list"
         || c.words == "schedule new";
-    if !m.contains_key("project_id") && has_project_param && uses_project {
-        m.insert("project_id".into(), json!(cx.project(a.get("project"))?.id));
+    if !m.contains_key(fields::PROJECT_ID) && has_project_param && uses_project {
+        m.insert(
+            fields::PROJECT_ID.into(),
+            json!(cx.project(a.get("project"))?.id),
+        );
     }
     if c.who {
         let w = Who::from(a)?;

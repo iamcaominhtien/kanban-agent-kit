@@ -287,7 +287,8 @@ class RustHooksTest(unittest.TestCase):
     def test_lint_an_edit_added_while_clippy_runs_stays_in_the_marker(self):
         bin_dir = self.dir / "slowbin"
         bin_dir.mkdir()
-        (bin_dir / "cargo").write_text("#!/bin/sh\nsleep 2\nexit 0\n")
+        started = self.dir / "cargo-started"
+        (bin_dir / "cargo").write_text(f"#!/bin/sh\ntouch {started}\nsleep 2\nexit 0\n")
         (bin_dir / "cargo").chmod(0o755)
         self.write_marker("s1", self.lib)
         env = {**{k: v for k, v in os.environ.items() if k != "KANBAN_KIT_RUST_HOOKS"},
@@ -298,7 +299,10 @@ class RustHooksTest(unittest.TestCase):
         proc.stdin.write(b'{"session_id":"s1"}')
         proc.stdin.close()
         proc.stdin = None  # so communicate() below does not flush a closed pipe
-        time.sleep(1)
+        for _ in range(100):  # wait until the hook is really inside its clippy run (a loaded machine is slow)
+            if started.exists():
+                break
+            time.sleep(0.1)
         with open(self.marker("s1"), "a") as f:  # a parallel agent's edit, and a second edit of a listed file
             f.write(str(self.project / "src" / "later.rs") + "\n" + os.path.realpath(self.lib) + "\n")
         proc.communicate()

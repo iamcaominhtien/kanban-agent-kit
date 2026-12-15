@@ -6,6 +6,7 @@
 
 use super::args::Args;
 use super::ctx::{key, norm, one_text, texts, Cx};
+use super::fields;
 use super::{Outcome, Who};
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
@@ -86,7 +87,7 @@ const FLAGS: &[&str] = &[
 pub fn items_of(cx: &Cx, key: &str, noun: Noun) -> Result<Vec<Value>> {
     let v = cx.call_json(
         "get_ticket",
-        json!({"ticket_id": key, "fields": [noun.list_key()]}),
+        json!({fields::TICKET_ID: key, "fields": [noun.list_key()]}),
     )?;
     Ok(v.get(noun.list_key())
         .and_then(Value::as_array)
@@ -355,9 +356,9 @@ pub fn run(cx: &Cx, noun: Noun, a: &Args, stdin: &mut dyn Read) -> Result<Outcom
 
 fn base(noun: Noun, k: &str, action: &str) -> Map<String, Value> {
     let mut m = Map::new();
-    m.insert("ticket_id".into(), json!(k));
+    m.insert(fields::TICKET_ID.into(), json!(k));
     m.insert("item".into(), json!(noun.item()));
-    m.insert("action".into(), json!(action));
+    m.insert(fields::ACTION.into(), json!(action));
     m.insert("response".into(), json!("id"));
     m
 }
@@ -490,7 +491,7 @@ fn add(
 
 fn test_fields(m: &mut Map<String, Value>, a: &Args) {
     if let Some(s) = a.get("steps") {
-        m.insert("description".into(), json!(s));
+        m.insert(fields::DESCRIPTION.into(), json!(s));
     }
     if let Some(s) = a.get("expected") {
         m.insert("expected_result".into(), json!(s));
@@ -502,7 +503,7 @@ fn test_fields(m: &mut Map<String, Value>, a: &Args) {
         m.insert("proof".into(), json!(s));
     }
     if let Some(s) = a.get("status") {
-        m.insert("status".into(), json!(s));
+        m.insert(fields::STATUS.into(), json!(s));
     }
 }
 
@@ -700,7 +701,10 @@ fn stored_run(
             at(x).cmp(&at(y))
         });
     let kept = last.and_then(|r| r.get("proof")).and_then(Value::as_str);
-    let same = last.and_then(|r| r.get("status")).and_then(Value::as_str) == Some(st)
+    let same = last
+        .and_then(|r| r.get(fields::STATUS))
+        .and_then(Value::as_str)
+        == Some(st)
         && match proof {
             Some(p) => kept.map(str::trim) == Some(p.trim()),
             None => true,
@@ -710,7 +714,7 @@ fn stored_run(
             None => format!("no {role} run"),
             Some(r) => format!(
                 "{role} {} with {}",
-                r.get("status").and_then(Value::as_str).unwrap_or("?"),
+                r.get(fields::STATUS).and_then(Value::as_str).unwrap_or("?"),
                 match kept {
                     Some(p) if !p.is_empty() => format!("a proof of {} chars", p.chars().count()),
                     _ => "no proof".to_string(),
@@ -803,7 +807,7 @@ fn test_code(
             }
             let mut m = base(Noun::Test, k, "record_run");
             m.insert("item_id".into(), json!(code));
-            m.insert("status".into(), json!(st));
+            m.insert(fields::STATUS.into(), json!(st));
             m.insert("role".into(), json!(role));
             m.insert("author".into(), json!(who.author));
             let proof = run_proof(a)?;
@@ -835,7 +839,7 @@ fn test_code(
             m.insert("item_id".into(), json!(code));
             test_fields(&mut m, a);
             if let Some(t) = a.get("title") {
-                m.insert("title".into(), json!(t));
+                m.insert(fields::TITLE.into(), json!(t));
             }
             if m.len() == 5 {
                 return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected".into()));

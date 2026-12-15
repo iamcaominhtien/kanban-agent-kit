@@ -278,16 +278,8 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
             allow_tracked_hook,
             allow_remote,
             hook_command,
-        } => install_file(
-            cli,
-            file,
-            *yes,
-            *allow_tracked_hook,
-            *allow_remote,
-            hook_command,
-            false,
-        ),
-        SetupsCmd::Update {
+        }
+        | SetupsCmd::Update {
             file,
             yes,
             allow_tracked_hook,
@@ -300,7 +292,7 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
             *allow_tracked_hook,
             *allow_remote,
             hook_command,
-            true,
+            matches!(c, SetupsCmd::Update { .. }),
         ),
         SetupsCmd::List => {
             let env = env()?;

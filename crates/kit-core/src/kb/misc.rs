@@ -2,6 +2,8 @@
 
 use super::args::Args;
 use super::ctx::{key, Cx};
+use super::fields;
+use super::words::{Relation, Word};
 use super::Outcome;
 use crate::error::{KitError, Result};
 use serde_json::{json, Map, Value};
@@ -77,14 +79,14 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
             "manage_ticket",
             obj(&[
                 (
-                    "action",
+                    fields::ACTION,
                     json!(if verb == "doc" {
                         "link_doc"
                     } else {
                         "unlink_doc"
                     }),
                 ),
-                ("ticket_id", json!(k)),
+                (fields::TICKET_ID, json!(k)),
                 ("page_id", json!(page)),
             ]),
             a,
@@ -96,21 +98,15 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
             cx,
             "manage_ticket",
             obj(&[
-                ("action", json!(verb)),
-                ("ticket_id", json!(k)),
+                (fields::ACTION, json!(verb)),
+                (fields::TICKET_ID, json!(k)),
                 ("target_id", json!(target)),
             ]),
             a,
         ),
         "link" => {
-            let t = a.get("type").unwrap_or("relates_to");
-            let ok = [
-                "relates_to",
-                "causes",
-                "caused_by",
-                "duplicates",
-                "duplicated_by",
-            ];
+            let t = a.get("type").unwrap_or(Relation::RelatesTo.as_str());
+            let ok = Relation::names();
             if !ok.contains(&t) {
                 return Err(KitError::User(format!(
                     "--type is one of: {}",
@@ -121,8 +117,8 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
                 cx,
                 "manage_ticket",
                 obj(&[
-                    ("action", json!("link")),
-                    ("ticket_id", json!(k)),
+                    (fields::ACTION, json!("link")),
+                    (fields::TICKET_ID, json!(k)),
                     ("target_id", json!(target)),
                     ("relation_type", json!(t)),
                 ]),
@@ -132,7 +128,7 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
         "unlink" => {
             let v = cx.call_json(
                 "get_ticket",
-                json!({"ticket_id": k, "fields": ["links"], "activity_limit": 0}),
+                json!({fields::TICKET_ID: k, "fields": ["links"], "activity_limit": 0}),
             )?;
             let id = v
                 .get("links")
@@ -153,8 +149,8 @@ pub fn rel(cx: &Cx, a: &Args) -> Result<Outcome> {
                 cx,
                 "manage_ticket",
                 obj(&[
-                    ("action", json!("unlink")),
-                    ("ticket_id", json!(k)),
+                    (fields::ACTION, json!("unlink")),
+                    (fields::TICKET_ID, json!(k)),
                     ("link_id", json!(id)),
                 ]),
                 a,
@@ -179,7 +175,10 @@ pub fn reopen(cx: &Cx, a: &Args) -> Result<Outcome> {
         ],
     )?;
     let k = key(a.pos.get(1))?;
-    let mut m = obj(&[("action", json!("reopen")), ("ticket_id", json!(k))]);
+    let mut m = obj(&[
+        (fields::ACTION, json!("reopen")),
+        (fields::TICKET_ID, json!(k)),
+    ]);
     if let Some(r) = a.get("reason") {
         m.insert("reason".into(), json!(r));
     }
@@ -199,7 +198,10 @@ pub fn reopen(cx: &Cx, a: &Args) -> Result<Outcome> {
 pub fn resume(cx: &Cx, a: &Args) -> Result<Outcome> {
     check(a, &["reason", "comment", "dry-run"])?;
     let k = key(a.pos.get(1))?;
-    let mut m = obj(&[("action", json!("resume")), ("ticket_id", json!(k))]);
+    let mut m = obj(&[
+        (fields::ACTION, json!("resume")),
+        (fields::TICKET_ID, json!(k)),
+    ]);
     if let Some(r) = a.get("reason") {
         m.insert("reason".into(), json!(r));
     }
@@ -216,7 +218,10 @@ pub fn pend(cx: &Cx, a: &Args) -> Result<Outcome> {
         &["ticket", "person", "party", "note", "block", "dry-run"],
     )?;
     let k = key(a.pos.get(1))?;
-    let mut m = obj(&[("action", json!("pend")), ("ticket_id", json!(k))]);
+    let mut m = obj(&[
+        (fields::ACTION, json!("pend")),
+        (fields::TICKET_ID, json!(k)),
+    ]);
     match (a.get("ticket"), a.get("person"), a.get("party")) {
         (Some(t), None, None) => {
             m.insert("reason_type".into(), json!("ticket"));
@@ -286,7 +291,7 @@ pub fn project(cx: &Cx, a: &Args) -> Result<Outcome> {
                 )));
             }
             let mut m = obj(&[
-                ("action", json!("create")),
+                (fields::ACTION, json!("create")),
                 ("name", json!(name)),
                 ("prefix", json!(prefix)),
             ]);
@@ -304,7 +309,10 @@ pub fn project(cx: &Cx, a: &Args) -> Result<Outcome> {
         }
         "edit" => {
             let p = cx.project(a.pos.get(2).map(String::as_str))?;
-            let mut m = obj(&[("action", json!("update")), ("project_id", json!(p.id))]);
+            let mut m = obj(&[
+                (fields::ACTION, json!("update")),
+                (fields::PROJECT_ID, json!(p.id)),
+            ]);
             for (f, k) in [
                 ("name", "name"),
                 ("repo-path", "repo_path"),
@@ -338,7 +346,7 @@ pub fn member(cx: &Cx, a: &Args) -> Result<Outcome> {
     match need(a, 1, "the verb (add, rm)")?.as_str() {
         "add" => {
             let name = need(a, 3, "the member's name")?;
-            let v = cx.call_json("get_projects", json!({"project_id": p.id}))?;
+            let v = cx.call_json("get_projects", json!({fields::PROJECT_ID: p.id}))?;
             let taken = v
                 .get("members")
                 .and_then(Value::as_array)
@@ -356,8 +364,8 @@ pub fn member(cx: &Cx, a: &Args) -> Result<Outcome> {
                 )));
             }
             let mut m = obj(&[
-                ("action", json!("add_member")),
-                ("project_id", json!(p.id)),
+                (fields::ACTION, json!("add_member")),
+                (fields::PROJECT_ID, json!(p.id)),
                 ("name", json!(name)),
             ]);
             if let Some(c) = a.get("color") {
@@ -372,7 +380,7 @@ pub fn member(cx: &Cx, a: &Args) -> Result<Outcome> {
                     "removing a member unassigns their closed tickets: add --yes".into(),
                 ));
             }
-            let v = cx.call_json("get_projects", json!({"project_id": p.id}))?;
+            let v = cx.call_json("get_projects", json!({fields::PROJECT_ID: p.id}))?;
             let members = v
                 .get("members")
                 .and_then(Value::as_array)
@@ -391,8 +399,8 @@ pub fn member(cx: &Cx, a: &Args) -> Result<Outcome> {
                 cx,
                 "manage_project",
                 obj(&[
-                    ("action", json!("remove_member")),
-                    ("project_id", json!(p.id)),
+                    (fields::ACTION, json!("remove_member")),
+                    (fields::PROJECT_ID, json!(p.id)),
                     ("member_id", json!(id)),
                 ]),
                 a,
@@ -426,7 +434,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
     let k = key(a.pos.get(1))?;
     let verb = need(a, 2, "the verb (add, update, rm, checkout)")?.as_str();
     let name = need(a, 3, "the branch name")?;
-    let mut m = obj(&[("ticket_id", json!(k))]);
+    let mut m = obj(&[(fields::TICKET_ID, json!(k))]);
     let status_ok = ["baseline", "open", "merged", "stale", "archived"];
     if let Some(s) = a.get("status") {
         if !status_ok.contains(&s) {
@@ -435,7 +443,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
                 status_ok.join(", ")
             )));
         }
-        m.insert("status".into(), json!(s));
+        m.insert(fields::STATUS.into(), json!(s));
     }
     if let Some(v) = a.get("from") {
         m.insert("branch_from".into(), json!(v));
@@ -448,7 +456,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
     }
     match verb {
         "add" => {
-            m.insert("action".into(), json!("add"));
+            m.insert(fields::ACTION.into(), json!("add"));
             m.insert("name".into(), json!(name));
             if let Some(w) = a.get("worktree") {
                 m.insert("worktree_path".into(), json!(w));
@@ -458,7 +466,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
             }
         }
         "update" => {
-            m.insert("action".into(), json!("update"));
+            m.insert(fields::ACTION.into(), json!("update"));
             m.insert("branch".into(), json!(name));
             if let Some(n) = a.get("name") {
                 m.insert("name".into(), json!(n));
@@ -468,7 +476,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
             if !a.has("yes") {
                 return Err(KitError::User("removing a branch can delete the git branch and its worktree: add --yes (the board record only, unless --git or --worktree-git)".into()));
             }
-            m.insert("action".into(), json!("delete"));
+            m.insert(fields::ACTION.into(), json!("delete"));
             m.insert("branch".into(), json!(name));
             if a.has("git") {
                 m.insert("delete_git_branch".into(), json!(true));
@@ -481,7 +489,7 @@ pub fn branch(cx: &Cx, a: &Args) -> Result<Outcome> {
             }
         }
         "checkout" => {
-            m.insert("action".into(), json!("checkout"));
+            m.insert(fields::ACTION.into(), json!("checkout"));
             m.insert("branch".into(), json!(name));
         }
         other => {
@@ -498,7 +506,7 @@ pub fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
     check(a, &["since", "timeout", "json", "dry-run"])?;
     let mut m = Map::new();
     if let Some(p) = a.pos.get(1) {
-        m.insert("project_id".into(), json!(cx.project(Some(p))?.id));
+        m.insert(fields::PROJECT_ID.into(), json!(cx.project(Some(p))?.id));
     }
     if let Some(s) = a.number("since")? {
         m.insert("since".into(), json!(s));
@@ -525,7 +533,10 @@ pub fn workspace(cx: &Cx, a: &Args) -> Result<Outcome> {
     let o = go(
         cx,
         "manage_ticket",
-        obj(&[("action", json!("workspace")), ("ticket_id", json!(k))]),
+        obj(&[
+            (fields::ACTION, json!("workspace")),
+            (fields::TICKET_ID, json!(k)),
+        ]),
         a,
     )?;
     Ok(o)
