@@ -64,7 +64,7 @@ def manifest_entries(design=DESIGN):
     if not path.is_file():
         raise UsageError(f"manifest missing: {path}")
     entries = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             digest, name = line.split(None, 1)
             entries[name.strip().lstrip("*")] = digest
@@ -77,7 +77,7 @@ def write_manifest(design=DESIGN):
     for p in sorted((design / "boards").iterdir()):
         if p.suffix in (".png", ".json"):
             lines.append(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  boards/{p.name}")
-    (design / "MANIFEST.sha256").write_text("\n".join(lines) + "\n")
+    (design / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def check_manifest(design=DESIGN):
@@ -101,7 +101,7 @@ def check_no_board_read(src=APP_SRC):
     hits = []
     for p in sorted(Path(src).rglob("*")):
         if p.is_file() and p.suffix in (".rs", ".toml", ".md", ".json", ".txt"):
-            if BOARD_READ_NEEDLE in p.read_text(errors="replace"):
+            if BOARD_READ_NEEDLE in p.read_text(encoding="utf-8", errors="replace"):
                 hits.append(str(p))
     return hits
 
@@ -133,9 +133,9 @@ def load_pictures(name, shot_dir, design=DESIGN):
                 f"picture size is not {WIDTH}x{HEIGHT}: board {board_img.size[0]}x{board_img.size[1]}, "
                 f"app {app_img.size[0]}x{app_img.size[1]} ({label} is the one that differs)"
             )
-    rects = json.loads(board_rects.read_text())["rects"]
+    rects = json.loads(board_rects.read_text(encoding="utf-8"))["rects"]
     try:
-        layout = json.loads(app_layout.read_text())
+        layout = json.loads(app_layout.read_text(encoding="utf-8"))
         cards = layout["cards"]
         for c in cards:
             for k in "xywh":

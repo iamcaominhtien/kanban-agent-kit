@@ -44,9 +44,9 @@ class Shot:
             img = img.resize(size)
         img.save(self.dir / f"{name}.png")
         if cards is None:
-            rects = json.loads((BOARDS / f"{name}.rects.json").read_text())["rects"]
+            rects = json.loads((BOARDS / f"{name}.rects.json").read_text(encoding="utf-8"))["rects"]
             cards = [{k: c[k] for k in "xywh"} for c in dc.board_cards(rects)]
-        (self.dir / f"{name}.layout.json").write_text(json.dumps({"cards": cards}))
+        (self.dir / f"{name}.layout.json").write_text(json.dumps({"cards": cards}), encoding="utf-8")
 
     def run(self, *regions):
         out = io.StringIO()
@@ -70,7 +70,7 @@ class CompareTests(unittest.TestCase):
         return s
 
     def cards_of(self, name):
-        rects = json.loads((BOARDS / f"{name}.rects.json").read_text())["rects"]
+        rects = json.loads((BOARDS / f"{name}.rects.json").read_text(encoding="utf-8"))["rects"]
         return [{k: c[k] for k in "xywh"} for c in dc.board_cards(rects)]
 
     def test_board_against_itself_is_perfect(self):
@@ -179,7 +179,7 @@ class CompareTests(unittest.TestCase):
     def test_a_malformed_layout_file_exits_2(self):
         s = self.shot("Overview")
         for bad in ("not json", "{}", '{"cards": [{"x": 1}]}'):
-            (s.dir / "Overview.layout.json").write_text(bad)
+            (s.dir / "Overview.layout.json").write_text(bad, encoding="utf-8")
             code, _, err = s.run()
             self.assertEqual(code, 2, bad)
             self.assertIn("layout", err)
@@ -298,9 +298,9 @@ class GateCannotBeBentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             src = Path(t) / "src"
             src.mkdir()
-            (src / "ok.rs").write_text("fn main() {}\n")
+            (src / "ok.rs").write_text("fn main() {}\n", encoding="utf-8")
             self.assertEqual(dc.check_no_board_read(src), [])
-            (src / "bad.rs").write_text('const P: &str = "design/' + 'boards/Overview.png";\n')
+            (src / "bad.rs").write_text('const P: &str = "design/' + 'boards/Overview.png";\n', encoding="utf-8")
             self.assertEqual(dc.check_no_board_read(src), [str(src / "bad.rs")])
 
     def test_the_app_source_does_not_read_the_boards(self):
