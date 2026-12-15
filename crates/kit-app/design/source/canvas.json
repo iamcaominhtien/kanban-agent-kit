@@ -1,0 +1,144 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-14T09:00:00Z"
+ },
+ "title": "Kanban Kit Monitor: screens",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Overview.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "title": "Overview",
+   "is_interactive": true
+  },
+  "Projects.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "title": "Projects",
+   "is_interactive": true
+  },
+  "Sessions.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "title": "Session history",
+   "is_interactive": true
+  },
+  "Session.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "title": "Session detail",
+   "is_interactive": true
+  },
+  "Usage.dc.html": {
+   "x": 0,
+   "y": 930,
+   "w": 1440,
+   "h": 810,
+   "title": "Usage and cost",
+   "is_interactive": true
+  },
+  "Loaded.dc.html": {
+   "x": 1520,
+   "y": 930,
+   "w": 1440,
+   "h": 810,
+   "title": "Loaded vs used",
+   "is_interactive": true
+  },
+  "Context.dc.html": {
+   "x": 3040,
+   "y": 930,
+   "w": 1440,
+   "h": 810,
+   "title": "Start context",
+   "is_interactive": true
+  },
+  "Insights.dc.html": {
+   "x": 4560,
+   "y": 930,
+   "w": 1440,
+   "h": 810,
+   "title": "Insights",
+   "is_interactive": true
+  },
+  "Live.dc.html": {
+   "x": 0,
+   "y": 1860,
+   "w": 1440,
+   "h": 810,
+   "title": "Live view",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 1520,
+   "y": 1860,
+   "w": 1440,
+   "h": 810,
+   "title": "Settings",
+   "is_interactive": true
+  },
+  "States.dc.html": {
+   "x": 3040,
+   "y": 1860,
+   "w": 1440,
+   "h": 810,
+   "title": "States",
+   "is_interactive": true
+  },
+  "Palette.dc.html": {
+   "x": 4560,
+   "y": 1860,
+   "w": 1440,
+   "h": 810,
+   "title": "Command palette",
+   "is_interactive": true
+  },
+  "Turnoff.dc.html": {
+   "x": 0,
+   "y": 2790,
+   "w": 1440,
+   "h": 810,
+   "title": "Dialog: turn off",
+   "is_interactive": true
+  },
+  "AiRun.dc.html": {
+   "x": 1520,
+   "y": 2790,
+   "w": 1440,
+   "h": 810,
+   "title": "Dialogs: AI analysis",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Overview.dc.html",
+  "Projects.dc.html",
+  "Sessions.dc.html",
+  "Session.dc.html",
+  "Usage.dc.html",
+  "Loaded.dc.html",
+  "Context.dc.html",
+  "Insights.dc.html",
+  "Live.dc.html",
+  "Settings.dc.html",
+  "States.dc.html",
+  "Palette.dc.html",
+  "Turnoff.dc.html",
+  "AiRun.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

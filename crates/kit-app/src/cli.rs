@@ -1,0 +1,117 @@
+//! The command line of `kanban-kit-app`.
+
+use crate::state::Route;
+use std::path::PathBuf;
+
+pub const USAGE: &str = "kanban-kit-app [--sample] [--screen NAME] [--shot DIR] [--dump-text]\n\
+    \x20                [--projects DIR] [--index FILE] [--no-index] [--project-dir DIR]\n\
+    \n\
+    With no --shot and no --dump-text it opens the window. --shot DIR draws the screen(s) headless\n\
+    into DIR/NAME.png (1440x810) with NAME.layout.json and NAME.elements.json. --dump-text prints\n\
+    the strings the screen draws, one per line. No window opens for either.";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Config {
+    pub projects: Option<PathBuf>,
+    pub index: Option<PathBuf>,
+    pub no_index: bool,
+    pub sample: bool,
+    pub screen: Option<Route>,
+    pub shot: Option<PathBuf>,
+    pub dump_text: bool,
+    pub project_dir: Option<PathBuf>,
+    pub help: bool,
+}
+
+/// A mistake of the caller: exit code 2.
+#[derive(Debug, PartialEq)]
+pub struct UsageError(pub String);
+
+pub fn screen_names() -> String {
+    Route::ALL
+        .iter()
+        .map(|r| r.name())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Config, UsageError> {
+    let mut cfg = Config::default();
+    let mut it = args.into_iter();
+    let value = |it: &mut dyn Iterator<Item = String>, flag: &str| {
+        it.next()
+            .filter(|v| !v.starts_with("--"))
+            .ok_or_else(|| UsageError(format!("{flag} needs a value\n{USAGE}")))
+    };
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--projects" => cfg.projects = Some(value(&mut it, "--projects")?.into()),
+            "--index" => cfg.index = Some(value(&mut it, "--index")?.into()),
+            "--no-index" => cfg.no_index = true,
+            "--sample" => cfg.sample = true,
+            "--screen" => {
+                let n = value(&mut it, "--screen")?;
+                cfg.screen = Some(Route::from_name(&n).ok_or_else(|| {
+                    UsageError(format!(
+                        "unknown screen `{n}`; the 14 names are: {}",
+                        screen_names()
+                    ))
+                })?);
+            }
+            "--shot" => cfg.shot = Some(value(&mut it, "--shot")?.into()),
+            "--dump-text" => cfg.dump_text = true,
+            "--project-dir" => cfg.project_dir = Some(value(&mut it, "--project-dir")?.into()),
+            "-h" | "--help" => cfg.help = true,
+            other => return Err(UsageError(format!("unknown argument `{other}`\n{USAGE}"))),
+        }
+    }
+    Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(a: &[&str]) -> Result<Config, UsageError> {
+        parse(a.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn parses_every_flag() {
+        let c = p(&[
+            "--projects",
+            "/p",
+            "--index",
+            "/i",
+            "--no-index",
+            "--sample",
+            "--screen",
+            "AiRun",
+            "--shot",
+            "/s",
+            "--dump-text",
+            "--project-dir",
+            "/d",
+        ])
+        .unwrap();
+        assert_eq!(c.screen, Some(Route::AiRun));
+        assert!(c.sample && c.no_index && c.dump_text);
+        assert_eq!(c.shot, Some("/s".into()));
+        assert_eq!(c.project_dir, Some("/d".into()));
+    }
+
+    #[test]
+    fn an_unknown_screen_lists_the_14_names() {
+        let e = p(&["--screen", "Nope"]).unwrap_err();
+        for r in Route::ALL {
+            assert!(e.0.contains(r.name()));
+        }
+    }
+
+    #[test]
+    fn a_missing_value_or_an_unknown_flag_is_a_usage_error() {
+        assert!(p(&["--shot"]).is_err());
+        assert!(p(&["--shot", "--sample"]).is_err());
+        assert!(p(&["--bogus"]).is_err());
+    }
+}

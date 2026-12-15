@@ -4,6 +4,43 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.16.0] - 2026-12-15
+
+### Added
+
+- Add the Usage and cost screen ([#24](https://github.com/iamcaominhtien/kanban-agent-kit/pull/24))
+
+  The usage app has a Usage and cost screen: tokens and cost by day, model and agent, with the cache hit, cache read and write, compactions and effort.
+
+## [0.15.0] - 2026-12-15
+
+### Added
+
+- Add the Overview screen ([#22](https://github.com/iamcaominhtien/kanban-agent-kit/pull/22))
+
+  New: the Overview screen of `kanban-kit-app` (`--sample --screen Overview --shot DIR` draws it headless): this week's tokens and cost per day, the activity streak, cache hit, the agents of the latest session, the start context against its limit, and what is loaded but unused. A machine with no sessions shows the empty-project card.
+
+## [0.14.0] - 2026-12-15
+
+### Added
+
+- Add the Sessions and Session screens ([#23](https://github.com/iamcaominhtien/kanban-agent-kit/pull/23))
+
+  The usage app now has a Sessions screen (all sessions with status, model, tokens, cost, agents and lines changed, filterable and sortable) and a Session screen with the agent timeline.
+
+## [0.13.0] - 2026-12-15
+
+### Added
+
+- Add the Kanban Kit usage app shell ([#20](https://github.com/iamcaominhtien/kanban-agent-kit/pull/20))
+
+  New: a `kanban-kit-app` binary, the first part of the usage monitor window (the frame and its navigation; the screens come in the next releases). `kanban-kit app` starts it.
+
+
+### Other
+
+- **hooks:** Format and lint Rust after Claude Code edits ([#18](https://github.com/iamcaominhtien/kanban-agent-kit/pull/18))
+
 ## [0.12.0] - 2026-12-15
 
 ### Added

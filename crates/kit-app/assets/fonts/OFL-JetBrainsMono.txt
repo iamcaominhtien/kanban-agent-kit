@@ -1,0 +1,1 @@
+JetBrains Mono (SIL OFL 1.1, JetBrains) taken from the user's installed Nerd Font build, subset to Latin + a few symbols.

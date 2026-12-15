@@ -1,0 +1,206 @@
+# Board Palette: Command palette
+
+- Source: `source/Palette.dc.html`; picture: `boards/Palette.png`; rectangles: `boards/Palette.rects.json`.
+
+- Canvas size 1440x810 (canvas.json). Shared CSS, fonts, frame and motion rules: `spec/_shared.md`.
+- Coordinates below are CSS px from the board's top-left, `[x,y,w,h]`, read from the DOM (getBoundingClientRect).
+- Colours are computed values (rgb); the candy palette hex values are in `_shared.md` (`--candy-*`, `--ink` #1C1917, `--bg-canvas` #FFF9F0, `--bg-surface` #FFFDF8, `--bg-muted` #F3ECE0).
+- Every text string is copied exactly from the DOM, diacritics kept. Numbers in this board are static sample data in the HTML (no formulas); bar heights and widths are the percentages in the element's inline style (see the `source` file).
+
+## Element tree (hierarchy = nesting; one element per bullet)
+
+- body [0, 0, 1440, 810]; bg: rgb(255, 249, 240)
+  - div [0, 0, 1440, 810]; bg: rgb(255, 249, 240); border: 2px solid rgb(28, 25, 23); layout: flex column gap normal
+    - div [2, 2, 1436, 32]; bg: rgb(255, 253, 248); padding: 0px 14px; layout: flex row gap 8px
+      - i [16, 11, 12, 12]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - i [36, 11, 12, 12]; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - i [56, 11, 12, 12]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.t-body-sm [76, 7, 1296, 20]; text: "Kanban Kit Monitor"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+    - nav.rail [2, 34, 232, 774]; bg: rgb(255, 253, 248); padding: 16px; layout: flex column gap 8px
+      - a.nav.active [18, 50, 198, 44]; link -> Overview.dc.html; text: "Tổng quan"; bg: rgb(255, 216, 107); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-home" [32, 60, 24, 24]
+      - a.nav [18, 102, 198, 44]; link -> Projects.dc.html; text: "Dự án"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-folder" [32, 112, 24, 24]
+      - a.nav [18, 154, 198, 44]; link -> Sessions.dc.html; text: "Lịch sử phiên"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "agent-test-runner" [32, 164, 24, 24]
+      - a.nav [18, 206, 198, 44]; link -> Usage.dc.html; text: "Usage & chi phí"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "metric-cost" [32, 216, 24, 24]
+      - a.nav [18, 258, 198, 44]; link -> Loaded.dc.html; text: "Đã tải, chưa dùng"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-download" [32, 268, 24, 24]
+      - a.nav [18, 310, 198, 44]; link -> Context.dc.html; text: "Start context"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-doc" [32, 320, 24, 24]
+      - a.nav [18, 362, 198, 44]; link -> Insights.dc.html; text: "Insights"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "bulb" [32, 372, 24, 24]
+      - a.nav [18, 414, 198, 44]; link -> Live.dc.html; text: "Live"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "action-live" [32, 424, 24, 24]
+      - a.nav [18, 748, 198, 44]; link -> Settings.dc.html; text: "Cài đặt"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-settings" [32, 758, 24, 24]
+    - a [258, 43, 420, 40]; link -> Palette.dc.html
+      - input.input [258, 43, 420, 40]; input type=text placeholder="Nhảy tới…" value="" checked=False; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 12px
+      - span.kbd [640.77, 52, 27.23, 18]; text: "⌘K"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+    - span.pill.warning [1315.8, 51, 98.2, 24]; text: "Sample data"; bg: rgb(255, 243, 204); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+    - h1.h [258, 124.5, 183.67, 38]; text: "Tổng quan"; font: Space Grotesk 34px/38px w700 rgb(28, 25, 23) ls -0.34px uppercase
+    - icon "sun" [451.67, 118, 44, 44]
+    - div.t-body [258, 171, 321.8, 24]; text: "Tuần này, 8 đến 14 thg 12 · 6 dự án · 112 phiên"; font: Be Vietnam Pro 15px/24px w400 rgb(28, 25, 23)
+    - a.card.tile [258, 211, 570, 291.75]; link -> Usage.dc.html; bg: rgb(255, 216, 107); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex column gap normal
+      - span.num [280, 226, 193.13, 39]; text: "24.6M tokens"; font: Space Grotesk 30px/34px w700 rgb(28, 25, 23) ls -0.3px
+      - span [280, 269, 89.08, 20]; text: "ít (dưới 3M)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+        - i [280, 273, 12, 12]; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span [383.08, 269, 111.13, 20]; text: "vừa (3 đến 5M)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+        - i [383.08, 273, 12, 12]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span [508.2, 269, 99.05, 20]; text: "nhiều (từ 5M)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+        - i [508.2, 273, 12, 12]; bg: rgb(255, 158, 194); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.nb.pillbtn [716.86, 229, 89.14, 36]; text: "$38.40"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 10px; font: Space Grotesk 18px/22px w700 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap normal
+      - span.t-body-sm [634.98, 267, 171.02, 20]; text: "chưa gồm phiên đang chạy"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.bar [280, 388.92, 64.84, 67.83]; bg: rgb(139, 114, 255); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [303.91, 462.75, 17.03, 20]; text: "T3"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.bar [356.84, 404.7, 64.86, 52.05]; bg: rgb(233, 228, 255); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [381.14, 462.75, 16.25, 20]; text: "T4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.bar [433.7, 362.11, 64.86, 94.64]; bg: rgb(139, 114, 255); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [457.61, 462.75, 17.03, 20]; text: "T5"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.bar [510.56, 411.02, 64.86, 45.73]; bg: rgb(233, 228, 255); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [534.92, 462.75, 16.13, 20]; text: "T6"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.bar [587.42, 377.88, 64.86, 78.88]; bg: rgb(139, 114, 255); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [611.63, 462.75, 16.44, 20]; text: "T7"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.bar [664.28, 433.09, 64.86, 23.66]; bg: rgb(233, 228, 255); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [686.91, 462.75, 19.59, 20]; text: "CN"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - span.mono [750.16, 302.56, 46.83, 24]; text: "6.3M ✦"; font: JetBrains Mono 13px/24px w500 rgb(28, 25, 23)
+      - div.bar [741.14, 330.56, 64.86, 126.19]; bg: rgb(255, 158, 194); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px
+      - span.t-body-sm [765.11, 462.75, 16.92, 20]; text: "T2"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+    - div.ticket [844, 211, 277, 291.75]; bg: rgb(255, 122, 89); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 12px; padding: 16px 24px; layout: flex column gap 4px
+      - icon "flame" [946.5, 284.38, 72, 72]
+      - div.num [936.77, 367.38, 91.45, 34]; text: "7 NGÀY"; font: Space Grotesk 28px/34px w700 rgb(28, 25, 23) ls -0.28px
+      - div.t-body [921.47, 405.38, 122.05, 24]; text: "Chuỗi hoạt động"; font: Be Vietnam Pro 15px/24px w400 rgb(28, 25, 23)
+    - a.card.tile [1137, 211, 277, 291.75]; link -> Usage.dc.html; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex column gap 6px
+      - icon "89 percent" [1209.5, 275.88, 132, 132]
+      - span.t-body [1239.39, 413.88, 72.22, 24]; text: "Cache hit"; font: Be Vietnam Pro 15px/24px w600 rgb(28, 25, 23)
+    - a.card.tile [258, 518.75, 570, 265.25]; link -> Session.dc.html; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex column gap normal
+      - span.t-h3 [280, 536.75, 61.84, 24]; text: "Agents"; font: Space Grotesk 18px/24px w600 rgb(28, 25, 23)
+      - span.pill.info.mono [740.8, 536.75, 65.2, 24]; text: "3f9a21"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+      - icon "agent-main" [280, 571.75, 24, 24]
+      - span.mono [314, 571.75, 381.36, 24]; text: "main"; font: JetBrains Mono 14px/24px w500 rgb(28, 25, 23)
+      - span.pill.info [705.36, 571.75, 100.64, 24]; text: "Đang chạy"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - span.dot [716.36, 579.75, 8, 8]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - icon "agent-explorer" [280, 605.75, 24, 24]
+      - span.mono [314, 605.75, 381.36, 24]; text: "explorer"; font: JetBrains Mono 14px/24px w500 rgb(28, 25, 23)
+      - span.pill.info [705.36, 605.75, 100.64, 24]; text: "Đang chạy"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - span.dot [716.36, 613.75, 8, 8]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - icon "agent-tester-writer" [280, 639.75, 24, 24]
+      - span.mono [314, 639.75, 414.78, 24]; text: "tester-writer"; font: JetBrains Mono 14px/24px w500 rgb(28, 25, 23)
+      - span.pill.success [738.78, 639.75, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - span.dot [749.78, 647.75, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - icon "agent-test-runner" [280, 673.75, 24, 24]
+      - span.mono [314, 673.75, 427.06, 24]; text: "test-runner"; font: JetBrains Mono 14px/24px w500 rgb(28, 25, 23)
+      - span.pill.danger [751.06, 673.75, 54.94, 24]; text: "Lỗi"; bg: rgb(255, 228, 220); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - span.dot [762.06, 681.75, 8, 8]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - icon "agent-advisor" [280, 707.75, 24, 24]
+      - span.mono [314, 707.75, 414.78, 24]; text: "advisor"; font: JetBrains Mono 14px/24px w500 rgb(28, 25, 23)
+      - span.pill.success [738.78, 707.75, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - span.dot [749.78, 715.75, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+    - a.card.tile [844, 518.75, 570, 124.63]; link -> Context.dc.html; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex column gap normal
+      - span.t-h3 [866, 537.75, 118.53, 24]; text: "Start context"; font: Space Grotesk 18px/24px w600 rgb(28, 25, 23)
+      - b.mono [1241.8, 535.75, 60, 26]; text: "27.9k"; font: JetBrains Mono 20px/24px w500 rgb(28, 25, 23)
+      - span.pill.danger [1311.25, 539.75, 80.75, 24]; text: "Vượt 2.9k"; bg: rgb(255, 228, 220); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+      - div.track [866, 571.75, 526, 18]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); radius: 9999px; layout: flex row gap normal
+        - div.fill [868, 573.75, 522, 14]; bg: rgba(0, 0, 0, 0) + linear-gradient(90deg, rgb(74, 68, 63) 80.6%, rgb(255, 216, 107) 80.6%, rgb(255, 216, 107) 89.5%, rgb(255, 122, 89) 89.5%)
+      - div [1336.77, 565.75, 2, 6]; bg: rgb(28, 25, 23)
+      - span [1324.63, 595.75, 24.27, 20]; text: "25k"; font: Be Vietnam Pro 13px/20px w400 rgb(74, 68, 63)
+      - div.t-body-sm [866, 605.38, 526, 20]; text: "Giới hạn 25k"; font: Be Vietnam Pro 13px/20px w400 rgb(74, 68, 63)
+    - a.card.tile [844, 659.38, 570, 124.63]; link -> Loaded.dc.html; bg: rgb(255, 216, 107); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex row gap 20px
+      - icon "bulb" [866, 685.69, 72, 72]
+      - div.t-h3 [958, 691.69, 217.22, 24]; text: "9 mục đã tải, chưa dùng"; font: Space Grotesk 18px/24px w600 rgb(28, 25, 23)
+      - span.pillbtn [958, 721.69, 217.22, 30]; text: "Tiết kiệm được tới 6.9k token"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 9999px; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 0px 12px; layout: inline-flex row gap normal
+    - div [2, 2, 1436, 806]; bg: rgba(28, 25, 23, 0.5); layout: flex row gap 24px
+      - div.modal [410, 78.5, 620, 653]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 6px 6px 0px 0px; radius: 16px; padding: 14px
+        - input.input [426, 94.5, 588, 40]; input type=text placeholder="Gõ để tìm màn hình hoặc hành động…" value="" checked=False; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); radius: 8px; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 12px
+        - div.t-label [426, 142.5, 588, 28]; text: "ĐI TỚI"; font: Be Vietnam Pro 12px/16px w600 rgb(74, 68, 63) ls 0.24px; padding: 6px 8px
+        - a.nav.active [426, 170.5, 588, 42]; link -> Overview.dc.html; bg: rgb(255, 216, 107); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "nav-home" [440, 179.5, 24, 24]
+          - span [476, 181.5, 478.19, 20]; text: "Tổng quan"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 182.5, 33.81, 18]; text: "G O"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 212.5, 588, 42]; link -> Projects.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "nav-folder" [440, 221.5, 24, 24]
+          - span [476, 223.5, 478.19, 20]; text: "Dự án"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 224.5, 33.81, 18]; text: "G P"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 254.5, 588, 42]; link -> Sessions.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "agent-test-runner" [440, 263.5, 24, 24]
+          - span [476, 265.5, 478.19, 20]; text: "Lịch sử phiên"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 266.5, 33.81, 18]; text: "G S"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 296.5, 588, 42]; link -> Usage.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "metric-cost" [440, 305.5, 24, 24]
+          - span [476, 307.5, 478.19, 20]; text: "Usage & chi phí"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 308.5, 33.81, 18]; text: "G U"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 338.5, 588, 42]; link -> Loaded.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "nav-download" [440, 347.5, 24, 24]
+          - span [476, 349.5, 478.19, 20]; text: "Đã tải, chưa dùng"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 350.5, 33.81, 18]; text: "G L"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 380.5, 588, 42]; link -> Context.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "nav-doc" [440, 389.5, 24, 24]
+          - span [476, 391.5, 478.19, 20]; text: "Start context"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 392.5, 33.81, 18]; text: "G C"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 422.5, 588, 42]; link -> Insights.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "bulb" [440, 431.5, 24, 24]
+          - span [476, 433.5, 478.19, 20]; text: "Insights"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 434.5, 33.81, 18]; text: "G I"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 464.5, 588, 42]; link -> Live.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "action-live" [440, 473.5, 24, 24]
+          - span [476, 475.5, 478.19, 20]; text: "Live"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 476.5, 33.81, 18]; text: "G V"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 506.5, 588, 42]; link -> Settings.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "nav-settings" [440, 515.5, 24, 24]
+          - span [476, 517.5, 478.19, 20]; text: "Cài đặt"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+          - span.kbd [966.19, 518.5, 33.81, 18]; text: "G ,"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+        - a.nav [426, 548.5, 588, 42]; link -> States.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "tag" [440, 557.5, 24, 24]
+          - span [476, 559.5, 524, 20]; text: "Các trạng thái"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+        - a.nav [426, 590.5, 588, 42]; link -> Turnoff.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "action-turn-off" [440, 599.5, 24, 24]
+          - span [476, 601.5, 524, 20]; text: "Tắt mục chưa dùng…"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+        - a.nav [426, 632.5, 588, 42]; link -> AiRun.dc.html; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; padding: 0px 12px; layout: flex row gap 12px
+          - icon "state-running" [440, 641.5, 24, 24]
+          - span [476, 643.5, 524, 20]; text: "Chạy phân tích AI…"; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23)
+        - div.t-body-sm [426, 682.5, 588, 33]; text: "↑↓ chọn · ↵ mở · esc đóng"; border: 1px solid rgb(28, 25, 23); font: Be Vietnam Pro 13px/20px w400 rgb(74, 68, 63); padding: 6px 8px
+
+## Icons and stickers used (aria-label names)
+
+- 89 percent
+- action-live
+- action-turn-off
+- agent-advisor
+- agent-explorer
+- agent-main
+- agent-test-runner
+- agent-tester-writer
+- bulb
+- flame
+- metric-cost
+- nav-doc
+- nav-download
+- nav-folder
+- nav-home
+- nav-settings
+- state-running
+- sun
+- tag
+
+## Where controls lead (href values)
+
+- AiRun.dc.html
+- Context.dc.html
+- Insights.dc.html
+- Live.dc.html
+- Loaded.dc.html
+- Overview.dc.html
+- Palette.dc.html
+- Projects.dc.html
+- Session.dc.html
+- Sessions.dc.html
+- Settings.dc.html
+- States.dc.html
+- Turnoff.dc.html
+- Usage.dc.html
+
+## Motion and hover
+- Hover: `.nb:hover` moves the element by translate(-1px,-1px) and grows the shadow to 5px 5px 0 #1C1917 (90ms, cubic-bezier(.2,.8,.2,1)); `.nav:hover` sets background var(--bg-muted); see `_shared.md`.
+- Icon animation classes (`nb-*`) present in this board's markup: nb-flame, nb-flame2, nb-hand, nb-live1, nb-live2, nb-needle, nb-rays, nb-spin, nb-spin-slow.
+- Reduced motion: transitions off under prefers-reduced-motion (see `_shared.md`).
