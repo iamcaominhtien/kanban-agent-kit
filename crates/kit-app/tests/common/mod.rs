@@ -251,6 +251,7 @@ impl Sandbox {
 
     /// Put a stub in place of `kanban-kit`: a shell script with `body`; it gets the arguments and
     /// writes a line per call to `calls` in the sandbox.
+    #[cfg(unix)]
     pub fn stub(&self, body: &str) -> PathBuf {
         let p = self.dir.path().join("kanban-kit-stub");
         let calls = self.dir.path().join("calls");
