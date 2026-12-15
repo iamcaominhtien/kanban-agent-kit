@@ -4,6 +4,19 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.13.0] - 2026-12-15
+
+### Added
+
+- Add the Kanban Kit usage app shell ([#20](https://github.com/iamcaominhtien/kanban-agent-kit/pull/20))
+
+  New: a `kanban-kit-app` binary, the first part of the usage monitor window (the frame and its navigation; the screens come in the next releases). `kanban-kit app` starts it.
+
+
+### Other
+
+- **hooks:** Format and lint Rust after Claude Code edits ([#18](https://github.com/iamcaominhtien/kanban-agent-kit/pull/18))
+
 ## [0.12.0] - 2026-12-15
 
 ### Added

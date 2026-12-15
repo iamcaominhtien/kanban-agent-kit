@@ -2171,7 +2171,7 @@ dependencies = [
 
 [[package]]
 name = "kit-cli"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "clap",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "kit-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2198,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "kit-usage"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "kit-core",
