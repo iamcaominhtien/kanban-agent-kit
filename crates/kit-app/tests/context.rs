@@ -776,3 +776,38 @@ fn context_save_run_shows_the_run_it_stored_as_b() {
     // A is the run that was newest (Run 3), B the new Run 4 stored today
     assert!(has(&list, "Run A ▾ 12 thg 12"), "{:?}", t(&list));
 }
+
+#[test]
+fn context_the_picker_lists_only_the_newest_twelve_of_many_runs() {
+    let sb = Sandbox::new();
+    let mut s = RunStore::default();
+    for i in 1..=30u32 {
+        s.add(
+            &format!("2026-11-{:02}T09:00:00Z", i),
+            &format!("Run {i}"),
+            20_000 + u64::from(i),
+            "measured",
+            vec![piece("mcp", "m1", 1_000)],
+        );
+    }
+    s.save(&store_path(&sb)).unwrap();
+    let mut h = context_harness(&sb);
+    let list = frame(&mut h);
+    click(&mut h, center(&button_starting(&list, "Run A ▾")));
+    let open = frame(&mut h);
+    let rows: Vec<&Element> = open
+        .iter()
+        .filter(|e| e.kind == "button" && e.text.as_deref().is_some_and(|s| s.contains(" · ")))
+        .collect();
+    assert_eq!(rows.len(), 12);
+    assert!(
+        rows.iter().all(|r| r.y + r.h <= 810.0),
+        "every row is inside the window"
+    );
+    assert!(rows
+        .iter()
+        .any(|r| r.text.as_deref().unwrap().starts_with("Run 30 ·")));
+    assert!(!rows
+        .iter()
+        .any(|r| r.text.as_deref().unwrap().starts_with("Run 18 ·")));
+}
