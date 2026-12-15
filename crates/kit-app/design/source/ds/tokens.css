@@ -1,0 +1,79 @@
+/* Kanban Kit Monitor — generated from tokens.json */
+:root, [data-theme="light"] {
+  --palette-teal: #2C5460;
+  --palette-lime: #BBDC2F;
+  --palette-green: #61B136;
+  --palette-mist: #CBE0E0;
+  --bg: var(--palette-mist);
+  --surface: #FFFFFF;
+  --surface-raised: #E3EFEF;
+  --highlight: #E7F2B5;
+  --border: #9DBFC1;
+  --border-strong: #4A6D75;
+  --ink: #14282E;
+  --ink-muted: #3A5C66;
+  --brand: var(--palette-teal);
+  --on-brand: #FFFFFF;
+  --accent: var(--palette-lime);
+  --on-accent: #14282E;
+  --positive: #3E7D1F;
+  --warning: #8A5A00;
+  --danger: #C8432C;
+  --focus-ring: #2C5460;
+  --chart-1: #2C5460;
+  --chart-2: #D9644A;
+  --chart-3: #61B136;
+  --chart-4: #BBDC2F;
+  --tile-teal: var(--palette-teal);
+  --on-tile-teal: #FFFFFF;
+  --on-tile-teal-muted: var(--palette-mist);
+  --shadow-pop: 0 4px 16px rgba(20,40,46,0.16);
+}
+[data-theme="dark"] {
+  --bg: #17323B;
+  --surface: #1F414D;
+  --surface-raised: #2C5460;
+  --highlight: #33471C;
+  --border: #3B6572;
+  --border-strong: #93B7BE;
+  --ink: #E8F2F2;
+  --ink-muted: #B4CDD2;
+  --brand: var(--palette-lime);
+  --on-brand: #0F1F24;
+  --accent: var(--palette-green);
+  --on-accent: #0F1F24;
+  --positive: #7BCB52;
+  --warning: #E8A317;
+  --danger: #F7A18C;
+  --focus-ring: #BBDC2F;
+  --chart-1: #74AEC0;
+  --chart-2: #E9806A;
+  --chart-3: #61B136;
+  --chart-4: #BBDC2F;
+  --shadow-pop: 0 4px 16px rgba(0,0,0,0.5);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+.h1 { font-family: var(--font-sans); font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.01em; }
+.h2 { font-family: var(--font-sans); font-size: 20px; line-height: 26px; font-weight: 600; }
+.h3 { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.body { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 400; }
+.body-strong { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 600; }
+.small { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 400; }
+.label { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 600; }
+.metric { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
+.number { font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; }
+.code { font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; }

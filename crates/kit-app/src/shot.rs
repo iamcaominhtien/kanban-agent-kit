@@ -1,0 +1,112 @@
+//! Headless drawing: `--shot` and `--dump-text` render the app through `egui_kittest` (the `wgpu`
+//! renderer with `pixels_per_point` 1, so a picture is 1440 x 810 pixels on any display) and open
+//! no window.
+
+use crate::app::App;
+use crate::cli::Config;
+use crate::state::Route;
+use crate::widgets::record::{self, Element};
+use egui::vec2;
+use egui_kittest::Harness;
+use serde::Serialize;
+use std::path::Path;
+
+pub const WIDTH: u32 = 1440;
+pub const HEIGHT: u32 = 810;
+
+/// Fonts and image loaders: what the window installs at start.
+pub fn setup(ctx: &egui::Context) {
+    crate::fonts::install(ctx);
+    egui_extras::install_image_loaders(ctx);
+}
+
+pub struct Rendered {
+    pub image: Option<image::RgbaImage>,
+    pub elements: Vec<Element>,
+}
+
+/// Draw `route` once. `pixels` asks for the picture too (needs the GPU renderer); without it only
+/// the recorded elements come back, which needs no GPU at all.
+pub fn draw(cfg: &Config, route: Route, pixels: bool) -> Result<Rendered, String> {
+    let app = App::new(cfg, route);
+    let mut builder = Harness::builder()
+        .with_size(vec2(WIDTH as f32, HEIGHT as f32))
+        .with_pixels_per_point(1.0)
+        .with_theme(egui::Theme::Light)
+        .with_max_steps(200)
+        .with_context_setup(setup);
+    if pixels {
+        builder = builder.wgpu();
+    }
+    record::begin();
+    let mut h = builder.build_ui_state(
+        |ui, app: &mut App| {
+            record::restart();
+            app.draw(ui);
+        },
+        app,
+    );
+    // an animation that never ends must not stop the picture: draw what is on screen after the steps
+    h.run_ok();
+    let image = if pixels { Some(h.render()?) } else { None };
+    drop(h);
+    Ok(Rendered {
+        image,
+        elements: record::take(),
+    })
+}
+
+#[derive(Serialize)]
+struct Layout<'a> {
+    cards: Vec<LayoutCard<'a>>,
+}
+
+#[derive(Serialize)]
+struct LayoutCard<'a> {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    label: &'a str,
+}
+
+/// Write `NAME.png`, `NAME.layout.json` and `NAME.elements.json` into `dir` (created if needed).
+pub fn write(dir: &Path, route: Route, r: &Rendered) -> Result<(), String> {
+    let name = route.name();
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let image = r.image.as_ref().ok_or("no picture was drawn")?;
+    image
+        .save(dir.join(format!("{name}.png")))
+        .map_err(|e| e.to_string())?;
+    let cards = record::cards(&r.elements)
+        .into_iter()
+        .map(|c| LayoutCard {
+            x: c.x,
+            y: c.y,
+            w: c.w,
+            h: c.h,
+            label: "card",
+        })
+        .collect();
+    let layout = serde_json::to_string_pretty(&Layout { cards }).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{name}.layout.json")), layout + "\n")
+        .map_err(|e| e.to_string())?;
+    let elements = serde_json::to_string_pretty(&r.elements).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{name}.elements.json")), elements + "\n")
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The text of a panic payload.
+pub fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<String>()
+        .cloned()
+        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_else(|| "unknown panic".into())
+}
+
+/// Whether a failure text says the machine has no GPU adapter (the only reason a picture may be
+/// skipped).
+pub fn is_no_adapter(text: &str) -> bool {
+    text.to_lowercase().contains("adapter")
+}

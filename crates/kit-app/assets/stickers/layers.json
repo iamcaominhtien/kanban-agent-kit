@@ -1,0 +1,81 @@
+{
+ "sun": {
+  "rays": {
+   "pivot": [
+    24,
+    24
+   ]
+  }
+ },
+ "flame": {
+  "outer.shadow": {
+   "pivot": [
+    26.5,
+    46.5
+   ]
+  },
+  "inner.shadow": {
+   "pivot": [
+    26.5,
+    43.5
+   ]
+  },
+  "outer": {
+   "pivot": [
+    24,
+    44
+   ]
+  },
+  "inner": {
+   "pivot": [
+    24,
+    41
+   ]
+  }
+ },
+ "bulb": {
+  "rays": {
+   "pivot": null
+  }
+ },
+ "flower": {
+  "plant.shadow": {
+   "pivot": [
+    26.5,
+    45.5
+   ]
+  },
+  "plant": {
+   "pivot": [
+    24,
+    43
+   ]
+  }
+ },
+ "bolt": {
+  "sparkle1.shadow": {
+   "pivot": [
+    41.5,
+    12.5
+   ]
+  },
+  "sparkle2.shadow": {
+   "pivot": [
+    10.5,
+    40.5
+   ]
+  },
+  "sparkle1": {
+   "pivot": [
+    39,
+    10
+   ]
+  },
+  "sparkle2": {
+   "pivot": [
+    8,
+    38
+   ]
+  }
+ }
+}

@@ -1,0 +1,106 @@
+{
+ "agent-explorer": {
+  "needle.shadow": {
+   "pivot": [
+    26.5,
+    26.5
+   ]
+  },
+  "needle": {
+   "pivot": [
+    24,
+    24
+   ]
+  }
+ },
+ "agent-test-runner": {
+  "hand.shadow": {
+   "pivot": [
+    26.5,
+    29.5
+   ]
+  },
+  "hand": {
+   "pivot": [
+    24,
+    27
+   ]
+  }
+ },
+ "state-running": {
+  "arc.shadow": {
+   "pivot": [
+    26.5,
+    26.5
+   ]
+  },
+  "arc": {
+   "pivot": [
+    24,
+    24
+   ]
+  }
+ },
+ "metric-thinking": {
+  "dot1.shadow": {
+   "pivot": null
+  },
+  "dot2.shadow": {
+   "pivot": null
+  },
+  "dot3.shadow": {
+   "pivot": null
+  },
+  "dot1": {
+   "pivot": null
+  },
+  "dot2": {
+   "pivot": null
+  },
+  "dot3": {
+   "pivot": null
+  }
+ },
+ "metric-effort": {
+  "needle.shadow": {
+   "pivot": [
+    26.5,
+    36.5
+   ]
+  },
+  "needle": {
+   "pivot": [
+    24,
+    34
+   ]
+  }
+ },
+ "action-live": {
+  "inner.shadow": {
+   "pivot": null
+  },
+  "outer.shadow": {
+   "pivot": null
+  },
+  "inner": {
+   "pivot": null
+  },
+  "outer": {
+   "pivot": null
+  }
+ },
+ "nav-bell": {
+  "bell.shadow": {
+   "pivot": [
+    26.5,
+    7.5
+   ]
+  },
+  "bell": {
+   "pivot": [
+    24,
+    5
+   ]
+  }
+ }
+}
