@@ -919,7 +919,7 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
         "Leave the ticket in progress when you stop at the limit or with a criterion failed.",
         "A failed case is never left open",
         "It is not a new round.",
-        "**Commit and pull request,** if the plan allows them",
+        "**Final commit and pull request,** if the plan allows them",
         "not a sleep loop",
         "**Final checks,** once CI is green, or red only for causes this ticket did not create",
         "**Related tests only.** Apart from the self-test and tester round 1, never run the whole case set again",
@@ -931,13 +931,112 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     // the advisor reviews before the first tester round, and both run before the PR
     let pos = |s: &str| t.find(s).unwrap_or_else(|| panic!("missing {s}"));
     assert!(pos("3. **Advisor review.**") < pos("4. **Tester round 1.**"));
-    assert!(pos("7. **After round 2.**") < pos("8. **Commit and pull request,**"));
+    assert!(pos("7. **After round 2.**") < pos("8. **Final commit and pull request,**"));
     assert!(pos("9. **CI,**") < pos("10. **Final checks,**"));
     // the old unbounded wording is gone
     assert!(!t.contains("code shared with other cases"), "{t}");
     assert!(
         !t.contains("all cases are written on the ticket before the go"),
         "{t}"
+    );
+}
+
+#[test]
+fn the_ship_skill_cuts_the_time_after_the_build() {
+    // KAK-41: eight kk-ship runs spent a median 71 min on checks after the build
+    let sb = sb();
+    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    // F: the draft pull request opens after the self-test, so CI runs during the review
+    assert!(
+        t.contains("**Open the draft pull request now,**")
+            && t.contains("CI then runs while steps 3 to 6 run"),
+        "{t}"
+    );
+    let pos = |s: &str| t.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    assert!(pos("**Open the draft pull request now,**") < pos("3. **Advisor review.**"));
+    assert!(
+        t.contains("A run that finished earlier on an older head does not count"),
+        "{t}"
+    );
+    // G: the tester may reuse the builder's binary only after a file-time check
+    assert!(
+        t.contains("newer than every source file at the hash in its brief")
+            && t.contains("is built by the tester"),
+        "{t}"
+    );
+    // A: a whole-suite criterion is met by CI, in the plan and in the loop rules
+    assert!(
+        t.contains("is written as \"CI's run on the final head is green\"")
+            && t.contains("is met by the green CI run on the final head"),
+        "{t}"
+    );
+    // B: the builder re-runs between rounds, the tester runs once at the end
+    assert!(
+        t.contains("until the last code change the builder re-runs them itself")
+            && t.contains("one final targeted re-run by `kk-tester-execute`"),
+        "{t}"
+    );
+    assert!(
+        t.contains("A severe fix still gets its own tester re-run.")
+            && t.contains("last `--role tester` run is older than the last change that touched it")
+            && t.contains("a builder run does not count")
+            && t.contains("is not one of step 5's fixes"),
+        "{t}"
+    );
+    // D: a change made only by the release tool needs no new advisor run
+    assert!(
+        t.contains("needs no new advisor run: log both hashes and the tool's check output"),
+        "{t}"
+    );
+    // H: a case budget and checked numbers
+    assert!(
+        t.contains("a case budget (one case per criterion plus one for each edge kind")
+            && t.contains("checks every exact number and name in an expected result"),
+        "{t}"
+    );
+    for phrase in [
+        "push each fix commit to the draft",
+        "if the plan allows commit, push and opening the pull request",
+        "open the pull request if step 2 has not",
+        "(early as a draft, ready at the end)",
+        "this counts toward the two targeted re-runs",
+        "Text no test reads still skips the tester, but not the advisor.",
+        "except a change made only by the release tool",
+        "the whole suite is run once locally after the last change",
+        "A builder re-run:",
+        "fix it and re-run it yourself (`--role executor`",
+        "push it and wait for CI on the new head (step 9)",
+        "(except the one case in the last sub-bullet below)",
+        "empty, very large, unicode, a repeated action",
+        "run them again if a later fix changes the pull request's title or its Release notes",
+    ] {
+        assert!(t.contains(phrase), "missing {phrase}");
+    }
+    assert!(!t.contains("compare-gate"), "{t}");
+    assert!(
+        !t.contains("fix it, re-run it yourself and send it to a targeted re-run"),
+        "{t}"
+    );
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(
+        ex.contains("newer than every source file at the hash in your brief")
+            && ex.contains(
+                "first confirm that the hash command in your brief prints the hash it names"
+            )
+            && ex.contains(
+                "from this worktree's `target/` with the profile and features the case uses"
+            )
+            && ex.contains("-newer <binary> -print")
+            && ex.contains("\\( -path ./target -o -path ./.git \\) -prune")
+            && ex.contains("Write the check in the proof with the command and its output"),
+        "{ex}"
+    );
+    let wr = sb.read(&agent_file(&sb, "kk-tester-writer"));
+    assert!(
+        wr.contains("Keep to the case budget in the plan")
+            && wr.contains("with no CI run on the final head, the suite is run once locally")
+            && wr.contains("CI's run on the final head is green"),
+        "{wr}"
     );
 }
 
