@@ -4,7 +4,7 @@
 //! its repository, as everywhere else. Nothing is written under `~/.claude`.
 
 use crate::sample::projects::{Data, Project, Worktree};
-use crate::screens::sessions::project_name;
+use crate::screens::sessions::{project_name, repo_key};
 use crate::screens::usage::{now_iso, open_index, Source, RUNNING_WINDOW_S};
 use kit_usage::index::Index;
 use kit_usage::report;
@@ -13,17 +13,6 @@ use std::path::Path;
 
 const MARK: &str = "/.claude/worktrees/";
 
-/// The repository a working directory belongs to: `report::project_key` for a session row.
-fn repo_key(cwd: Option<&str>, project_dir: &str) -> String {
-    match cwd {
-        Some(c) if !c.is_empty() => match c.find(MARK) {
-            Some(i) if i > 0 => c[..i].to_string(),
-            _ => c.to_string(),
-        },
-        _ => project_dir.to_string(),
-    }
-}
-
 /// `(name, folder)` of the checkout a working directory is: `main` for the repository folder.
 fn checkout(cwd: Option<&str>, key: &str) -> Option<(String, String)> {
     let c = cwd.filter(|c| !c.is_empty())?;
@@ -31,7 +20,15 @@ fn checkout(cwd: Option<&str>, key: &str) -> Option<(String, String)> {
         Some(i) if i > 0 => {
             let rest = &c[i + MARK.len()..];
             let name = rest.split('/').next().unwrap_or("");
-            (!name.is_empty()).then(|| (name.to_string(), format!("{}{MARK}{name}", &c[..i])))
+            // a worktree folder called `main` must not hide the repository's own `main`
+            (!name.is_empty()).then(|| {
+                let shown = if name == "main" {
+                    "worktrees/main"
+                } else {
+                    name
+                };
+                (shown.to_string(), format!("{}{MARK}{name}", &c[..i]))
+            })
         }
         _ => Some(("main".to_string(), key.to_string())),
     }
@@ -43,6 +40,7 @@ struct Group {
     sessions: usize,
     running: usize,
     all_sandbox: bool,
+    /// folder -> name
     checkouts: BTreeMap<String, String>,
 }
 
@@ -79,7 +77,7 @@ pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
         g.running += usize::from(r.running);
         g.all_sandbox &= r.sandbox;
         if let Some((name, dir)) = checkout(r.cwd.as_deref(), &key) {
-            g.checkouts.entry(name).or_insert(dir);
+            g.checkouts.entry(dir).or_insert(name);
         }
     }
     let mut projects: Vec<Project> = groups
@@ -88,15 +86,15 @@ pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
             let cost = c.by_project.get(&key);
             // `main` first, then the worktrees by name; the block is shown only for a repository
             // that has a worktree
-            let has_worktree = g.checkouts.keys().any(|n| n != "main");
+            let has_worktree = g.checkouts.values().any(|n| n != "main");
             let mut worktrees: Vec<Worktree> = Vec::new();
             if has_worktree {
                 worktrees = g
                     .checkouts
                     .iter()
-                    .map(|(name, dir)| Worktree {
+                    .map(|(dir, name)| Worktree {
                         name: name.clone(),
-                        deleted: !Path::new(dir).exists(),
+                        deleted: is_gone(dir),
                     })
                     .collect();
                 worktrees.sort_by(|a, b| {
@@ -106,6 +104,8 @@ pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
                 });
             }
             Project {
+                key: key.clone(),
+                unpriced: cost.map_or(0, |x| x.unpriced),
                 name: g.name,
                 tokens: t.by_project.get(&key).map_or(0, |m| m.total()),
                 cost: cost.and_then(|x| x.cost_usd),
@@ -122,5 +122,20 @@ pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
         projects,
         hidden_sessions: hidden,
         note: None,
+    }
+}
+
+/// The folder is gone. A folder on a volume that is not mounted (`/Volumes/<name>` missing) is
+/// unknown, not gone: its history is not marked.
+fn is_gone(dir: &str) -> bool {
+    if Path::new(dir).exists() {
+        return false;
+    }
+    match dir.strip_prefix("/Volumes/") {
+        Some(rest) => {
+            let vol = rest.split('/').next().unwrap_or("");
+            Path::new("/Volumes").join(vol).exists()
+        }
+        None => true,
     }
 }

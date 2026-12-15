@@ -83,7 +83,8 @@ const T_COST: TextStyle = TextStyle {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     None,
-    /// Open Sessions filtered to this project.
+    /// Open Sessions filtered to this project: its name, or its folder when another project has
+    /// the same name.
     Open(String),
     /// Show the sandbox projects too (the "filter hides all" card).
     ShowSandbox,
@@ -114,10 +115,15 @@ fn tokens_text(p: &Project) -> String {
 }
 
 fn cost_text(p: &Project) -> String {
+    // `đang tính` only while no session of the project has finished
+    let finished = p.sessions.saturating_sub(p.running);
     match p.cost {
+        Some(c) if p.unpriced > 0 => {
+            format!("${c:.2} + {} chưa có giá", p.unpriced)
+        }
         Some(c) if p.estimated => format!("${c:.2} est."),
         Some(c) => format!("${c:.2}"),
-        None if p.running > 0 => "đang tính".to_string(),
+        None if p.running > 0 && finished == 0 => "đang tính".to_string(),
         None => kit_usage::NOT_PRICED.to_string(),
     }
 }
@@ -320,7 +326,9 @@ pub fn draw(ui: &mut Ui, data: &Data, content: Rect) -> Action {
             for (i, (p, r)) in data.projects.iter().zip(&rects).enumerate() {
                 let rect = r.translate(origin.to_vec2());
                 if project_card(ui, i, p, rect, total_tokens) {
-                    action = Action::Open(p.name.clone());
+                    // two repositories of one name are told apart by their folder
+                    let twin = data.projects.iter().filter(|q| q.name == p.name).count() > 1;
+                    action = Action::Open(if twin { p.key.clone() } else { p.name.clone() });
                 }
             }
         });

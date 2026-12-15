@@ -812,3 +812,184 @@ fn projects_the_binary_with_a_missing_folder_exits_0_with_a_card() {
     assert_eq!(o.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&o.stdout).contains("Dự án trống"));
 }
+
+// ------------------------------------------------------------------------------ review findings
+
+/// A transcript of one session in `cwd` with one assistant turn of `model` at `ts`.
+fn write_session(root: &Path, dir: &str, cwd: &str, model: &str, ts: &str) {
+    std::fs::create_dir_all(root.join(dir)).unwrap();
+    let line = format!(
+        r#"{{"type":"user","timestamp":"{ts}","version":"2.1.286","uuid":"u-{dir}","sessionId":"s-{dir}","cwd":"{cwd}","message":{{"role":"user","content":"x"}}}}
+{{"type":"assistant","timestamp":"{ts}","version":"2.1.286","uuid":"a-{dir}","sessionId":"s-{dir}","cwd":"{cwd}","message":{{"role":"assistant","model":"{model}","usage":{{"input_tokens":1000,"output_tokens":2000}},"content":[]}}}}
+"#
+    );
+    std::fs::write(root.join(dir).join(format!("s-{dir}.jsonl")), line).unwrap();
+}
+
+#[test]
+fn projects_two_repositories_with_one_folder_name_are_told_apart_by_their_folder() {
+    let root = tempfile::tempdir().unwrap();
+    write_session(
+        root.path(),
+        "-a",
+        "/w1/app",
+        "claude-sonnet-4-5",
+        "2026-10-04T08:45:40.000Z",
+    );
+    write_session(
+        root.path(),
+        "-b",
+        "/w2/app",
+        "claude-sonnet-4-5",
+        "2026-10-04T08:45:41.000Z",
+    );
+    let d = projects::real::from_index(&index_of(root.path()), NOW, true);
+    assert_eq!(d.projects.len(), 2);
+    let keys: Vec<&str> = d.projects.iter().map(|p| p.key.as_str()).collect();
+    assert!(
+        keys.contains(&"/w1/app") && keys.contains(&"/w2/app"),
+        "{keys:?}"
+    );
+    // a click on one of them filters by its folder, not by the shared name
+    let list_action = std::cell::RefCell::new(Action::None);
+    let mut h = Harness::builder()
+        .with_size(vec2(1440.0, 810.0))
+        .with_pixels_per_point(1.0)
+        .allow_missing_glyphs()
+        .with_context_setup(kit_app::shot::setup)
+        .build_ui(|ui| {
+            let content = Rect::from_min_max(egui::pos2(234.0, 94.0), egui::pos2(1438.0, 808.0));
+            let r = projects::draw(ui, &d, content);
+            if r != Action::None {
+                *list_action.borrow_mut() = r;
+            }
+        });
+    h.run();
+    let at = egui::pos2(445.0, 350.0);
+    h.event(egui::Event::PointerMoved(at));
+    h.run();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        });
+        h.run();
+    }
+    let got = list_action.borrow().clone();
+    assert!(
+        matches!(&got, Action::Open(k) if k.starts_with("/w") && k.ends_with("/app")),
+        "{got:?}"
+    );
+    // Sessions keeps only the sessions of that repository
+    let mut st = kit_app::state::State::new(
+        Route::Sessions,
+        kit_app::state::Data::default(),
+        PathBuf::from("."),
+    );
+    let Action::Open(k) = got else { unreachable!() };
+    st.filters.project = Some(k.clone());
+    st.filters.sessions_chips = vec![true, false, false];
+    let row = |repo: &str| kit_app::screens::sessions::Row {
+        project: "app".into(),
+        repo: repo.into(),
+        ..Default::default()
+    };
+    assert!(kit_app::screens::sessions::passes(&st, &row(&k)));
+    let other = if k == "/w1/app" { "/w2/app" } else { "/w1/app" };
+    assert!(!kit_app::screens::sessions::passes(&st, &row(other)));
+}
+
+#[test]
+fn projects_a_cost_with_unpriced_sessions_says_so() {
+    let root = tempfile::tempdir().unwrap();
+    write_session(
+        root.path(),
+        "-a",
+        "/w/mix",
+        "claude-sonnet-4-5",
+        "2026-10-04T08:45:40.000Z",
+    );
+    write_session(
+        root.path(),
+        "-b",
+        "/w/mix",
+        "mystery-model-x",
+        "2026-10-04T09:45:40.000Z",
+    );
+    let d = projects::real::from_index(&index_of(root.path()), NOW, true);
+    let p = &d.projects[0];
+    assert_eq!(p.unpriced, 1, "{p:?}");
+    let t = texts(&draw_data(&d));
+    assert!(t.iter().any(|s| s.ends_with("+ 1 chưa có giá")), "{t:?}");
+}
+
+#[test]
+fn projects_finished_unpriced_work_is_not_called_calculating_because_one_session_runs() {
+    let root = tempfile::tempdir().unwrap();
+    write_session(
+        root.path(),
+        "-a",
+        "/w/busy",
+        "mystery-model-x",
+        "2026-10-04T08:45:40.000Z",
+    );
+    // within two minutes of NOW: running
+    write_session(
+        root.path(),
+        "-b",
+        "/w/busy",
+        "claude-sonnet-4-5",
+        "2027-05-31T23:59:30.000Z",
+    );
+    let d = projects::real::from_index(&index_of(root.path()), NOW, true);
+    let p = &d.projects[0];
+    assert_eq!((p.sessions, p.running), (2, 1), "{p:?}");
+    let t = texts(&draw_data(&d));
+    assert!(t.contains(&"not priced".to_string()), "{t:?}");
+}
+
+#[test]
+fn projects_a_worktree_called_main_does_not_hide_the_repository_main() {
+    let root = tempfile::tempdir().unwrap();
+    write_session(
+        root.path(),
+        "-a",
+        "/w/r",
+        "claude-sonnet-4-5",
+        "2026-10-04T08:45:40.000Z",
+    );
+    write_session(
+        root.path(),
+        "-b",
+        "/w/r/.claude/worktrees/main",
+        "claude-sonnet-4-5",
+        "2026-10-04T08:45:41.000Z",
+    );
+    let d = projects::real::from_index(&index_of(root.path()), NOW, true);
+    let names: Vec<&str> = d.projects[0]
+        .worktrees
+        .iter()
+        .map(|w| w.name.as_str())
+        .collect();
+    assert_eq!(names, ["main", "worktrees/main"], "{names:?}");
+}
+
+#[test]
+fn projects_a_folder_on_an_unmounted_volume_is_not_marked_deleted() {
+    let root = tempfile::tempdir().unwrap();
+    write_session(
+        root.path(),
+        "-a",
+        "/Volumes/NoSuchDisk-kak31/r/.claude/worktrees/w",
+        "claude-sonnet-4-5",
+        "2026-10-04T08:45:40.000Z",
+    );
+    let d = projects::real::from_index(&index_of(root.path()), NOW, true);
+    assert!(
+        d.projects[0].worktrees.iter().all(|w| !w.deleted),
+        "{:?}",
+        d.projects[0]
+    );
+}

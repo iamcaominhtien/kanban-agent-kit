@@ -25,12 +25,17 @@ impl Worktree {
 /// One repository card. Git worktrees of one repository are one project.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
+    /// The repository (its folder, or the transcripts folder when no `cwd` was recorded): what
+    /// tells two repositories of the same name apart.
+    pub key: String,
     /// The name Sessions filters by: the last folder of the repository.
     pub name: String,
     pub tokens: u64,
     pub cost: Option<f64>,
     /// The cost comes (in part) from the price table, not from Claude Code.
     pub estimated: bool,
+    /// Sessions of the project that have no price (the cost leaves them out).
+    pub unpriced: usize,
     pub sessions: usize,
     /// How many of the sessions are still running: their usage is not final yet.
     pub running: usize,
@@ -43,10 +48,12 @@ pub struct Project {
 impl Project {
     pub fn new(name: &str, tokens: u64, cost: f64, sessions: usize) -> Self {
         Self {
+            key: name.to_string(),
             name: name.to_string(),
             tokens,
             cost: Some(cost),
             estimated: false,
+            unpriced: 0,
             sessions,
             running: 0,
             worktrees: Vec::new(),

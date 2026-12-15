@@ -119,6 +119,9 @@ pub struct Row {
     pub project: String,
     /// The folder under `projects/` (the project filter accepts either name).
     pub project_dir: String,
+    /// The repository the session belongs to (`repo_key`): what Projects filters by when two
+    /// repositories share a folder name.
+    pub repo: String,
     pub model: String,
     /// None: the Claude Code version did not record it.
     pub effort: Option<String>,
@@ -143,6 +146,7 @@ impl Default for Row {
             when: String::new(),
             project: String::new(),
             project_dir: String::new(),
+            repo: String::new(),
             model: String::new(),
             effort: None,
             version: None,
@@ -348,6 +352,19 @@ pub fn short_model(m: &str) -> String {
     }
 }
 
+/// The repository a session belongs to, as `kit_usage::report::project_key` groups it: the
+/// working directory with a Claude worktree `<repo>/.claude/worktrees/<name>` counted as its
+/// repository, else the transcripts folder.
+pub fn repo_key(cwd: Option<&str>, project_dir: &str) -> String {
+    match cwd {
+        Some(c) if !c.is_empty() => match c.find("/.claude/worktrees/") {
+            Some(i) if i > 0 => c[..i].to_string(),
+            _ => c.to_string(),
+        },
+        _ => project_dir.to_string(),
+    }
+}
+
 /// The name of a project: the last folder of its working directory (of the repository, for a
 /// Claude worktree), else of its transcripts folder.
 pub fn project_name(cwd: Option<&str>, project_dir: &str) -> String {
@@ -400,6 +417,7 @@ pub fn row_from(
         when: when_label(started, r.running, now),
         project: project_name(r.cwd.as_deref(), &r.project_dir),
         project_dir: r.project_dir.clone(),
+        repo: repo_key(r.cwd.as_deref(), &r.project_dir),
         model: model
             .map(short_model)
             .unwrap_or_else(|| "not recorded".into()),
@@ -631,7 +649,7 @@ pub fn passes(st: &State, r: &Row) -> bool {
         .filters
         .project
         .as_ref()
-        .is_none_or(|p| r.project == *p || r.project_dir == *p);
+        .is_none_or(|p| r.project == *p || r.project_dir == *p || r.repo == *p);
     let sandbox_ok = st.filters.show_sandbox || !r.sandbox;
     status_ok && project_ok && sandbox_ok
 }
