@@ -27,5 +27,10 @@ kit-usage = { path = "../kit-usage" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[features]
+# the design and test helpers, for the integration tests of the screens (`tests/NAME.rs`)
+test-support = []
+
 [dev-dependencies]
 tempfile = "3"
+kit-app = { path = ".", features = ["test-support"] }
