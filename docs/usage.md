@@ -229,7 +229,7 @@ A model job refuses to start when its own state file is damaged (it would read e
 
 ## Usage and cost
 
-`kanban-kit usage` reads your Claude Code transcripts (default `~/.claude/projects`) and prints tokens and cost as text, or as JSON with `--json`. It does not change your Claude Code files; it keeps its own index in `~/.claude/kanban-kit/usage-index.json` (or nothing, with `--no-index`).
+`kanban-kit usage` reads your Claude Code transcripts (default `~/.claude/projects`) and prints tokens and cost as text, or as JSON with `--json` (`usage context` and `usage ai` always print JSON). It does not change your Claude Code files. It keeps its own files in `~/.claude/kanban-kit/`: the index (`usage-index.json`, or one file per other `--projects` folder), the saved start-context runs and the AI labels.
 
 | Command | What it shows |
 |---|---|
@@ -237,11 +237,11 @@ A model job refuses to start when its own state file is damaged (it would read e
 | `usage report --by project\|model\|day\|agent` | Totals grouped by project, model (the default), day or agent |
 | `usage loaded` | Loaded items (skills, MCP servers, plugins, ...) against what the transcripts called |
 | `usage insights` | Automation, friction and hook rates computed from the transcripts |
-| `usage context` | Start context per run: `--save LABEL` stores the current one, `--compare A B` compares two stored runs, `--limit N` sets the limit in tokens |
-| `usage ai quote\|run\|agree` | AI estimates of satisfaction and outcome. Off until you opt in (the error message of `run` says where); `quote` shows what a run would cost and runs nothing; `run` labels up to N sessions (default 20) with `claude -p`, needs `--yes` and spends money; only the labels are stored |
+| `usage context` | Start context per run: `--save LABEL` stores the current one, `--compare A B` compares two saved runs by id (plain `usage context` lists the ids), `--limit N` sets the start-context limit in tokens |
+| `usage ai quote\|run\|agree` | AI estimates of satisfaction and outcome. Off until you opt in by writing `{"ai_enabled": true}` to `~/.claude/kanban-kit/usage-settings.json` (no screen does this yet); `quote` shows what a run would cost and runs nothing; `run` labels up to N sessions (default 20) with `claude -p`, needs `--yes` and spends money (`--n N` and `--model` set the run; default 20 sessions on haiku); only the labels are stored; `agree FILE` compares the AI labels with your own (`{"<session id>": {"satisfaction": ..., "outcome": ...}}`) |
 
-- Options: `--projects DIR` (folder of transcripts), `--index FILE` (default `~/.claude/kanban-kit/usage-index.json`), `--no-index` (read the transcripts and keep nothing on disk), `--include-sandbox` (also list sessions that ran in a temp or scratch folder).
-- **The window.** `kanban-kit app` opens the usage window and returns at once. Extra arguments go to the window, for example `--sample` or `--projects DIR`.
+- Options: `--projects DIR` (folder of transcripts), `--index FILE` (default `~/.claude/kanban-kit/usage-index.json`), `--no-index` (read the transcripts and keep no index; saved runs and labels are still written), `--include-sandbox` (also list sessions that ran in a temp or scratch folder).
+- **The window.** `kanban-kit app` (or `A` in the TUI) opens the usage window and returns at once. Extra arguments go to the window, for example `--sample` or `--projects DIR`.
   - The window is a separate program, `kanban-kit-app`. The release archives and the npm package do not ship it yet.
   - Build it with `cargo build --release -p kit-app`, and put the file next to `kanban-kit` or on `PATH`; without it `kanban-kit app` says it was not found.
 
