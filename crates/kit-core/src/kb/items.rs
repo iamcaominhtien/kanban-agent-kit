@@ -53,7 +53,7 @@ impl Noun {
     fn text_key(self) -> &'static str {
         match self {
             Noun::Log => "note",
-            Noun::Test => "title",
+            Noun::Test => fields::TITLE,
             _ => "text",
         }
     }

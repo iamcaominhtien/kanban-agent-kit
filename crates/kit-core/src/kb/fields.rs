@@ -17,3 +17,32 @@ pub const PRIORITY: &str = "priority";
 pub const TYPE: &str = "type";
 /// A ticket's status.
 pub const STATUS: &str = "status";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key typed wrong here would only show against a real board. The tool list this kit was
+    /// written for names every property `manage_ticket` takes, and each key is one of them.
+    #[test]
+    fn every_key_is_a_property_manage_ticket_takes() {
+        let base: serde_json::Value =
+            serde_json::from_str(include_str!("expected_tools.json")).unwrap();
+        let props = base["manage_ticket"]["props"].as_array().unwrap();
+        for key in [
+            PROJECT_ID,
+            TICKET_ID,
+            ACTION,
+            TITLE,
+            DESCRIPTION,
+            PRIORITY,
+            TYPE,
+            STATUS,
+        ] {
+            assert!(
+                props.iter().any(|p| p == key),
+                "manage_ticket takes no property named {key:?}"
+            );
+        }
+    }
+}
