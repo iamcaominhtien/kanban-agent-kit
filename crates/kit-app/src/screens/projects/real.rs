@@ -109,8 +109,12 @@ fn listed(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
         });
         a.sessions += 1;
         a.running += usize::from(r.running);
-        a.tokens += r.tokens.total();
         a.all_sandbox &= r.sandbox;
+        // as the grouped totals do, a running session adds no tokens and no cost yet
+        if r.running {
+            continue;
+        }
+        a.tokens += r.tokens.total();
         match r.cost.usd {
             Some(u) => {
                 a.cost = Some(a.cost.unwrap_or(0.0) + u);

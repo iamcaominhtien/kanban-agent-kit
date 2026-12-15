@@ -21,13 +21,6 @@ fn buf_id(id: Id) -> Id {
     id.with("buffer")
 }
 
-/// Whether the field at `id` is being edited.
-pub fn editing(ui: &Ui, id: Id) -> bool {
-    ui.ctx()
-        .data(|d| d.get_temp::<String>(buf_id(id)))
-        .is_some()
-}
-
 /// The box alone (no edit): used for a value that is shown and not typed, like the index path.
 pub fn paint(ui: &Ui, rect: Rect) {
     paint_box(
@@ -65,6 +58,15 @@ pub fn draw(
     paint(ui, rect);
     let mut done = None;
     let mut buf: Option<String> = ui.ctx().data(|d| d.get_temp(buf_id(id)));
+    // an edit whose box was not drawn for a while (the owner went to another screen) is dropped:
+    // the box shows the stored value again, not a half-typed one that looks saved
+    let pass = ui.ctx().cumulative_pass_nr();
+    let seen: Option<u64> = ui.ctx().data(|d| d.get_temp(id.with("seen")));
+    if buf.is_some() && seen.is_some_and(|p| pass > p + 2) {
+        ui.ctx().data_mut(|d| d.remove_temp::<String>(buf_id(id)));
+        buf = None;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id.with("seen"), pass));
     let mut fresh = false;
     if buf.is_none() && resp.clicked() {
         buf = Some(start.to_string());

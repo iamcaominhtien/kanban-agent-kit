@@ -1,5 +1,5 @@
 //! What the Settings screen shows, as numbers and words (the view model). `--sample` fills it with
-//! the board's figures; real data fills the same struct from the stores (`screens::settings::real`),
+//! the board's figures; real data fills the same struct from the stores (`screens::settings::data_for`),
 //! so both go through one drawing path. The three switches that live in `state::Settings` (sandbox
 //! filter, group worktrees, reduce motion) and the warning level are the board's defaults.
 

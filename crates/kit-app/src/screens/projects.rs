@@ -384,7 +384,7 @@ pub fn draw(ui: &mut Ui, data: &Data, content: Rect) -> Action {
     action
 }
 
-/// `⑂ Grouped by repository`: the static pill at the top right.
+/// Where it is kept whether worktrees are grouped.
 fn grouped_id() -> Id {
     Id::unique("projects-grouped")
 }

@@ -888,3 +888,47 @@ fn settings_a_listed_worktree_card_is_named_by_its_checkout_and_opens_its_reposi
     let repo = repo_of_checkout(&wt[0].key).unwrap();
     assert!(!repo.contains("/.claude/worktrees/"));
 }
+
+#[test]
+fn settings_an_edit_left_by_changing_screen_is_dropped_and_the_box_shows_the_stored_value() {
+    let sb = Sandbox::new();
+    let mut h = harness(&sb.config(), Route::Settings);
+    let list = frame(&mut h);
+    click(&mut h, center(&inputs(&list)[LIMIT]));
+    h.event(egui::Event::Text("30000".to_string()));
+    h.run_steps(2);
+    h.state_mut().state.go(Route::Overview);
+    h.run_steps(6);
+    h.state_mut().state.go(Route::Settings);
+    let list = frame(&mut h);
+    assert!(has(&list, "25,000"), "{:?}", t(&list));
+    assert_eq!(store::load_limit(&kit_dir(&sb)), 25_000);
+}
+
+#[test]
+fn settings_a_refusal_note_goes_after_a_later_write_succeeds() {
+    let sb = Sandbox::new();
+    let mut h = harness(&sb.config(), Route::Settings);
+    let list = frame(&mut h);
+    type_in(&mut h, &inputs(&list)[LIMIT], "0");
+    assert!(t(&frame(&mut h)).iter().any(|s| s.contains("lớn hơn 0")));
+    click(&mut h, center(&switches(&list)[MOTION]));
+    let list = frame(&mut h);
+    assert!(
+        !t(&list).iter().any(|s| s.contains("lớn hơn 0")),
+        "{:?}",
+        t(&list)
+    );
+}
+
+#[test]
+fn settings_a_corrupt_usage_settings_file_is_kept_before_the_opt_in_replaces_it() {
+    let d = tempfile::tempdir().unwrap();
+    let f = store::usage_settings_path(d.path());
+    std::fs::write(&f, br#"{"ai_enabled": true, "x":1"#).unwrap();
+    store::set_ai_enabled(d.path(), false).unwrap();
+    assert_eq!(
+        std::fs::read(d.path().join("usage-settings.json.bad")).unwrap(),
+        br#"{"ai_enabled": true, "x":1"#
+    );
+}

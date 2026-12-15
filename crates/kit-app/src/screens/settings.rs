@@ -42,7 +42,7 @@ const XEM_W: f32 = 67.02;
 /// Height of the AI note box.
 const NOTE_H: f32 = 98.0;
 
-/// `.toggle` and `.input` transitions, 90 ms `cubic-bezier(.2,.8,.2,1)` (the widgets own them).
+/// Width of the price table dialog.
 pub const PRICE_DIALOG_W: f32 = 760.0;
 /// A price table read this many days ago or more is shown in the amber state.
 pub const STALE_DAYS: i64 = 90;
@@ -367,7 +367,10 @@ fn persist(ctx: &Context, st: &mut State) {
         return;
     };
     match store::save_settings(&dir, &st.settings) {
-        Ok(()) => st.settings_problem = None,
+        Ok(()) => {
+            st.settings_problem = None;
+            set_note(ctx, None);
+        }
         Err(e) => set_note(
             ctx,
             Some(format!(

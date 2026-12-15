@@ -215,6 +215,9 @@ pub fn ai_settings(dir: &Path) -> kit_usage::ai::AiSettings {
 /// Turn the opt-in on or off. Nothing is run and nothing else in the file changes.
 pub fn set_ai_enabled(dir: &Path, on: bool) -> Result<(), String> {
     let path = usage_settings_path(dir);
+    kit_usage::keep_unreadable(&path, |b| {
+        matches!(serde_json::from_slice::<Value>(b), Ok(Value::Object(_)))
+    });
     let mut obj: Map<String, Value> = match std::fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
