@@ -10,8 +10,6 @@ const NAMES: [&str; 14] = [
     "Live", "Settings", "States", "Palette", "Turnoff", "AiRun",
 ];
 
-/// Screens whose ticket has drawn them: they draw cards and no "Not built yet" line.
-
 /// A HOME of its own for every call, so a screen that reads real data never reads or writes the
 /// `~/.claude*` of whoever runs the tests.
 fn sandbox_home() -> std::path::PathBuf {
