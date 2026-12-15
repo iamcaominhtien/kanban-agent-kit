@@ -12,8 +12,7 @@ use std::collections::BTreeMap;
     version,
     about = "Turn Claude Code plugins, MCP servers, skills, agents and desktop-app tools on or off, per user or per project"
 )]
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// The `kanban-kit` program: its global options and the command to run.
 pub struct Cli {
     /// user = ~/.claude/settings.json; project = <repo>/.claude/settings.local.json
     #[arg(long, global = true, value_enum, default_value = "project")]
@@ -30,12 +29,12 @@ pub struct Cli {
     /// Allow rewriting a file whose formatting kanban-kit would change
     #[arg(long, global = true)]
     pub reformat: bool,
+    /// The command to run; with none, the terminal UI opens.
     #[command(subcommand)]
     pub cmd: Option<Cmd>,
 }
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Every command of the program.
 #[derive(Subcommand)]
 pub enum Cmd {
     /// List every piece with its effective state and estimated tokens
@@ -70,21 +69,25 @@ pub enum Cmd {
     Doctor(DoctorArgs),
     /// Setups: named sets of small reversible pieces (a note block, a git hook, a job) that make one working flow
     Setups {
+        /// The setups command to run.
         #[command(subcommand)]
         cmd: crate::auto::SetupsCmd,
     },
     /// Jobs: what runs by itself (a documents conversion after a commit, the daily learner), its history and cost
     Jobs {
+        /// The jobs command to run.
         #[command(subcommand)]
         cmd: crate::auto::JobsCmd,
     },
     /// The inbox of proposals: what the learner suggests, for you to approve, edit or reject
     Inbox {
+        /// The inbox command to run.
         #[command(subcommand)]
         cmd: crate::auto::InboxCmd,
     },
     /// A small knowledge base: a catalog of your documents, a search without diacritics, checked pages a model distills
     Wiki {
+        /// The wiki command to run.
         #[command(subcommand)]
         cmd: crate::wiki::WikiCmd,
     },

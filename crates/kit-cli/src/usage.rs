@@ -6,10 +6,10 @@ use kit_usage::report;
 use serde_json::json;
 use std::path::PathBuf;
 
-// A doc comment here would become --help text, so the lint is allowed instead.
-#[allow(missing_docs, clippy::missing_docs_in_private_items)]
+/// Options of the `usage` command: what to show and where the transcripts are.
 #[derive(clap::Args)]
 pub struct UsageArgs {
+    /// The usage report to show.
     #[command(subcommand)]
     pub what: UsageCmd,
     /// Folder of transcripts (default ~/.claude/projects)
