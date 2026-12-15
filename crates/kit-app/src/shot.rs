@@ -35,7 +35,7 @@ pub struct Rendered {
 /// Draw `route` once. `pixels` asks for the picture too (needs the GPU renderer); without it only
 /// the recorded elements come back, which needs no GPU at all.
 pub fn draw(cfg: &Config, route: Route, pixels: bool) -> Result<Rendered, String> {
-    let app = App::new(cfg, route);
+    let app = App::new_in(cfg, route, None);
     let mut builder = Harness::builder()
         .with_size(vec2(WIDTH as f32, HEIGHT as f32))
         .with_pixels_per_point(1.0)

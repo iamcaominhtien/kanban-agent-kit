@@ -84,6 +84,11 @@ pub fn matches_board(name: &str, route: Route) {
 pub type H = egui_kittest::Harness<'static, App>;
 
 pub fn harness(cfg: &Config, route: Route) -> H {
+    harness_in(cfg, route, None)
+}
+
+/// As `harness`, with the app's own files under `home` (a sandbox) instead of the user's.
+pub fn harness_in(cfg: &Config, route: Route, home: Option<PathBuf>) -> H {
     record::begin();
     let mut h = egui_kittest::Harness::builder()
         .with_size(egui::vec2(1440.0, 810.0))
@@ -98,7 +103,7 @@ pub fn harness(cfg: &Config, route: Route) -> H {
                 record::restart();
                 app.draw(ui);
             },
-            App::new(cfg, route),
+            App::new_in(cfg, route, home),
         );
     h.run();
     h

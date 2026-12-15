@@ -194,6 +194,7 @@ type Key = (
     Option<std::path::PathBuf>,
     bool,
     bool,
+    bool,
 );
 
 /// Cached data of the screen and the state of its background reads.
@@ -214,13 +215,21 @@ struct Loader {
 /// reads run on a thread of their own, so a large index never stalls a frame.
 fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     if let Some(s) = &st.data.sample {
-        return Arc::new(s.projects.clone());
+        let mut d = s.projects.clone();
+        if !st.settings.group_worktrees {
+            // listed one by one: the worktree block of a card goes
+            for p in &mut d.projects {
+                p.worktrees.clear();
+            }
+        }
+        return Arc::new(d);
     }
     let key: Key = (
         st.data.projects.clone(),
         st.data.index.clone(),
         st.data.no_index,
         st.filters.show_sandbox,
+        st.settings.group_worktrees,
     );
     let src = Source {
         projects: key.0.clone(),
@@ -236,7 +245,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     });
     let mut l = shared.lock().unwrap_or_else(|e| e.into_inner());
     if l.key.as_ref() != Some(&key) || l.data.is_none() {
-        let data = Arc::new(real::load(&src));
+        let data = Arc::new(real::load_with(&src, key.4));
         l.key = Some(key);
         l.data = Some(data.clone());
         l.started = now;
@@ -247,7 +256,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
         l.started = now;
         let (ctx, shared2) = (ui.ctx().clone(), shared.clone());
         std::thread::spawn(move || {
-            let fresh = Arc::new(real::load(&src));
+            let fresh = Arc::new(real::load_with(&src, key.4));
             let mut l = shared2.lock().unwrap_or_else(|e| e.into_inner());
             // the filter may have changed while this read ran: keep it only for the same key
             if l.key.as_ref() == Some(&key) {
@@ -260,10 +269,18 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     l.data.clone().expect("read above")
 }
 
+/// The repository folder of a worktree folder `<repo>/.claude/worktrees/<name>`.
+pub fn repo_of_checkout(key: &str) -> Option<&str> {
+    key.find("/.claude/worktrees/")
+        .filter(|i| *i > 0)
+        .map(|i| &key[..i])
+}
+
 // ---- screen ----
 
 /// Draws the Projects screen in `content` and applies what a click on it asked for.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
+    set_grouped(ui.ctx(), st.settings.group_worktrees);
     let data = data_for(ui, st);
     match draw(ui, &data, content) {
         Action::Open(name) => {
@@ -353,16 +370,44 @@ pub fn draw(ui: &mut Ui, data: &Data, content: Rect) -> Action {
                 if project_card(ui, i, p, rect, total_tokens) {
                     // two repositories of one name are told apart by their folder
                     let twin = data.projects.iter().filter(|q| q.name == p.name).count() > 1;
-                    action = Action::Open(if twin { p.key.clone() } else { p.name.clone() });
+                    action = Action::Open(if let Some(repo) = repo_of_checkout(&p.key) {
+                        // a worktree card listed by itself opens its repository's sessions
+                        repo.to_string()
+                    } else if twin {
+                        p.key.clone()
+                    } else {
+                        p.name.clone()
+                    });
                 }
             }
         });
     action
 }
 
-/// `⑂ Grouped by repository`: the static pill at the top right.
+/// Where it is kept whether worktrees are grouped.
+fn grouped_id() -> Id {
+    Id::unique("projects-grouped")
+}
+
+/// Whether worktrees are grouped under their repository (the Settings switch); the pill at the top
+/// right says which.
+pub fn set_grouped(ctx: &egui::Context, grouped: bool) {
+    ctx.data_mut(|d| d.insert_temp(grouped_id(), grouped));
+}
+
+/// Whether worktrees are grouped, as `set_grouped` last said.
+fn grouped(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(grouped_id()))
+        .unwrap_or(true)
+}
+
+/// The pill at the top right that says whether worktrees are grouped under their repository.
 fn grouped_pill(ui: &Ui, right_top: Pos2) {
-    let label = "⑂ Grouped by repository";
+    let label = if grouped(ui.ctx()) {
+        "⑂ Grouped by repository"
+    } else {
+        "⑂ Listed by folder"
+    };
     let w = glyph::width(ui, label, &theme::T_PILL) + 2.0 * (14.0 + 1.0);
     let rect = Rect::from_min_size(
         Pos2::new((right_top.x - w).round(), right_top.y),

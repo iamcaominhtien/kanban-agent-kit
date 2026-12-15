@@ -96,7 +96,7 @@ fn run_window(cfg: cli::Config) -> ExitCode {
         Box::new(move |cc| {
             // the same setup as the headless draw: fonts, image loaders, no click radius in gaps
             shot::setup(&cc.egui_ctx);
-            Ok(Box::new(App::new(&cfg, route)))
+            Ok(Box::new(App::new_in(&cfg, route, None)))
         }),
     );
     match result {
