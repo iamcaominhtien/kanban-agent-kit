@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.15.0] - 2026-12-15
+
+### Added
+
+- Add the Overview screen ([#22](https://github.com/iamcaominhtien/kanban-agent-kit/pull/22))
+
+  New: the Overview screen of `kanban-kit-app` (`--sample --screen Overview --shot DIR` draws it headless): this week's tokens and cost per day, the activity streak, cache hit, the agents of the latest session, the start context against its limit, and what is loaded but unused. A machine with no sessions shows the empty-project card.
+
 ## [0.14.0] - 2026-12-15
 
 ### Added
