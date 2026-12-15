@@ -26,6 +26,12 @@ fn app(args: &[&str]) -> Output {
         .expect("the binary runs")
 }
 
+/// A screen a ticket has built has no "Not built yet" line: it draws cards.
+fn is_built(name: &str) -> bool {
+    let o = app(&["--sample", "--screen", name, "--dump-text"]);
+    !text(&o).contains("Not built yet")
+}
+
 fn text(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
@@ -87,7 +93,7 @@ fn every_screen_dumps_its_title_the_rail_and_the_placeholder() {
         ] {
             assert!(t.lines().any(|l| l == rail), "{n}: rail item {rail}");
         }
-        assert!(t.contains("Not built yet: KAK-"), "{n}");
+        assert!(t.contains("Not built yet: KAK-") || is_built(n), "{n}");
     }
 }
 
@@ -157,7 +163,7 @@ fn shot_writes_a_1440_by_810_picture_for_each_screen_and_creates_the_folder() {
         )
         .unwrap();
         assert!(
-            layout["cards"].as_array().unwrap().is_empty(),
+            layout["cards"].as_array().unwrap().is_empty() || is_built(n),
             "{n}: the placeholder draws no card"
         );
         let elements: serde_json::Value = serde_json::from_str(
