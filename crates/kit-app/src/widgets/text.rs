@@ -41,6 +41,27 @@ pub fn width(ui: &Ui, s: &str, style: &TextStyle) -> f32 {
 /// there; `CENTER_CENTER` centres the text on it). Returns the CSS box of the text: the width of
 /// the string and the line height of the style.
 pub fn draw(ui: &Ui, pos: Pos2, align: Align2, s: &str, style: &TextStyle, color: Color32) -> Rect {
+    let rect = paint(ui, pos, align, s, style, color);
+    if record::active() {
+        record::push(Element::new("text", rect).text(s).font(
+            style.face.css_family(),
+            style.size,
+            style.face.weight(),
+        ));
+    }
+    rect
+}
+
+/// The same drawing without the record: for a piece of a string the board holds as one element
+/// (a paragraph with a code span in it), whose caller records the whole.
+pub fn paint(
+    ui: &Ui,
+    pos: Pos2,
+    align: Align2,
+    s: &str,
+    style: &TextStyle,
+    color: Color32,
+) -> Rect {
     let galley = ui.painter().layout_job(job(s, style, color));
     let size = egui::vec2(galley.size().x, style.line);
     let rect = align.anchor_size(pos, size);
@@ -50,13 +71,6 @@ pub fn draw(ui: &Ui, pos: Pos2, align: Align2, s: &str, style: &TextStyle, color
         rect.min.y + (style.line - galley.size().y) / 2.0,
     );
     ui.painter().galley(top, galley, color);
-    if record::active() {
-        record::push(Element::new("text", rect).text(s).font(
-            style.face.css_family(),
-            style.size,
-            style.face.weight(),
-        ));
-    }
     rect
 }
 
