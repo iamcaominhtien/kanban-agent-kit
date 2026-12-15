@@ -932,6 +932,11 @@ fn projects_a_cost_with_unpriced_sessions_says_so() {
         "…/work/app"
     );
     assert_eq!(kit_app::screens::sessions::short_project("app"), "app");
+    assert_eq!(
+        kit_app::screens::sessions::short_project("/workspace"),
+        "/workspace"
+    );
+    assert_eq!(kit_app::screens::sessions::short_project("/"), "/");
 }
 
 #[test]
@@ -1043,4 +1048,19 @@ fn projects_a_long_project_name_does_not_stretch_the_sessions_chip() {
         .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Dự án: ")))
         .expect("the chip");
     assert!(chip.w < 400.0, "{chip:?}");
+}
+
+#[test]
+fn projects_an_estimated_cost_with_unpriced_sessions_keeps_est() {
+    let mut p = Project::new("p", 2_000_000, 1.2, 2);
+    p.estimated = true;
+    p.unpriced = 1;
+    let t = texts(&draw_data(&Data {
+        projects: vec![p],
+        ..Default::default()
+    }));
+    assert!(
+        t.contains(&"$1.20 est. + 1 chưa có giá".to_string()),
+        "{t:?}"
+    );
 }

@@ -372,7 +372,11 @@ pub fn short_project(filter: &str) -> String {
         return filter.to_string();
     }
     let parts: Vec<&str> = filter.trim_end_matches('/').rsplit('/').take(2).collect();
-    format!("…/{}/{}", parts.get(1).unwrap_or(&""), parts[0])
+    match parts.as_slice() {
+        [name, parent] if !parent.is_empty() => format!("…/{parent}/{name}"),
+        // a top-level folder (`/workspace`) has no parent to show
+        _ => filter.to_string(),
+    }
 }
 
 /// The name of a project: the last folder of its working directory (of the repository, for a
