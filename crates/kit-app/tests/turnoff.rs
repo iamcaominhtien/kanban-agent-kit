@@ -280,7 +280,8 @@ fn turnoff_shows_what_the_command_prints_verbatim() {
     assert!(t.contains(&sb.project.display().to_string()));
     // the backup folder of this HOME, with ~ for the home folder
     assert!(
-        t.contains(&"~/.claude/backups/kanban-kit/".to_string()),
+        t.iter()
+            .any(|s| s.replace('\\', "/") == "~/.claude/backups/kanban-kit/"),
         "{t:?}"
     );
     // nothing was written by looking
