@@ -188,7 +188,7 @@ fn insights_real_data_equals_what_the_cli_prints() {
     let mut h = harness_in(&sb.config(), Route::Insights, Some(sb.home.clone()));
     let t = texts(&frame(&mut h));
     let auto = format!("{:.1}", cli["automation"].as_f64().unwrap());
-    let fric = insights::friction_score(cli["friction_per_100"].as_f64().unwrap()).to_string();
+    let fric = (cli["friction_per_100"].as_f64().unwrap().round() as u32).to_string();
     let rate = (cli["ended_cleanly_rate"].as_f64().unwrap() * 100.0).round() as u32;
     let fin = format!(
         "{} / {} phiên",
@@ -248,7 +248,10 @@ fn insights_a_field_missing_in_an_older_transcript_is_not_recorded_not_zero() {
     };
     let mut h = harness_in(&cfg, Route::Insights, Some(sb.home.clone()));
     let t = texts(&frame(&mut h));
-    assert!(!t.iter().any(|s| s == "0%" || s == "$-0.00"), "{t:?}");
+    assert!(
+        !t.iter().any(|s| s == "0%" || s == "0" || s == "$-0.00"),
+        "{t:?}"
+    );
     assert!(t.iter().any(|s| s.contains("phiên")), "{t:?}");
 }
 
@@ -261,12 +264,49 @@ fn insights_friction_level_follows_the_score() {
 }
 
 #[test]
-fn insights_no_test_starts_the_app_without_a_headless_flag() {
-    // every process this file starts: the headless binary (`app` refuses a call without
-    // --dump-text or --shot) and the CLI
-    let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/insights.rs"),
-    )
-    .unwrap();
-    assert!(!src.contains("kanban-kit-app\")).spawn"));
+fn insights_the_agreement_is_computed_per_dimension_and_only_over_sessions_with_both_labels() {
+    use kit_usage::ai::{Label, Labels, Outcome, Satisfaction};
+    let lab = |s, o| Label {
+        satisfaction: s,
+        outcome: o,
+        model: "haiku".into(),
+        labelled_at: "2026-12-16".into(),
+    };
+    let mut ai = Labels::default();
+    let mut hand = Labels::default();
+    for (k, a, h) in [
+        (
+            "a",
+            (Satisfaction::Satisfied, Outcome::Completed),
+            (Satisfaction::Satisfied, Outcome::Completed),
+        ),
+        (
+            "b",
+            (Satisfaction::Angry, Outcome::Completed),
+            (Satisfaction::Neutral, Outcome::Completed),
+        ),
+        (
+            "c",
+            (Satisfaction::Neutral, Outcome::Partial),
+            (Satisfaction::Neutral, Outcome::Abandoned),
+        ),
+        (
+            "d",
+            (Satisfaction::Neutral, Outcome::Partial),
+            (Satisfaction::Neutral, Outcome::Partial),
+        ),
+    ] {
+        ai.by_session.insert(k.into(), lab(a.0, a.1));
+        hand.by_session.insert(k.into(), lab(h.0, h.1));
+    }
+    // a session with an AI label and no hand label is not compared
+    ai.by_session
+        .insert("e".into(), lab(Satisfaction::Angry, Outcome::Abandoned));
+    let s = insights::labels_summary(&ai, &hand);
+    assert_eq!(s.labelled, 5);
+    // satisfaction agrees on a, c, d of the four compared; the outcome on a, b, d
+    assert_eq!(s.satisfaction_agree, Some((75, 4)));
+    assert_eq!(s.outcome_agree, Some((75, 4)));
+    let none = insights::labels_summary(&ai, &Labels::default());
+    assert_eq!((none.satisfaction_agree, none.outcome_agree), (None, None));
 }

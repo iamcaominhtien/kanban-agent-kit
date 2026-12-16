@@ -376,7 +376,10 @@ pub fn live_for(ui: &Ui, st: &State) -> Arc<Live> {
 pub fn invalidate(ctx: &egui::Context) {
     let slot: Option<Slot> = ctx.data_mut(|d| d.get_temp(slot_id()));
     if let Some(s) = slot {
-        *s.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        // the loader (and its index in memory) stays: only the read is made stale
+        if let Some(c) = s.0.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+            c.at = f64::NEG_INFINITY;
+        }
     }
 }
 

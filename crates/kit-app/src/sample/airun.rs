@@ -20,6 +20,10 @@ pub struct Confirm {
     pub usd: Option<f64>,
     /// The estimated tokens of the run.
     pub tokens: u64,
+    /// A real run: one request per session, so the dialog speaks of sessions, not messages.
+    pub real: bool,
+    /// How many sessions the run takes when it is cut short (the most one run labels).
+    pub capped_at: Option<usize>,
 }
 
 /// The dialog of a run that stopped.
@@ -37,6 +41,8 @@ pub struct Stopped {
     pub remaining: String,
     /// Sessions of this run.
     pub sessions: usize,
+    /// A real run: counts are sessions, not messages.
+    pub real: bool,
 }
 
 /// What the AI run dialogs show.
@@ -61,6 +67,8 @@ pub fn board() -> Data {
             model: "haiku-5-5".into(),
             usd: Some(0.30),
             tokens: 300_000,
+            real: false,
+            capped_at: None,
         },
         stopped: Stopped {
             done: 96,
@@ -69,6 +77,7 @@ pub fn board() -> Data {
             spent: "$0.19".into(),
             remaining: "52 tin ≈ $0.11".into(),
             sessions: 24,
+            real: false,
         },
         opt_in: true,
     }

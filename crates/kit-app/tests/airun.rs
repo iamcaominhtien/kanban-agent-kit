@@ -82,12 +82,26 @@ fn airun_cancel_closes_the_dialog_and_runs_nothing() {
     assert_eq!(route(&h), Route::Insights);
 }
 
+#[cfg(unix)]
+#[test]
+fn airun_cancel_in_a_real_dialog_calls_claude_zero_times() {
+    let w = World::new();
+    w.opt_in(true);
+    w.claude(GOOD);
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let cancel = button(&frame(&mut h), "Hủy");
+    click(&mut h, center(&cancel));
+    assert_eq!(route(&h), Route::Insights);
+    assert!(w.claude_calls().is_empty() && w.labels().by_session.is_empty());
+}
+
 #[test]
 fn airun_escape_closes_the_dialog() {
     let mut h = harness(&sample_cfg(), Route::AiRun);
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    assert_ne!(route(&h), Route::AiRun);
+    assert_eq!(route(&h), Route::Insights, "the screen under the dialog");
 }
 
 #[test]
@@ -103,9 +117,10 @@ fn airun_the_search_field_is_under_the_scrim() {
 /// A sandbox with a copy of the fixture transcripts (without the sandbox session) and the stub
 /// folder. The projects folder is a copy so a test may add a line to a transcript.
 struct World {
+    // dropped first, while the sandbox still holds the lock the tests take turns on
+    _env: EnvGuard,
     sb: Sandbox,
     projects: PathBuf,
-    _env: EnvGuard,
 }
 
 /// Removes `KIT_APP_CLAUDE_BIN` when the test ends, whatever happens.
@@ -273,7 +288,7 @@ fn airun_run_is_disabled_until_the_opt_in_is_on_and_the_dialog_says_so() {
     let b = run_button(&list);
     assert_eq!((b.fill, b.shadow), (Some([139, 114, 255]), 4.0));
     let t = texts(&list);
-    assert!(t.iter().any(|s| s.starts_with("khoảng $")), "{t:?}");
+    assert!(t.iter().any(|s| s.starts_with("khoảng ")), "{t:?}");
     assert!(t.contains(&w.todo().to_string()), "message count {:?}", t);
 }
 
@@ -312,8 +327,10 @@ fn airun_run_calls_claude_p_model_haiku_with_stdin_closed_and_stores_only_labels
         "{{\"isSidechain\":false,\"type\":\"user\",\"timestamp\":\"2026-10-04T08:46:00.000Z\",\"sessionId\":\"ad665187-feec-f587-07cc-351a12cd872e\",\"cwd\":\"/fixture/plain\",\"message\":{{\"role\":\"user\",\"content\":\"{planted}\"}}}}\n"
     ));
     std::fs::write(&one, s).unwrap();
+    let seen = w.sb.dir.path().join("prompt-had-planted");
     w.claude(&format!(
-        "echo \"$4\" | grep -c '{planted}' >> /dev/null\n{GOOD}"
+        "for a in \"$@\"; do last=\"$a\"; done\ncase \"$last\" in *{planted}*) echo yes >> '{}' ;; esac\n{GOOD}",
+        seen.display()
     ));
     let n = w.todo();
     assert!(n >= 2, "the fixture has sessions to label: {n}");
@@ -333,6 +350,10 @@ fn airun_run_calls_claude_p_model_haiku_with_stdin_closed_and_stores_only_labels
     assert_eq!(labels.by_session.len(), n);
     let text = w.labels_text();
     assert!(!text.contains(planted), "no prompt text in the file");
+    assert!(
+        seen.exists(),
+        "the prompt the stub got held the transcript text"
+    );
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     for (_, l) in v["by_session"].as_object().unwrap() {
         let mut keys: Vec<_> = l.as_object().unwrap().keys().cloned().collect();
@@ -366,10 +387,10 @@ fn airun_a_failed_run_keeps_the_labels_and_retry_does_the_rest() {
     let list = frame(&mut h);
     click(&mut h, center(&run_button(&list)));
     let t = wait_for(&mut h, 20, |t, _| {
-        t.iter().any(|s| s.starts_with("Dừng ở tin nhắn"))
+        t.iter().any(|s| s.starts_with("Dừng ở phiên"))
     });
     assert!(
-        t.contains(&format!("Dừng ở tin nhắn 2 trên {n}")),
+        t.contains(&format!("Dừng ở phiên 2 trên {n}")),
         "how many are done: {t:?}"
     );
     assert!(t.contains(&"Thử lại".to_string()) && t.contains(&"Giữ kết quả".to_string()));
@@ -397,18 +418,57 @@ fn airun_a_failed_run_keeps_the_labels_and_retry_does_the_rest() {
 fn airun_cancel_stops_the_run_and_shows_retry() {
     let w = World::new();
     w.opt_in(true);
-    w.claude("sleep 30");
+    let pidf = w.sb.dir.path().join("claude-pid");
+    let kid = w.sb.dir.path().join("claude-child-pid");
+    // a wrapper: the command starts a child and waits for it, as a version manager's shim does
+    w.claude(&format!(
+        "echo $$ > '{}'\nsleep 30 &\necho $! > '{}'\nwait",
+        pidf.display(),
+        kid.display()
+    ));
     let mut h = w.harness(Route::Insights);
     open(&mut h);
     let list = frame(&mut h);
     click(&mut h, center(&run_button(&list)));
     let t = wait_for(&mut h, 10, |t, _| t.contains(&"Dừng".to_string()));
     assert!(t.contains(&"Đang gắn nhãn…".to_string()), "{t:?}");
+    // the stub is running (it wrote its pid) before the run is stopped
+    for _ in 0..200 {
+        if pidf.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(pidf.exists(), "the stub never started");
     let list = frame(&mut h);
     click(&mut h, center(&button(&list, "Dừng")));
     let t = wait_for(&mut h, 10, |t, _| t.contains(&"Thử lại".to_string()));
     assert!(t.contains(&"Thử lại".to_string()), "{t:?}");
     assert!(w.labels().by_session.is_empty());
+    // the child was killed, not left to sleep
+    let pid = std::fs::read_to_string(&pidf).unwrap().trim().to_string();
+    let alive = std::process::Command::new("kill")
+        .args(["-0", &pid])
+        .status()
+        .unwrap()
+        .success();
+    assert!(!alive, "claude stub {pid} still runs after Dừng");
+    for _ in 0..100 {
+        if kid.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let child = std::fs::read_to_string(&kid).unwrap().trim().to_string();
+    let child_alive = std::process::Command::new("kill")
+        .args(["-0", &child])
+        .status()
+        .unwrap()
+        .success();
+    assert!(
+        !child_alive,
+        "the wrapped child {child} still runs after Dừng"
+    );
 }
 
 #[test]
@@ -439,10 +499,106 @@ fn airun_claude_not_installed_says_so_once_and_does_not_retry_by_itself() {
     }
     let t = texts(&frame(&mut h));
     assert!(
-        t.iter().any(|s| s.starts_with("Dừng ở tin nhắn 0 trên")),
+        t.iter().any(|s| s.starts_with("Dừng ở phiên 0 trên")),
         "{t:?}"
     );
     assert!(w.labels().by_session.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn airun_the_command_gets_no_session_persistence_and_a_temp_working_folder() {
+    let w = World::new();
+    w.opt_in(true);
+    let args = w.sb.dir.path().join("args");
+    let cwd = w.sb.dir.path().join("cwd");
+    w.claude(&format!(
+        "echo \"$1 $2 $3 $4\" >> '{}'\npwd -P >> '{}'\n{GOOD}",
+        args.display(),
+        cwd.display()
+    ));
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let list = frame(&mut h);
+    click(&mut h, center(&run_button(&list)));
+    wait_for(&mut h, 20, |_, r| r != Route::AiRun);
+    let a = std::fs::read_to_string(&args).unwrap();
+    assert!(
+        a.lines()
+            .all(|l| l.starts_with("-p --model haiku --no-session-persistence")),
+        "{a}"
+    );
+    let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    for l in std::fs::read_to_string(&cwd).unwrap().lines() {
+        assert_eq!(Path::new(l), tmp, "the working folder of the call");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn airun_unreadable_answers_stop_the_run_after_three_and_say_so() {
+    let w = World::new();
+    w.opt_in(true);
+    let n = w.todo();
+    assert!(n > 3);
+    w.claude("echo 'I think they were happy'");
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let list = frame(&mut h);
+    click(&mut h, center(&run_button(&list)));
+    let t = wait_for(&mut h, 20, |t, _| {
+        t.iter().any(|s| s.starts_with("Dừng ở phiên"))
+    });
+    assert!(
+        t.iter().any(|s| s == kit_app::airun_run::UNREADABLE),
+        "{t:?}"
+    );
+    assert_eq!(w.claude_calls().len(), 3, "it stopped paying after three");
+    assert!(w.labels().by_session.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn airun_a_corrupt_labels_file_is_kept_aside_not_overwritten() {
+    let w = World::new();
+    w.opt_in(true);
+    let path = insights::labels_path(&w.kit_dir());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{ not json, but the user's own paid labels").unwrap();
+    w.claude(GOOD);
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let list = frame(&mut h);
+    click(&mut h, center(&run_button(&list)));
+    wait_for(&mut h, 20, |_, r| r != Route::AiRun);
+    let kept = std::fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            std::fs::read_to_string(e.path())
+                .is_ok_and(|t| t.contains("the user's own paid labels"))
+        })
+        .count();
+    assert!(kept >= 1, "the unreadable file's bytes are still on disk");
+    assert_eq!(
+        w.labels().by_session.len(),
+        w.todo() + w.labels().by_session.len()
+    );
+}
+
+#[test]
+fn airun_a_real_dialog_speaks_of_sessions_and_says_the_estimate_covers_only_what_is_sent() {
+    let w = World::new();
+    w.opt_in(true);
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let t = texts(&frame(&mut h)).join("\n");
+    assert!(t.contains("Phiên cần đọc"), "{t}");
+    assert!(
+        !t.contains("Tin nhắn cần đọc") && !t.contains("dấu vân tay"),
+        "{t}"
+    );
+    assert!(t.contains("số thật có thể cao hơn"), "{t}");
 }
 
 #[test]

@@ -104,7 +104,12 @@ fn forget(ctx: &Context) {
 
 /// `0.3` as `$0.30`.
 pub fn usd(v: f64) -> String {
-    format!("${v:.2}")
+    // a real cost under one cent is not "$0.00"
+    if v > 0.0 && v < 0.005 {
+        "dưới $0.01".to_string()
+    } else {
+        format!("${v:.2}")
+    }
 }
 
 /// The question a real run asks: from the sessions that have no label, and the price of the model.
@@ -118,6 +123,8 @@ pub fn confirm_of(live: &insights::Live, scope: &str, today: &str) -> Confirm {
         model: MODEL_FULL.trim_start_matches("claude-").into(),
         usd: q.est_usd,
         tokens: q.est_input_tokens + q.est_output_tokens,
+        real: true,
+        capped_at: (live.unlabelled > live.todo.len()).then_some(live.todo.len()),
     }
 }
 
@@ -125,6 +132,8 @@ pub fn confirm_of(live: &insights::Live, scope: &str, today: &str) -> Confirm {
 /// rest would cost.
 pub fn stopped_of(p: &Progress, today: &str) -> Stopped {
     let rest = p.total.saturating_sub(p.done);
+    // the calls that were answered and the ones answered with something unreadable were all paid for
+    let paid = p.done + p.failed;
     let cost = |n: usize| {
         ai::quote(n, ai::TOKENS_PER_SESSION, MODEL_FULL, today)
             .est_usd
@@ -137,12 +146,13 @@ pub fn stopped_of(p: &Progress, today: &str) -> Stopped {
             .error
             .clone()
             .unwrap_or_else(|| airun_run::FAILED.to_string()),
-        spent: cost(p.done).map_or("chưa có giá".into(), |c| format!("≈ {c}")),
+        spent: cost(paid).map_or("chưa có giá".into(), |c| format!("≈ {c}")),
         remaining: match cost(rest) {
-            Some(c) => format!("{rest} tin ≈ {c}"),
-            None => format!("{rest} tin"),
+            Some(c) => format!("{rest} phiên ≈ {c}"),
+            None => format!("{rest} phiên"),
         },
         sessions: p.done,
+        real: true,
     }
 }
 
@@ -168,7 +178,6 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     }
     let sample = st.data.sample.clone();
     let mut act: Option<Act> = None;
-    let mut which = 0; // 0 question, 1 stopped
     Area::new(Id::unique("airun-overlay"))
         .order(Order::Foreground)
         .fixed_pos(frame.min)
@@ -190,9 +199,8 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                     Vec2::new(MODAL_W, STOPPED_H),
                 );
                 let ca = confirm_dialog(ui, a, &s.airun.confirm, s.airun.opt_in, None, "ai-q");
-                let cb = stopped_dialog(ui, b, &s.airun.stopped, "ai-stopped");
+                let cb = stopped_dialog(ui, b, &s.airun.stopped, s.airun.opt_in, "ai-stopped");
                 act = ca.or(cb);
-                which = if ca.is_some() { 0 } else { 1 };
                 return;
             }
             let phase = ctx
@@ -217,11 +225,10 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                     let lines = wrap(ui, &s.reason, &theme::T_BODY_SM, BODY_W).len().max(1);
                     let h = STOPPED_H + 20.0 * (lines as f32 - 1.0);
                     let r = Rect::from_center_size(frame.center(), Vec2::new(MODAL_W, h));
-                    act = stopped_dialog(ui, r, &s, "ai-stopped");
+                    act = stopped_dialog(ui, r, &s, live.opt_in, "ai-stopped");
                 }
             }
         });
-    let _ = which;
     // a running run is polled; its end moves the dialog on
     if let Some(Phase::Running(run)) = ctx.data(|d| d.get_temp::<Phase>(phase_id())) {
         let p = run.progress();
@@ -267,6 +274,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
             };
             let repaint = ctx.clone();
             let run = airun_run::start(
+                airun_run::program_from_env(),
                 live.todo.clone(),
                 MODEL.to_string(),
                 today.to_string(),
@@ -287,8 +295,21 @@ fn close(st: &mut State) {
 }
 
 /// The lines under the note of a real question: what is sent, and why Run is off.
-fn extras(ui: &Ui, _c: &Confirm, opt_in: bool, nothing: bool) -> Vec<String> {
+fn extras(ui: &Ui, c: &Confirm, opt_in: bool, nothing: bool) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
+    if let Some(n) = c.capped_at {
+        v.push(format!(
+            "Lần chạy này chỉ gồm {n} phiên đầu; chạy lại cho các phiên còn lại."
+        ));
+    }
+    for l in wrap(
+        ui,
+        "Ước tính chỉ tính phần gửi đi. Mỗi lần gọi `claude -p` còn nạp ngữ cảnh khởi động riêng của nó, nên số thật có thể cao hơn.",
+        &NOTE,
+        BODY_W,
+    ) {
+        v.push(l);
+    }
     for l in wrap(ui, &format!("Gửi đi: {}", ai::WHAT_IS_SENT), &NOTE, BODY_W) {
         v.push(l);
     }
@@ -391,6 +412,9 @@ fn buttons(
 
 /// The cost line of the question: `khoảng $0.30 · 300k tokens`.
 pub fn cost_line(c: &Confirm) -> String {
+    if c.messages == 0 {
+        return "chưa có gì để đọc".to_string();
+    }
     match c.usd {
         Some(v) => format!("khoảng {} · {} tokens", usd(v), k(c.tokens)),
         None => format!("chưa có giá cho model này · {} tokens", k(c.tokens)),
@@ -431,9 +455,20 @@ fn confirm_dialog(
     let rows = [
         (
             "Phiên chưa có nhãn",
-            format!("{} / {} {}", c.unlabelled, c.total, c.scope),
+            if c.total == 0 {
+                "chưa có phiên".to_string()
+            } else {
+                format!("{} / {} {}", c.unlabelled, c.total, c.scope)
+            },
         ),
-        ("Tin nhắn cần đọc", c.messages.to_string()),
+        (
+            if c.real {
+                "Phiên cần đọc"
+            } else {
+                "Tin nhắn cần đọc"
+            },
+            c.messages.to_string(),
+        ),
         ("Model", c.model.clone()),
         ("Ước tính", cost_line(c)),
     ];
@@ -441,15 +476,12 @@ fn confirm_dialog(
         row(ui, x, y + 90.0 + i as f32 * 41.0, l, v.trim_end());
     }
     let note_y = y + 258.0;
-    let h = para(
-        ui,
-        x,
-        note_y,
-        BODY_W,
-        "Lưu: nhãn, độ tin cậy và dấu vân tay của từng tin nhắn. Không lưu nội dung.",
-        &NOTE,
-        theme::INK,
-    );
+    let note = if c.real {
+        "Lưu: mức hài lòng, kết quả task, model và ngày của từng phiên. Không lưu nội dung."
+    } else {
+        "Lưu: nhãn, độ tin cậy và dấu vân tay của từng tin nhắn. Không lưu nội dung."
+    };
+    let h = para(ui, x, note_y, BODY_W, note, &NOTE, theme::INK);
     let mut by = note_y + h.max(48.0);
     if let Some(lines) = extra {
         for (i, l) in lines.iter().enumerate() {
@@ -487,8 +519,8 @@ fn confirm_dialog(
         by += 24.0 * lines.len() as f32;
     }
     let label = match c.usd {
-        Some(v) => format!("Chạy, khoảng {}", usd(v)),
-        None => "Chạy".to_string(),
+        Some(v) if c.messages > 0 => format!("Chạy, khoảng {}", usd(v)),
+        _ => "Chạy".to_string(),
     };
     buttons(
         ui,
@@ -502,7 +534,7 @@ fn confirm_dialog(
 
 /// The state of a run that stopped: how far it got, what it cost, what the rest would cost, and
 /// Retry.
-fn stopped_dialog(ui: &mut Ui, r: Rect, s: &Stopped, id: &str) -> Option<Act> {
+fn stopped_dialog(ui: &mut Ui, r: Rect, s: &Stopped, can_retry: bool, id: &str) -> Option<Act> {
     modal(ui, r);
     let x = r.min.x + INSET;
     let y = r.min.y + INSET;
@@ -511,7 +543,8 @@ fn stopped_dialog(ui: &mut Ui, r: Rect, s: &Stopped, id: &str) -> Option<Act> {
         Rect::from_min_size(Pos2::new(x, y), Vec2::splat(34.0)),
         "state-failed",
     );
-    let title = format!("Dừng ở tin nhắn {} trên {}", s.done, s.total);
+    let unit = if s.real { "phiên" } else { "tin nhắn" };
+    let title = format!("Dừng ở {unit} {} trên {}", s.done, s.total);
     let tw = text::width(ui, &title, &theme::T_H2);
     put(
         ui,
@@ -533,10 +566,17 @@ fn stopped_dialog(ui: &mut Ui, r: Rect, s: &Stopped, id: &str) -> Option<Act> {
     let dy = ph - 20.0;
     row(ui, x, y + 74.0 + dy, "Đã chi", &s.spent);
     row(ui, x, y + 115.0 + dy, "Còn lại", &s.remaining);
-    let note = format!(
-        "{} tin nhắn đã có nhãn (trong {} phiên của lần chạy này) được giữ lại và ghi \"AI estimate\". Nhãn gắn theo từng tin; một phiên chỉ tính là đã gắn nhãn khi mọi tin của nó xong.",
-        s.done, s.sessions
-    );
+    let note = if s.real {
+        format!(
+            "{} phiên đã có nhãn được giữ lại và ghi \"AI estimate\". Mỗi phiên là một lần gọi; nhãn được lưu ngay khi phiên xong, nên Thử lại chỉ gửi các phiên còn lại.",
+            s.done
+        )
+    } else {
+        format!(
+            "{} tin nhắn đã có nhãn (trong {} phiên của lần chạy này) được giữ lại và ghi \"AI estimate\". Nhãn gắn theo từng tin; một phiên chỉ tính là đã gắn nhãn khi mọi tin của nó xong.",
+            s.done, s.sessions
+        )
+    };
     para(ui, x, y + 160.0 + dy, BODY_W, &note, &NOTE, theme::INK);
     buttons(
         ui,
@@ -544,7 +584,7 @@ fn stopped_dialog(ui: &mut Ui, r: Rect, s: &Stopped, id: &str) -> Option<Act> {
         r.max.x - INSET,
         y + 244.0 + dy,
         ("Giữ kết quả", Act::Close),
-        Some(("Thử lại", Act::Run, true)),
+        Some(("Thử lại", Act::Run, can_retry)),
     )
 }
 
