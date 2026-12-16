@@ -20,7 +20,8 @@ def check(binary, timeout=120):
             [binary, "--sample", "--dump-text"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",  # the screens print non-ASCII; a Windows console is not UTF-8
             timeout=timeout,
         )
     except OSError as e:
