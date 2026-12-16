@@ -608,25 +608,17 @@ pub fn retry(ctx: &egui::Context) {
     ctx.data_mut(|m| m.remove::<Live>(Id::unique("usage-data")));
 }
 
-/// Why the folder could not be read, as the card says it, from the note of the data.
-fn reason_of(note: &str) -> &'static str {
-    if note.contains("quyền") || note.contains("permission") {
-        "Thiếu quyền đọc"
-    } else {
-        "Không đọc được"
-    }
-}
-
 /// The state card of an empty screen: nothing read yet, a folder that cannot be read, or only
 /// running sessions. `projects` names the folder in the card.
 pub fn empty_spec(d: &Data, projects: Option<&std::path::Path>) -> Spec {
     match (&d.note, d.running.first()) {
-        (Some(n), _) => {
+        (Some(n), _) if !(n.contains("quyền") || n.contains("permission")) => Spec::log_note(n),
+        (Some(_), _) => {
             let name = projects.and_then(|p| p.file_name()).map_or_else(
                 || "projects".to_string(),
                 |n| n.to_string_lossy().into_owned(),
             );
-            Spec::log_unreadable(reason_of(n), &format!("…/{name}"))
+            Spec::log_unreadable("Thiếu quyền đọc", &format!("…/{name}"))
         }
         (None, Some(id)) => Spec::pending_cost(id, None),
         (None, None) => Spec::empty_project(),

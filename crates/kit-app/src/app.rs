@@ -89,7 +89,7 @@ impl App {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.chord_at = None;
         }
-        let typing = ui.ctx().egui_wants_keyboard_input() || self.state.route == Route::Palette;
+        let typing = ui.ctx().text_edit_focused() || self.state.route == Route::Palette;
         let (open_palette, g_pressed, letter, now) = ui.input(|i| {
             let plain = !i.modifiers.any();
             let open = i.modifiers.command && i.key_pressed(egui::Key::K);
@@ -111,6 +111,16 @@ impl App {
             self.chord_at = None;
         } else if g_pressed {
             self.chord_at = Some(now);
+        } else if letter.is_none()
+            && !g_pressed
+            && ui.input(|i| {
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+            })
+        {
+            // any other key ends a started chord
+            self.chord_at = None;
         } else if let Some(key) = letter {
             // `G` then a letter goes to its screen (the palette lists the same chords)
             if self.chord_at.is_some_and(|t| now - t <= CHORD_SECONDS) {

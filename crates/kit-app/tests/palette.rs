@@ -309,12 +309,10 @@ fn palette_each_chord_shown_in_a_row_is_the_chord_that_works() {
 
 #[test]
 fn palette_binary_on_the_fixture_and_on_an_empty_folder_exits_0() {
+    let empty = tempfile::tempdir().unwrap();
     for (p, want_empty) in [
         (fixture_abs(), false),
-        (
-            tempfile::tempdir().unwrap().keep().display().to_string(),
-            true,
-        ),
+        (empty.path().display().to_string(), true),
     ] {
         let o = app(&[
             "--projects",
@@ -359,4 +357,32 @@ fn palette_filter_is_case_and_mark_insensitive() {
     assert_eq!(screen::filter("SES").len(), 2);
     assert_eq!(screen::filter("").len(), 12);
     assert!(screen::filter("zzz").is_empty());
+}
+
+#[test]
+fn palette_g_chords_still_work_after_tab_moved_the_focus() {
+    let mut h = harness(&sample_cfg(), Route::States);
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::G);
+    press(&mut h, Key::O);
+    assert_eq!(route(&h), Route::Overview);
+}
+
+#[test]
+fn palette_another_key_between_g_and_the_letter_ends_the_chord() {
+    let mut h = harness(&sample_cfg(), Route::States);
+    press(&mut h, Key::G);
+    press(&mut h, Key::X);
+    press(&mut h, Key::O);
+    assert_eq!(route(&h), Route::States);
+}
+
+#[test]
+fn palette_escape_over_the_turn_off_dialog_closes_only_the_palette() {
+    let mut h = harness(&sample_cfg(), Route::Turnoff);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    h.run_steps(3);
+    assert_eq!(route(&h), Route::Palette);
+    press(&mut h, Key::Escape);
+    assert_eq!(route(&h), Route::Turnoff);
 }

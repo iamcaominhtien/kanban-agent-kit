@@ -280,6 +280,15 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         Some(s) => s.palette.clone(),
         None => Data::board(),
     };
+    // the keys first, so that the screen behind (a dialog that closes on Escape) never sees them
+    let (down, up, enter, esc) = ui.input_mut(|i| {
+        (
+            i.consume_key(Modifiers::NONE, Key::ArrowDown),
+            i.consume_key(Modifiers::NONE, Key::ArrowUp),
+            i.consume_key(Modifiers::NONE, Key::Enter),
+            i.consume_key(Modifiers::NONE, Key::Escape),
+        )
+    });
     // the screen behind: the one before the palette on the back stack, the Overview when none
     let under = st
         .back
@@ -298,14 +307,6 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let mut typed: Typed = ctx
         .data(|d| d.get_temp::<Typed>(typed_id()))
         .unwrap_or_default();
-    let (down, up, enter, esc) = ui.input_mut(|i| {
-        (
-            i.consume_key(Modifiers::NONE, Key::ArrowDown),
-            i.consume_key(Modifiers::NONE, Key::ArrowUp),
-            i.consume_key(Modifiers::NONE, Key::Enter),
-            i.consume_key(Modifiers::NONE, Key::Escape),
-        )
-    });
     let rows = filter(&typed.query);
     let n = rows.len().max(1);
     if down {

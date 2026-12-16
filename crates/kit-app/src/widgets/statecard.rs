@@ -201,6 +201,15 @@ impl Spec {
         s
     }
 
+    /// "Không thể đọc log" with the sentence of the error itself (no permission advice): for a
+    /// failure that is not a missing permission, where the sentence says what to do.
+    pub fn log_note(note: &str) -> Spec {
+        let mut s = Spec::base(Kind::LogUnreadable, "state-warn", "Không thể đọc log", note);
+        s.fill = theme::CORAL_SOFT;
+        s.extra = Extra::Button("Thử lại".into());
+        s
+    }
+
     /// "Không có dữ liệu": the field is not recorded in this Claude Code version.
     pub fn not_recorded(version: &str) -> Spec {
         let mut s = Spec::base(
@@ -614,7 +623,7 @@ pub fn notice(ui: &mut Ui, content: Rect, spec: &Spec, slot: usize) -> bool {
     );
     let mut clicked = false;
     egui::Area::new(egui::Id::unique(("state-notice", spec.kind as u8, slot)))
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Middle)
         .fixed_pos(r.min)
         .constrain(false)
         .show(ui.ctx(), |ui| {

@@ -1465,3 +1465,17 @@ fn usage_the_sandbox_filter_still_works_after_a_failed_refresh() {
         "the filter changes the numbers after a failed refresh: {t:?}"
     );
 }
+
+#[test]
+fn usage_a_note_that_is_not_about_permission_is_shown_as_it_is() {
+    // the sentence tells what to do (update, or use --no-index): no permission advice, no 0
+    let note = "Chỉ mục đã lưu do bản kanban-kit mới hơn tạo. Cập nhật kanban-kit, hoặc chạy với --no-index.";
+    let d = Data {
+        note: Some(note.into()),
+        ..Default::default()
+    };
+    let t = texts(&drawn_with(d));
+    assert!(t.contains(&"Không thể đọc log".to_string()), "{t:?}");
+    assert!(t.contains(&note.to_string()), "{t:?}");
+    assert!(!t.iter().any(|s| s.contains("Cấp quyền")), "{t:?}");
+}
