@@ -107,7 +107,7 @@ pub struct Spec {
 }
 
 /// One megabyte, in bytes.
-pub const MB: u64 = 1_048_576;
+pub const MB: u64 = 1_000_000;
 
 /// `27900` -> `27.9k`, `25000` -> `25k`, `900` -> `900`.
 pub fn fmt_k(n: u64) -> String {
@@ -145,9 +145,21 @@ impl Spec {
 
     /// "Đang tải N MB": `done` of `total` bytes read.
     pub fn loading(done: u64, total: u64) -> Spec {
+        if total == 0 {
+            // nothing to read: not a loading card with a bare 0
+            let mut s = Spec::base(
+                Kind::Loading,
+                "nav-download",
+                "Chưa có gì để tải",
+                "Thư mục phiên trống · các màn khác vẫn dùng được",
+            );
+            s.body_color = theme::INK_SECONDARY;
+            s.extra = Extra::Meter(0.0);
+            return s;
+        }
         let pct = ((done * 100 + total / 2).checked_div(total)).unwrap_or(0);
         let (unit, div) = if total < MB {
-            ("KB", 1024.0)
+            ("KB", 1000.0)
         } else {
             ("MB", MB as f64)
         };

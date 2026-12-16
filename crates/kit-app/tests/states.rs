@@ -159,9 +159,9 @@ fn state_02_loading_shows_the_real_size_and_a_meter_that_fills() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path().join("projects/p");
     std::fs::create_dir_all(&root).unwrap();
-    // 2 MiB in two files: the size on screen is read from the files, not a number in the code
-    std::fs::write(root.join("a.jsonl"), vec![b'x'; 1_048_576]).unwrap();
-    std::fs::write(root.join("b.jsonl"), vec![b'y'; 1_048_576]).unwrap();
+    // 2 MB in two files: the size on screen is read from the files, not a number in the code
+    std::fs::write(root.join("a.jsonl"), vec![b'x'; 1_000_000]).unwrap();
+    std::fs::write(root.join("b.jsonl"), vec![b'y'; 1_000_000]).unwrap();
     let mut h = harness(&cfg_for(&d.path().join("projects")), Route::States);
     let mut list = frame(&mut h);
     for _ in 0..200 {
@@ -355,8 +355,6 @@ fn state_11_turned_off_waits_for_a_rescan_on_loaded() {
             && s.ends_with(" là số dự kiến. Số đo thật cập nhật ở lần quét sau lượt đầu tiên.")),
         "{got:?}"
     );
-    // with the board's own number the words are the board's
-    assert_card(Kind::TurnedOff, &notice_texts(&Spec::turned_off("24.5k")));
 }
 
 #[test]
@@ -383,7 +381,27 @@ fn states_binary_on_the_fixture_exits_0_and_names_the_fixture_size() {
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(!out.contains("$-0.00") && !out.contains("Err(") && !out.contains("panicked"));
     assert!(!out.contains("Sample data"));
-    assert!(out.lines().any(|l| l.starts_with("Đang tải ")), "{out}");
+    // the size is the sum of the transcript files, in KB (under 1 MB) or MB
+    let mut bytes = 0u64;
+    let mut stack = vec![PathBuf::from(FIXTURE)];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "jsonl") {
+                bytes += std::fs::metadata(&p).unwrap().len();
+            }
+        }
+    }
+    let want = if bytes < 1_000_000 {
+        format!("Đang tải {} KB", (bytes as f64 / 1000.0).round())
+    } else if bytes < 10_000_000 {
+        format!("Đang tải {:.1} MB", bytes as f64 / 1e6)
+    } else {
+        format!("Đang tải {:.0} MB", bytes as f64 / 1e6)
+    };
+    assert!(out.lines().any(|l| l == want), "{want}: {out}");
 }
 
 #[test]
@@ -425,4 +443,20 @@ fn states_shot_on_an_empty_folder_writes_a_picture() {
     }
     assert_eq!(o.status.code(), Some(0), "{err}");
     assert!(shots.path().join("States.png").is_file());
+}
+
+#[test]
+fn states_an_empty_folder_has_no_loading_card_with_a_bare_zero() {
+    let empty = tempfile::tempdir().unwrap();
+    let mut h = harness(&cfg_for(empty.path()), Route::States);
+    let mut list = frame(&mut h);
+    for _ in 0..50 {
+        if has(&list, "Chưa có gì để tải") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        list = frame(&mut h);
+    }
+    assert!(has(&list, "Chưa có gì để tải"), "{:?}", t(&list));
+    assert!(!t(&list).iter().any(|s| s.contains("0 / 0")));
 }

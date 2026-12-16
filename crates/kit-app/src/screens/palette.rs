@@ -538,14 +538,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
             let fy = modal.max.y - 16.0 - 33.0;
             ui.painter()
                 .hline(x0..=x0 + w, fy + 0.5, theme::ink_stroke(theme::BORDER_THIN));
-            text::paint(
-                ui,
-                Pos2::new(x0 + 8.0, fy + 7.0),
-                Align2::LEFT_TOP,
-                &words.footer,
-                &theme::T_BODY_SM,
-                theme::INK_SECONDARY,
-            );
+            footer(ui, Pos2::new(x0 + 8.0, fy + 7.0), &words.footer);
             if record::active() {
                 record::push(
                     Element::new(
@@ -571,4 +564,79 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     } else if closed {
         close(&ctx, st);
     }
+}
+
+/// Draw the hint line: the fonts have no arrows, so `↑` `↓` and `↵` are drawn as shapes in the
+/// ink-secondary colour and the rest as text.
+fn footer(ui: &Ui, pos: Pos2, line: &str) {
+    let style = &theme::T_BODY_SM;
+    let color = theme::INK_SECONDARY;
+    let stroke = egui::Stroke::new(1.4, color);
+    let mut x = pos.x;
+    let mut run = String::new();
+    let flush = |x: &mut f32, run: &mut String| {
+        if !run.is_empty() {
+            let r = text::paint(
+                ui,
+                Pos2::new(*x, pos.y),
+                Align2::LEFT_TOP,
+                run,
+                style,
+                color,
+            );
+            *x = r.max.x;
+            run.clear();
+        }
+    };
+    for c in line.chars() {
+        if !matches!(c, '↑' | '↓' | '↵') {
+            run.push(c);
+            continue;
+        }
+        flush(&mut x, &mut run);
+        let (cx, cy) = (x + 5.0, pos.y + 10.0);
+        let p = ui.painter();
+        match c {
+            '↑' | '↓' => {
+                let d = if c == '↑' { -1.0 } else { 1.0 };
+                p.line_segment(
+                    [Pos2::new(cx, cy - 5.0 * d), Pos2::new(cx, cy + 5.0 * d)],
+                    stroke,
+                );
+                p.line_segment(
+                    [
+                        Pos2::new(cx, cy + 5.0 * d),
+                        Pos2::new(cx - 3.0, cy + 2.0 * d),
+                    ],
+                    stroke,
+                );
+                p.line_segment(
+                    [
+                        Pos2::new(cx, cy + 5.0 * d),
+                        Pos2::new(cx + 3.0, cy + 2.0 * d),
+                    ],
+                    stroke,
+                );
+                x += 8.0;
+            }
+            _ => {
+                let pts = vec![
+                    Pos2::new(cx + 5.0, cy - 5.0),
+                    Pos2::new(cx + 5.0, cy + 2.0),
+                    Pos2::new(cx - 5.0, cy + 2.0),
+                ];
+                p.add(egui::Shape::line(pts, stroke));
+                p.line_segment(
+                    [Pos2::new(cx - 5.0, cy + 2.0), Pos2::new(cx - 2.0, cy - 1.0)],
+                    stroke,
+                );
+                p.line_segment(
+                    [Pos2::new(cx - 5.0, cy + 2.0), Pos2::new(cx - 2.0, cy + 5.0)],
+                    stroke,
+                );
+                x += 12.0;
+            }
+        }
+    }
+    flush(&mut x, &mut run);
 }

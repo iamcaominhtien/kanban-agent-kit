@@ -111,6 +111,11 @@ const fn once(class: &'static str, keyframes: &'static str, seconds: f32, delay:
     }
 }
 
+/// `.nb-dots circle:nth-child(2)` and `(3)`: the three dots start 0, .15 and .3 s apart.
+pub const DOT_DELAYS: [f32; 3] = [0.0, 0.15, 0.3];
+/// `.late svg [class^=nb-]{animation-delay:2.3s}`: stickers that start late.
+pub const LATE_DELAY: f32 = 2.3;
+
 /// Every animation of the stylesheet, in its order.
 pub const ANIMATIONS: [Anim; 19] = [
     looping("nb-flame", "nb-flick", 1.1, 0.0, Easing::EaseInOut),
@@ -184,6 +189,15 @@ mod tests {
                 a.declaration()
             );
         }
+    }
+
+    #[test]
+    fn the_delays_of_the_stylesheet_are_constants() {
+        let css = css();
+        assert!(css.contains("animation-delay:.15s") && css.contains("animation-delay:.3s"));
+        assert_eq!(DOT_DELAYS, [0.0, 0.15, 0.3]);
+        assert!(css.contains("animation-delay:2.3s"));
+        assert_eq!(LATE_DELAY, 2.3);
     }
 
     #[test]
