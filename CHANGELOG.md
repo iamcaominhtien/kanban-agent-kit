@@ -4,19 +4,18 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
-## [0.25.1] - 2026-12-16
+## [0.26.0] - 2026-12-16
 
 ### Added
 
 - **release:** Ship kanban-kit-app in the npm package ([#37](https://github.com/iamcaominhtien/kanban-agent-kit/pull/37))
 
+  `npm i -g kanban-kit` now installs the usage monitor too: `kanban-kit app` opens its window. The GitHub release archives hold both `kanban-kit` and `kanban-kit-app`.
+
+
 ### Fixed
 
 - **agents:** Close the gaps in kk-ship fast mode ([#36](https://github.com/iamcaominhtien/kanban-agent-kit/pull/36))
-- Count a skill or agent loaded once as zero and free agent slots on TaskStop ([#38](https://github.com/iamcaominhtien/kanban-agent-kit/pull/38))
-
-  - `kanban-kit list`, `status` and `context` no longer count a skill or agent twice when it exists at both user and project scope.
-  - The `limit-agents` bundle frees an agent slot when a background subagent is stopped with `TaskStop` (bundle version 1.1.0; reinstall it to get the new hook).
 
 ## [0.25.0] - 2026-12-16
 
