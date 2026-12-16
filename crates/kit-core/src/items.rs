@@ -30,6 +30,45 @@ impl Scope {
     }
 }
 
+/// The note a copy gets when Claude Code loads another copy of the same name instead.
+const SHADOWED: &str = "shadowed by";
+
+impl Item {
+    /// Another scope's copy of this skill or agent is the one Claude Code loads: this one costs
+    /// nothing in the context and is left out of the totals.
+    pub fn is_shadowed(&self) -> bool {
+        self.note
+            .as_deref()
+            .is_some_and(|n| n.starts_with(SHADOWED))
+    }
+}
+
+/// A skill or agent present at user and project scope is loaded once by Claude Code
+/// (measured with `claude -p` 2.1.346, KAK-40): for skills the user copy wins, for agents the
+/// project copy. MCP servers and plugins are keyed by name or id and already listed once.
+/// When the winner is switched off nobody measured what is loaded, so both copies keep their
+/// estimates then.
+fn mark_shadowed(items: &mut [Item]) {
+    for (kind, winner, loser) in [
+        (Kind::Skill, "user", "project"),
+        (Kind::Agent, "project", "user"),
+    ] {
+        let on: Vec<String> = items
+            .iter()
+            .filter(|i| i.kind == kind && i.scope == winner && i.enabled)
+            .map(|i| i.name.clone())
+            .collect();
+        for it in items.iter_mut() {
+            if it.kind == kind && it.scope == loser && on.contains(&it.name) {
+                it.est_tokens = 0;
+                it.note = Some(format!(
+                    "{SHADOWED} {winner} copy: Claude Code loads only that one, so this one costs nothing"
+                ));
+            }
+        }
+    }
+}
+
 /// One piece Claude Code loads at session start, and whether it is on.
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
@@ -275,6 +314,8 @@ pub fn load_with(
             });
         }
     }
+
+    mark_shadowed(&mut out);
 
     // MCP servers
     let pk = env.project_key();
