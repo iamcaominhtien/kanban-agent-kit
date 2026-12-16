@@ -3,6 +3,9 @@
 //! stub is selected through `KIT_APP_CLAUDE_BIN`, and every test runs in a sandbox HOME with a
 //! copy of the fixture transcripts. No window opens: the harness is headless.
 
+// the stub-script tests are unix only; what they use is then unused on Windows
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 mod common;
 
 use common::*;
