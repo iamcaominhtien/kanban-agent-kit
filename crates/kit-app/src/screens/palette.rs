@@ -13,7 +13,7 @@ use crate::widgets::{
     record::{self, Element},
     text,
 };
-use egui::{Context, Id, Key, Modifiers, Pos2, Rect, Sense, TextEdit, Ui};
+use egui::{Align2, Context, Id, Key, Modifiers, Pos2, Rect, Sense, TextEdit, Ui};
 
 /// Width of the modal.
 const MODAL_W: f32 = 620.0;
@@ -54,18 +54,90 @@ pub struct Row {
 
 /// The 12 rows of the board, in order.
 pub const ROWS: [Row; 12] = [
-    row(Target::Screen(Route::Overview), "nav-home", "Tổng quan", Some("G O"), "overview home"),
-    row(Target::Screen(Route::Projects), "nav-folder", "Dự án", Some("G P"), "projects"),
-    row(Target::Screen(Route::Sessions), "agent-test-runner", "Lịch sử phiên", Some("G S"), "sessions history"),
-    row(Target::Screen(Route::Usage), "metric-cost", "Usage & chi phí", Some("G U"), "usage cost"),
-    row(Target::Screen(Route::Loaded), "nav-download", "Đã tải, chưa dùng", Some("G L"), "loaded unused"),
-    row(Target::Screen(Route::Context), "nav-doc", "Start context", Some("G C"), "context"),
-    row(Target::Screen(Route::Insights), "bulb", "Insights", Some("G I"), "insights"),
-    row(Target::Screen(Route::Live), "action-live", "Live", Some("G V"), "live running"),
-    row(Target::Screen(Route::Settings), "nav-settings", "Cài đặt", Some("G ,"), "settings"),
-    row(Target::Screen(Route::States), "tag", "Các trạng thái", None, "states"),
-    row(Target::TurnOff, "action-turn-off", "Tắt mục chưa dùng…", None, "turn off turnoff disable"),
-    row(Target::AiRun, "state-running", "Chạy phân tích AI…", None, "ai run airun analysis estimate"),
+    row(
+        Target::Screen(Route::Overview),
+        "nav-home",
+        "Tổng quan",
+        Some("G O"),
+        "overview home",
+    ),
+    row(
+        Target::Screen(Route::Projects),
+        "nav-folder",
+        "Dự án",
+        Some("G P"),
+        "projects",
+    ),
+    row(
+        Target::Screen(Route::Sessions),
+        "agent-test-runner",
+        "Lịch sử phiên",
+        Some("G S"),
+        "sessions history",
+    ),
+    row(
+        Target::Screen(Route::Usage),
+        "metric-cost",
+        "Usage & chi phí",
+        Some("G U"),
+        "usage cost",
+    ),
+    row(
+        Target::Screen(Route::Loaded),
+        "nav-download",
+        "Đã tải, chưa dùng",
+        Some("G L"),
+        "loaded unused",
+    ),
+    row(
+        Target::Screen(Route::Context),
+        "nav-doc",
+        "Start context",
+        Some("G C"),
+        "context",
+    ),
+    row(
+        Target::Screen(Route::Insights),
+        "bulb",
+        "Insights",
+        Some("G I"),
+        "insights",
+    ),
+    row(
+        Target::Screen(Route::Live),
+        "action-live",
+        "Live",
+        Some("G V"),
+        "live running",
+    ),
+    row(
+        Target::Screen(Route::Settings),
+        "nav-settings",
+        "Cài đặt",
+        Some("G ,"),
+        "settings",
+    ),
+    row(
+        Target::Screen(Route::States),
+        "tag",
+        "Các trạng thái",
+        None,
+        "states",
+    ),
+    row(
+        Target::TurnOff,
+        "action-turn-off",
+        "Tắt mục chưa dùng…",
+        None,
+        "turn off turnoff disable",
+    ),
+    row(
+        Target::AiRun,
+        "state-running",
+        "Chạy phân tích AI…",
+        None,
+        "ai run airun analysis estimate",
+    ),
 ];
 
 /// The row of one session, found by typing but not listed on the board: the Session screen shows
@@ -262,8 +334,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         .show(&ctx, |ui| {
             let scrim = ui.interact(frame, Id::unique("palette-scrim"), Sense::click());
             ui.painter().rect_filled(frame, 0.0, theme::SCRIM);
-            if scrim.clicked()
-                && !modal.contains(scrim.interact_pointer_pos().unwrap_or_default())
+            if scrim.clicked() && !modal.contains(scrim.interact_pointer_pos().unwrap_or_default())
             {
                 closed = true;
             }
@@ -322,9 +393,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
             let r = ui.put(inner, te);
             r.request_focus();
             let label = words.placeholder.clone();
-            r.widget_info(|| {
-                egui::WidgetInfo::text_edit(true, "", "", label.clone())
-            });
+            r.widget_info(|| egui::WidgetInfo::text_edit(true, "", "", label.clone()));
             if typed.query != before {
                 typed.selected = 0;
             }
@@ -355,14 +424,29 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                     ),
                 );
             }
-            // the section label
-            text::left(
+            // the section label, in the board's 588 x 28 box with 8 px of padding
+            text::paint(
                 ui,
                 Pos2::new(x0 + 8.0, modal.min.y + 70.0),
+                Align2::LEFT_TOP,
                 &words.section,
                 &theme::T_LABEL,
                 theme::INK_SECONDARY,
             );
+            if record::active() {
+                record::push(
+                    Element::new(
+                        "text",
+                        Rect::from_min_size(Pos2::new(x0, modal.min.y + 64.0), egui::vec2(w, 28.0)),
+                    )
+                    .text(&words.section)
+                    .font(
+                        theme::T_LABEL.face.css_family(),
+                        theme::T_LABEL.size,
+                        theme::T_LABEL.face.weight(),
+                    ),
+                );
+            }
             // the rows
             let rows_top = modal.min.y + ROWS_TOP;
             if rows.is_empty() {
@@ -394,8 +478,9 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                     paint_box(ui, rr, theme::BG_MUTED, 0.0, theme::RADIUS_MD, 0.0);
                 }
                 if record::active() {
+                    // the board's row has no text of its own: the label is a span inside it
                     let mut e = Element::new("button", rr)
-                        .text(row.label)
+                        .named(row.label)
                         .border(if on { theme::BORDER_BASE } else { 0.0 })
                         .radius(theme::RADIUS_MD)
                         .shadow(if on { theme::SHADOW_SM } else { 0.0 })
@@ -411,7 +496,10 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                 }
                 icon::draw(
                     ui,
-                    Rect::from_min_size(Pos2::new(rr.min.x + 14.0, rr.min.y + 9.0), egui::vec2(24.0, 24.0)),
+                    Rect::from_min_size(
+                        Pos2::new(rr.min.x + 14.0, rr.min.y + 9.0),
+                        egui::vec2(24.0, 24.0),
+                    ),
                     row.icon,
                 );
                 text::left(
@@ -448,18 +536,31 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
             }
             // the hint line, with its line above
             let fy = modal.max.y - 16.0 - 33.0;
-            ui.painter().hline(
-                x0..=x0 + w,
-                fy + 0.5,
-                theme::ink_stroke(theme::BORDER_THIN),
-            );
-            text::left(
+            ui.painter()
+                .hline(x0..=x0 + w, fy + 0.5, theme::ink_stroke(theme::BORDER_THIN));
+            text::paint(
                 ui,
                 Pos2::new(x0 + 8.0, fy + 7.0),
+                Align2::LEFT_TOP,
                 &words.footer,
                 &theme::T_BODY_SM,
                 theme::INK_SECONDARY,
             );
+            if record::active() {
+                record::push(
+                    Element::new(
+                        "text",
+                        Rect::from_min_size(Pos2::new(x0, fy), egui::vec2(w, 33.0)),
+                    )
+                    .text(&words.footer)
+                    .border(theme::BORDER_THIN)
+                    .font(
+                        theme::T_BODY_SM.face.css_family(),
+                        theme::T_BODY_SM.size,
+                        theme::T_BODY_SM.face.weight(),
+                    ),
+                );
+            }
         });
     if enter && chosen.is_none() {
         chosen = rows.get(typed.selected).map(|r| r.target);

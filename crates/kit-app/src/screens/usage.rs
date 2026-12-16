@@ -9,6 +9,7 @@ mod data;
 use crate::sample::usage::{Data, Day, Family, Row};
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
+use crate::widgets::statecard::{self, Kind, Spec};
 use crate::widgets::{
     card::Card,
     chips, header, motion, paint_box,
@@ -471,13 +472,20 @@ fn track(ui: &Ui, rect: Rect, frac: f32, grow: f32) {
 /// Draws the usage screen for `content`: header, group switch and cards.
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let data = data_for(ui, st);
+    // sessions are still running: the "Chi phí đang tính" state (real data only; the Usage board
+    // has no such card)
+    if !st.is_sample() && !data.is_empty() {
+        if let Some(id) = data.running.first() {
+            statecard::notice(ui, content, &Spec::pending_cost(id, None), 0);
+        }
+    }
     let o = content.min + Vec2::splat(PAD);
     let right = content.max.x - PAD;
     let width = right - o.x;
 
     header::draw(ui, o, Route::Usage.title(), None);
     if data.is_empty() {
-        empty(ui, o, &data);
+        empty(ui, o, &empty_spec(&data, st.data.projects.as_deref()));
         group_switch(ui, st, o.y, right);
         return;
     }
@@ -595,67 +603,41 @@ fn group_switch(ui: &mut Ui, st: &mut State, y: f32, right: f32) {
 
 // ------------------------------------------------------------------------------------ empty card
 
-/// Breaks `s` into lines no wider than `max` px, at spaces.
-fn wrap(ui: &Ui, s: &str, style: &TextStyle, max: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut cur = String::new();
-    for word in s.split_whitespace() {
-        let next = if cur.is_empty() {
-            word.to_string()
-        } else {
-            format!("{cur} {word}")
-        };
-        if !cur.is_empty() && text::width(ui, &next, style) > max {
-            lines.push(std::mem::take(&mut cur));
-            cur = word.to_string();
-        } else {
-            cur = next;
-        }
-    }
-    if !cur.is_empty() {
-        lines.push(cur);
-    }
-    lines
+/// Read the transcripts again on the next frame (the "Thử lại" button of the unreadable-log card).
+pub fn retry(ctx: &egui::Context) {
+    ctx.data_mut(|m| m.remove::<Live>(Id::unique("usage-data")));
 }
 
-/// Nothing to show: the state card of the `States` board ("Dự án trống"), in the page's grid.
-fn empty(ui: &mut Ui, o: Pos2, d: &Data) {
-    let (title, body) = match &d.note {
-        Some(n) => ("Không thể đọc log".to_string(), n.clone()),
-        None if !d.running.is_empty() => (
-            "Đang chạy".to_string(),
-            format!(
-                "Chỉ có phiên đang chạy ({}). Usage được tính khi phiên kết thúc.",
-                d.running.join(", ")
-            ),
-        ),
-        None => (
-            "Dự án trống".to_string(),
-            "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
-                .to_string(),
-        ),
-    };
+/// Why the folder could not be read, as the card says it, from the note of the data.
+fn reason_of(note: &str) -> &'static str {
+    if note.contains("quyền") || note.contains("permission") {
+        "Thiếu quyền đọc"
+    } else {
+        "Không đọc được"
+    }
+}
+
+/// The state card of an empty screen: nothing read yet, a folder that cannot be read, or only
+/// running sessions. `projects` names the folder in the card.
+pub fn empty_spec(d: &Data, projects: Option<&std::path::Path>) -> Spec {
+    match (&d.note, d.running.first()) {
+        (Some(n), _) => {
+            let name = projects.and_then(|p| p.file_name()).map_or_else(
+                || "projects".to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            Spec::log_unreadable(reason_of(n), &format!("…/{name}"))
+        }
+        (None, Some(id)) => Spec::pending_cost(id, None),
+        (None, None) => Spec::empty_project(),
+    }
+}
+
+/// Nothing to show: a state card of the `States` board, in the page's grid.
+fn empty(ui: &mut Ui, o: Pos2, spec: &Spec) {
     let r = Rect::from_min_size(Pos2::new(o.x, o.y + 80.0), Vec2::new(277.0, 184.66));
-    Card::default().show(ui, "usage-empty", r);
-    let c = r.center().x;
-    let icon_r = Rect::from_min_size(Pos2::new(c - 20.0, r.min.y + 24.33), Vec2::splat(40.0));
-    crate::widgets::icon::draw(ui, icon_r, "flower");
-    text::draw(
-        ui,
-        Pos2::new(c, r.min.y + 70.33 + 12.0),
-        Align2::CENTER_CENTER,
-        &title,
-        &theme::T_H3,
-        theme::INK,
-    );
-    for (i, l) in wrap(ui, &body, &theme::T_BODY_SM, 233.0).iter().enumerate() {
-        text::left(
-            ui,
-            Pos2::new(r.min.x + 22.0, r.min.y + 100.33 + 20.0 * i as f32),
-            l,
-            &theme::T_BODY_SM,
-            theme::INK,
-        );
+    if statecard::draw(ui, "usage-empty", r, spec) && spec.kind == Kind::LogUnreadable {
+        retry(ui.ctx());
     }
 }
 

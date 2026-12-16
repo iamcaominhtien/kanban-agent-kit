@@ -1178,7 +1178,8 @@ fn usage_vietnamese_names_use_a_face_that_has_the_letters_and_a_running_only_fol
         ..Default::default()
     };
     let t = texts(&drawn_with(running_only));
-    assert!(t.contains(&"Đang chạy".to_string()), "{t:?}");
+    // (KAK-39: the card is the States board's "Chi phí đang tính", which names the session)
+    assert!(t.contains(&"Chi phí đang tính".to_string()), "{t:?}");
     assert!(t.iter().any(|s| s.contains("026012")), "{t:?}");
 }
 

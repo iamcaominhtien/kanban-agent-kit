@@ -146,7 +146,11 @@ impl Spec {
     /// "Đang tải N MB": `done` of `total` bytes read.
     pub fn loading(done: u64, total: u64) -> Spec {
         let pct = ((done * 100 + total / 2).checked_div(total)).unwrap_or(0);
-        let (unit, div) = if total < MB { ("KB", 1024.0) } else { ("MB", MB as f64) };
+        let (unit, div) = if total < MB {
+            ("KB", 1024.0)
+        } else {
+            ("MB", MB as f64)
+        };
         let num = |b: u64| {
             let v = b as f64 / div;
             if v >= 10.0 || unit == "KB" {
@@ -239,10 +243,13 @@ impl Spec {
     }
 
     /// "Hook thất bại": `hook` (event and name) ended with `exit`.
-    pub fn hook_failed(hook: &str, exit: i32) -> Spec {
+    pub fn hook_failed(hook: &str, exit: Option<i32>) -> Spec {
         let mut s = Spec::base(Kind::HookFailed, "kind-hook", "Hook thất bại", "");
         s.extra = Extra::Mono13(hook.to_string());
-        s.file = Some(format!("exit code {exit}"));
+        s.file = Some(match exit {
+            Some(n) => format!("exit code {n}"),
+            None => "exit code: không ghi".to_string(),
+        });
         s
     }
 
@@ -305,7 +312,7 @@ impl Spec {
             Kind::OverLimit => Spec::over_limit(27_900, 25_000),
             Kind::PendingCost => Spec::pending_cost("3f9a21", Some(2.41)),
             Kind::FilterHidesAll => Spec::filter_hides_all("docs-site", 14, "Lỗi"),
-            Kind::HookFailed => Spec::hook_failed("PostToolUse · lint", 2),
+            Kind::HookFailed => Spec::hook_failed("PostToolUse · lint", Some(2)),
             Kind::AiOff => Spec::ai_off(),
             Kind::NoLabels => Spec::no_labels(24, 112),
             Kind::TurnedOff => Spec::turned_off("24.5k"),
@@ -411,7 +418,9 @@ pub fn draw(
     rect: Rect,
     spec: &Spec,
 ) -> bool {
-    Card::default().fill(spec.fill).show(ui, ("state", id), rect);
+    Card::default()
+        .fill(spec.fill)
+        .show(ui, ("state", id), rect);
     let cx = rect.center().x;
     let h = content_height(ui, spec);
     let mut y = rect.min.y + 18.0 + ((rect.height() - 36.0 - h) / 2.0).max(0.0);
@@ -432,7 +441,10 @@ pub fn draw(
     y += 30.0;
     if let Extra::Meter(frac) = &spec.extra {
         // the meter sits between the title and the body
-        let r = Rect::from_min_size(Pos2::new(rect.min.x + 22.0, y), egui::vec2(COLUMN, meter::HEIGHT));
+        let r = Rect::from_min_size(
+            Pos2::new(rect.min.x + 22.0, y),
+            egui::vec2(COLUMN, meter::HEIGHT),
+        );
         let grow = meter::grow(ui, ("state-meter", id), false);
         meter::draw(ui, r, *frac, theme::INK_SECONDARY, grow);
         y += meter::HEIGHT + 6.0;
@@ -558,7 +570,10 @@ pub fn draw(
 /// A pill in monospace (12 px) centred on `cx` with its top at `y`.
 fn mono_pill(ui: &Ui, cx: f32, y: f32, label: &str, fill: Color32) {
     let w = text::width(ui, label, &MONO12) + 22.0;
-    let r = Rect::from_min_size(Pos2::new((cx - w / 2.0).round(), y), egui::vec2(w.round(), 24.0));
+    let r = Rect::from_min_size(
+        Pos2::new((cx - w / 2.0).round(), y),
+        egui::vec2(w.round(), 24.0),
+    );
     paint_box(ui, r, fill, theme::BORDER_THIN, theme::RADIUS_PILL, 0.0);
     text::centered(ui, r, label, &MONO12, theme::INK);
     if record::active() {
@@ -577,13 +592,16 @@ fn mono_pill(ui: &Ui, cx: f32, y: f32, label: &str, fill: Color32) {
 /// real condition puts a screen in, when the screen has no empty body to hold it. Returns true
 /// when the card's button was clicked. Not drawn under `--sample`: the boards of the screens
 /// have no such card.
-pub fn notice(ui: &mut Ui, content: Rect, spec: &Spec) -> bool {
+pub fn notice(ui: &mut Ui, content: Rect, spec: &Spec, slot: usize) -> bool {
     let r = Rect::from_min_size(
-        Pos2::new(content.max.x - 24.0 - WIDTH - 4.0, content.max.y - 24.0 - HEIGHT - 4.0),
+        Pos2::new(
+            content.max.x - 24.0 - WIDTH - 4.0 - slot as f32 * (WIDTH + 16.0),
+            content.max.y - 24.0 - HEIGHT - 4.0,
+        ),
         egui::vec2(WIDTH, HEIGHT),
     );
     let mut clicked = false;
-    egui::Area::new(egui::Id::unique(("state-notice", spec.kind as u8)))
+    egui::Area::new(egui::Id::unique(("state-notice", spec.kind as u8, slot)))
         .order(egui::Order::Foreground)
         .fixed_pos(r.min)
         .constrain(false)

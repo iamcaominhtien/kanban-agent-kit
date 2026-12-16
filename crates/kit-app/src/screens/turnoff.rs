@@ -151,6 +151,19 @@ pub fn open(ctx: &Context, st: &mut State, row: Row) {
     st.go(Route::Turnoff);
 }
 
+/// Remember that `row` was turned off and has not been read again (the loaded screen then shows
+/// the "Đã tắt, chờ quét lại" state).
+pub fn mark_off(ctx: &Context, row: &Row, backups: Vec<String>) {
+    ctx.data_mut(|d| {
+        let mut list = d.get_temp::<Vec<Off>>(off_id()).unwrap_or_default();
+        list.push(Off {
+            key: key_of(row),
+            backups,
+        });
+        d.insert_temp(off_id(), list);
+    });
+}
+
 /// The row the dialog is for, when one was chosen.
 pub fn target(ctx: &Context) -> Option<Row> {
     ctx.data(|d| d.get_temp::<Row>(target_id()))
@@ -567,14 +580,7 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
                 .ok()
                 .is_some_and(|pv| !st.is_sample() && edit_of(&pv.files) != edit_of(&p.files));
             let backup = p.backups.first().cloned().unwrap_or_default();
-            ctx.data_mut(|d| {
-                let mut list = d.get_temp::<Vec<Off>>(off_id()).unwrap_or_default();
-                list.push(Off {
-                    key: key_of(row),
-                    backups: p.backups,
-                });
-                d.insert_temp(off_id(), list);
-            });
+            mark_off(ctx, row, p.backups);
             // notes the preview did not already show (a warning only the write prints)
             let fresh: Vec<String> = p
                 .notes

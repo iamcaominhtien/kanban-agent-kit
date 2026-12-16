@@ -463,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn g_then_a_letter_opens_the_palette_and_a_lone_letter_does_not() {
+    fn g_then_a_letter_goes_to_its_screen_and_a_lone_letter_does_not() {
         let mut h = testing::app_harness(Route::Usage);
         h.key_press(egui::Key::O);
         h.run();
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(h.state().state.route, Route::Usage, "G alone does nothing");
         h.key_press(egui::Key::O);
         h.run();
-        assert_eq!(h.state().state.route, Route::Palette);
+        assert_eq!(h.state().state.route, Route::Overview);
     }
 
     #[test]

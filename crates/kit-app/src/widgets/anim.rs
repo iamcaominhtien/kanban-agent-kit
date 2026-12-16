@@ -100,12 +100,7 @@ const fn looping(
 }
 
 /// A single run that ends in the final picture.
-const fn once(
-    class: &'static str,
-    keyframes: &'static str,
-    seconds: f32,
-    delay: f32,
-) -> Anim {
+const fn once(class: &'static str, keyframes: &'static str, seconds: f32, delay: f32) -> Anim {
     Anim {
         class,
         keyframes,
@@ -203,7 +198,10 @@ mod tests {
             screens::overview::RING_DRAW_DELAY_SECONDS
         );
         assert_eq!(secs("nb-live1"), screens::live::FADE_SECONDS);
-        assert_eq!(of("nb-live2").unwrap().delay, screens::live::FADE_DELAY_SECONDS);
+        assert_eq!(
+            of("nb-live2").unwrap().delay,
+            screens::live::FADE_DELAY_SECONDS
+        );
         assert_eq!(secs("nb-rays"), screens::loaded::RAYS_BLINK_SECONDS);
         assert_eq!(secs("fill"), crate::widgets::meter::GROW_SECONDS);
     }
