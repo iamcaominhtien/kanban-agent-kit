@@ -956,10 +956,15 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
     // no tester: its steps are skipped and the review gate asks only for the advisor
     assert!(
         t.contains("steps 4 to 7 and the tester in step 10 are skipped")
-            && t.contains(
-                "In \"Proving the final state was reviewed\" only the advisor condition applies"
-            )
-            && t.contains("one case per criterion on the ticket"),
+            && t.contains("each case's last `--role executor` run, and each applicable edge check's last logged run, came after the last change that touched it")
+            && t.contains("the builder re-runs, with the final hash, every case whose last run is older")
+            && t.contains("one per user scenario listed in the plan's Tests")
+            && t.contains("both the tester re-run and the tester condition there become")
+            && t.contains("or a scenario that states existing behaviour")
+            && t.contains("(on the merge-base commit) and fails")
+            && t.contains("the re-run is the builder's (`--role executor`)")
+            && t.contains("the user's own scenarios word for word")
+            && !t.contains("records one `--role executor` run"),
         "{t}"
     );
     // one advisor review, severe and major findings fixed, the rest listed open
@@ -975,7 +980,9 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
             "very large or very long, unicode (Vietnamese letters, CJK), many rows or items"
         ) && t.contains("a folder or file that is unreadable or read-only")
             && t.contains("each edge kind of section 6 that applies")
-            && t.contains("Check the first three at plan time"),
+            && t.contains("Check the first three at plan time (or when writing the goal, if Phase 1 was skipped)")
+            && t.contains("step 3 runs if it has not run yet")
+            && t.contains("An edge check that a later fix touches is re-run and logged again with the hash"),
         "{t}"
     );
     // the way back to the normal loop, and the gate
@@ -984,7 +991,8 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
             && t.contains("or the advisor rates a finding severe")
             && t.contains("renames or removes a `--json` field")
             && t.contains("(not the version files and changelog the release step writes)")
-            && t.contains("offer the normal loop")
+            && t.contains("Do not plan fast mode, and offer the normal loop (agree its budget with the user first)")
+            && !t.contains("Say so at plan time instead")
             && t.contains(
                 "needs the plan to allow the draft pull request (step 2) and a project with CI"
             ),
