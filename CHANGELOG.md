@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.23.0] - 2026-12-16
+
+### Added
+
+- Add the Insights and AiRun screens ([#33](https://github.com/iamcaominhtien/kanban-agent-kit/pull/33))
+
+  The usage app has an Insights screen (automation, friction, ended cleanly, AI satisfaction and outcome, used vs loaded) and an AI analysis dialog that shows its cost before it runs. AI analysis stays off until you turn it on in Settings.
+
 ## [0.22.0] - 2026-12-16
 
 ### Added
