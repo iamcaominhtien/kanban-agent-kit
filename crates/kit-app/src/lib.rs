@@ -12,6 +12,7 @@ macro_rules! render {
     };
 }
 
+pub mod airun_run;
 pub mod app;
 pub mod cli;
 // reads the board files, so it exists for tests only and is never part of the shipped binary

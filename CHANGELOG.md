@@ -8,9 +8,9 @@ pull requests (see CONTRIBUTING.md).
 
 ### Added
 
-- **agents:** Add a fast mode to kk-ship ([#34](https://github.com/iamcaominhtien/kanban-agent-kit/pull/34))
+- Add the Insights and AiRun screens ([#33](https://github.com/iamcaominhtien/kanban-agent-kit/pull/33))
 
-  The `kk-ship` skill in the `lean-agents` bundle has a fast mode: ask for it ("ship it fast") and it skips the case writer and the tester, keeps one advisor review and CI, and checks a list of edge cases (empty, very long, Unicode, unreadable folder). Reinstall with `kanban-kit install lean-agents --scope user` to get it.
+  The usage app has an Insights screen (automation, friction, ended cleanly, AI satisfaction and outcome, used vs loaded) and an AI analysis dialog that shows its cost before it runs. AI analysis stays off until you turn it on in Settings.
 
 ## [0.22.0] - 2026-12-16
 
