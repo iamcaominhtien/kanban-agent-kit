@@ -82,34 +82,51 @@ impl App {
         }
     }
 
-    /// Handle the keyboard shortcuts: Cmd+K, and G then a letter, open the palette.
+    /// Handle the keyboard shortcuts: Cmd+K opens the palette; `G` then a letter goes to the
+    /// screen of `screens::palette::CHORDS`. While a text box has the keyboard (or the palette is
+    /// open, which is one) typed letters are text, not chords.
     fn keys(&mut self, ui: &Ui) {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.chord_at = None;
         }
-        let (open_palette, g_pressed, any_letter, now) = ui.input(|i| {
+        let typing = ui.ctx().text_edit_focused() || self.state.route == Route::Palette;
+        let (open_palette, g_pressed, letter, now) = ui.input(|i| {
             let plain = !i.modifiers.any();
             let open = i.modifiers.command && i.key_pressed(egui::Key::K);
             let g = plain && i.key_pressed(egui::Key::G);
-            let letter = plain
-                && !g
-                && egui::Key::ALL.iter().any(|k| {
-                    k.name().len() == 1
-                        && k.name().chars().all(|c| c.is_ascii_alphabetic())
-                        && i.key_pressed(*k)
-                });
+            let letter = if plain && !g {
+                egui::Key::ALL
+                    .iter()
+                    .copied()
+                    .find(|k| i.key_pressed(*k) && screens::palette::chord_target(*k).is_some())
+            } else {
+                None
+            };
             (open, g, letter, i.time)
         });
         if open_palette {
             self.state.go(Route::Palette);
             self.chord_at = None;
+        } else if typing {
+            self.chord_at = None;
         } else if g_pressed {
             self.chord_at = Some(now);
-        } else if any_letter {
-            // criterion 7 of T02: `G` then a letter opens the palette placeholder (T12 gives the
-            // letters their destinations)
+        } else if letter.is_none()
+            && !g_pressed
+            && ui.input(|i| {
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+            })
+        {
+            // any other key ends a started chord
+            self.chord_at = None;
+        } else if let Some(key) = letter {
+            // `G` then a letter goes to its screen (the palette lists the same chords)
             if self.chord_at.is_some_and(|t| now - t <= CHORD_SECONDS) {
-                self.state.go(Route::Palette);
+                if let Some(to) = screens::palette::chord_target(key) {
+                    self.state.go(to);
+                }
             }
             self.chord_at = None;
         }
@@ -456,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn g_then_a_letter_opens_the_palette_and_a_lone_letter_does_not() {
+    fn g_then_a_letter_goes_to_its_screen_and_a_lone_letter_does_not() {
         let mut h = testing::app_harness(Route::Usage);
         h.key_press(egui::Key::O);
         h.run();
@@ -470,7 +487,7 @@ mod tests {
         assert_eq!(h.state().state.route, Route::Usage, "G alone does nothing");
         h.key_press(egui::Key::O);
         h.run();
-        assert_eq!(h.state().state.route, Route::Palette);
+        assert_eq!(h.state().state.route, Route::Overview);
     }
 
     #[test]

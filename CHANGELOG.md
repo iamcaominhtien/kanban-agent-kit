@@ -8,9 +8,9 @@ pull requests (see CONTRIBUTING.md).
 
 ### Added
 
-- **agents:** Add a fast mode to kk-ship ([#34](https://github.com/iamcaominhtien/kanban-agent-kit/pull/34))
+- Add the States and Palette screens ([#35](https://github.com/iamcaominhtien/kanban-agent-kit/pull/35))
 
-  The `kk-ship` skill in the `lean-agents` bundle has a fast mode: ask for it ("ship it fast") and it skips the case writer and the tester, keeps one advisor review and CI, and checks a list of edge cases (empty, very long, Unicode, unreadable folder). Reinstall with `kanban-kit install lean-agents --scope user` to get it.
+  The app has a States screen and a command palette (Cmd+K, or `G` then a letter), and shows a card instead of a blank when sessions are missing, a log cannot be read, the start context is over its limit, or a cost is still being worked out.
 
 ## [0.23.0] - 2026-12-16
 

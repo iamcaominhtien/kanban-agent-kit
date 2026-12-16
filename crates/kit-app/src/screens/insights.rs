@@ -10,6 +10,7 @@ use super::usage::{now_iso, Loader, Source};
 use crate::sample::insights::{Ai, Data, Labels, Metric, Used};
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
+use crate::widgets::statecard::{self, Kind, Spec};
 use crate::widgets::{
     aibadge,
     card::Card,
@@ -389,6 +390,29 @@ pub fn invalidate(ctx: &egui::Context) {
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let live = live_for(ui, st);
     draw(ui, st, content, &live.data);
+    if !st.is_sample() {
+        if let Some(spec) = ai_state(&live.data) {
+            if statecard::notice(ui, content, &spec, 0) && spec.kind == Kind::AiOff {
+                st.go(Route::Settings);
+            }
+        }
+    }
+}
+
+/// The state card of the AI estimates: off, or some sessions without a label. `None` when there
+/// is nothing to say (no session, or every session has its label).
+pub fn ai_state(d: &Data) -> Option<Spec> {
+    if d.sessions == 0 {
+        return None;
+    }
+    match d.ai() {
+        Ai::Off => Some(Spec::ai_off()),
+        Ai::NoLabels => Some(Spec::no_labels(d.sessions, d.sessions)),
+        Ai::Labels(l) if l.labelled < d.sessions => {
+            Some(Spec::no_labels(d.sessions - l.labelled, d.sessions))
+        }
+        Ai::Labels(_) => None,
+    }
 }
 
 /// Adds the element to the recording of the screen, when a recording is running.

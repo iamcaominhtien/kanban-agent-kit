@@ -11,6 +11,7 @@ use super::loaded::{fmt_k, fmt_limit};
 use crate::sample::context::{Data, Run};
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
+use crate::widgets::statecard::{self, Spec};
 use crate::widgets::{
     button::{self, Tint},
     card::Card,
@@ -260,6 +261,20 @@ fn checked(mut s: Sel, d: &Data) -> Sel {
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let d = data::data_for(ui, st);
     draw(ui, st, content, &d);
+    // one of the two runs on show is over the limit: the "Vượt giới hạn" state (real data only;
+    // the board of this screen has no such card)
+    if !st.is_sample() {
+        let sel = checked(sel_of(ui.ctx()), &d);
+        let over = [sel.a, sel.b]
+            .into_iter()
+            .flatten()
+            .filter_map(|i| d.run(i))
+            .filter(|r| r.tokens > d.limit)
+            .max_by_key(|r| r.tokens);
+        if let Some(run) = over {
+            statecard::notice(ui, content, &Spec::over_limit(run.tokens, d.limit), 0);
+        }
+    }
 }
 
 /// Records a text the way the board's DOM box has it (`rect` is that box, which can be taller than
