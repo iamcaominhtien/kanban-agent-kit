@@ -942,6 +942,63 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
 }
 
 #[test]
+fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
+    // KAK-41: the tester found about 7 residual defects per ticket, none severe; the advisor
+    // found the severe ones, so fast mode drops the tester and keeps the advisor
+    let sb = sb();
+    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    assert!(
+        t.contains("### Fast mode")
+            && t.contains("never choose it yourself")
+            && t.contains("`Mode: fast`"),
+        "{t}"
+    );
+    // no tester: its steps are skipped and the review gate asks only for the advisor
+    assert!(
+        t.contains("steps 4 to 7 and the tester in step 10 are skipped")
+            && t.contains(
+                "In \"Proving the final state was reviewed\" only the advisor condition applies"
+            )
+            && t.contains("one case per criterion on the ticket"),
+        "{t}"
+    );
+    // one advisor review, severe and major findings fixed, the rest listed open
+    assert!(
+        t.contains("Fix every finding it rates severe or major")
+            && t.contains("is listed as open in the report")
+            && t.contains("asks it to rate every finding severe, major or minor"),
+        "{t}"
+    );
+    // the edge kinds come from what the tester found; one list, in plan section 6
+    assert!(
+        t.contains(
+            "very large or very long, unicode (Vietnamese letters, CJK), many rows or items"
+        ) && t.contains("a folder or file that is unreadable or read-only")
+            && t.contains("each edge kind of section 6 that applies")
+            && t.contains("Check the first three at plan time"),
+        "{t}"
+    );
+    // the way back to the normal loop, and the gate
+    assert!(
+        t.contains("**Back to the normal loop,**")
+            && t.contains("or the advisor rates a finding severe")
+            && t.contains("renames or removes a `--json` field")
+            && t.contains("(not the version files and changelog the release step writes)")
+            && t.contains("offer the normal loop")
+            && t.contains(
+                "needs the plan to allow the draft pull request (step 2) and a project with CI"
+            ),
+        "{t}"
+    );
+    assert!(
+        t.contains("no independent tester run of the criteria or the edge checks"),
+        "{t}"
+    );
+    let pos = |s: &str| t.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    assert!(pos("### Fast mode") < pos("### Rules for every step"));
+}
+
+#[test]
 fn the_ship_skill_cuts_the_time_after_the_build() {
     // KAK-41: eight kk-ship runs spent a median 71 min on checks after the build
     let sb = sb();
@@ -1007,7 +1064,7 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
         "fix it and re-run it yourself (`--role executor`",
         "push it and wait for CI on the new head (step 9)",
         "(except the one case in the last sub-bullet below)",
-        "empty, very large, unicode, a repeated action",
+        "empty, very large or very long, unicode (Vietnamese letters, CJK), many rows or items, a repeated action",
         "run them again if a later fix changes the pull request's title or its Release notes",
     ] {
         assert!(t.contains(phrase), "missing {phrase}");
