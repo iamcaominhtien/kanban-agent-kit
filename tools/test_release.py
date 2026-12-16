@@ -106,5 +106,29 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(re.search(r"(?m)^## \[", changelog))
 
 
+class ReleaseWorkflowTest(unittest.TestCase):
+    """The release must ship the window binary next to the CLI, and prove it starts."""
+
+    wf = (Path(__file__).resolve().parent.parent / ".github/workflows/release.yml").read_text()
+
+    def test_it_builds_the_window_binary_with_the_cli(self):
+        self.assertRegex(self.wf, r"cargo build --release --locked -p kit-cli -p kit-app ")
+
+    def test_both_binaries_go_into_every_archive(self):
+        self.assertIn("app=kanban-kit-app.exe", self.wf)
+        self.assertIn("app=kanban-kit-app ;;", self.wf)
+        self.assertIn('"target/$TARGET/release/$app"', self.wf)
+
+    def test_the_window_binary_must_start_before_the_archive_is_attached(self):
+        smoke = self.wf.index("tools/app_smoke.py")
+        self.assertLess(smoke, self.wf.index("gh release upload"))
+
+    def test_the_npm_tool_wants_what_the_workflow_ships(self):
+        import npm_pack
+
+        for p in npm_pack.PLATFORMS:
+            self.assertIn(p["app"].replace(".exe", ""), self.wf)
+
+
 if __name__ == "__main__":
     unittest.main()
