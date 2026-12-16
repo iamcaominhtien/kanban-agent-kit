@@ -616,3 +616,35 @@ fn airun_no_test_starts_the_app_without_a_headless_flag() {
     assert!(!src.contains("Command::new(env!(\"CARGO_BIN_EXE_kanban-kit-app\")"));
     let _ = airun::MODEL;
 }
+
+#[cfg(unix)]
+#[test]
+fn airun_a_command_that_leaves_a_background_process_does_not_hang_the_run() {
+    let w = World::new();
+    w.opt_in(true);
+    // the command answers and exits, but a background process keeps its stdout open
+    w.claude(&format!("sleep 600 &\n{GOOD}"));
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let list = frame(&mut h);
+    click(&mut h, center(&run_button(&list)));
+    wait_for(&mut h, 20, |_, r| r != Route::AiRun);
+    assert_eq!(route(&h), Route::Insights, "the run ended in time");
+}
+
+#[test]
+fn airun_transcripts_that_vanish_before_the_run_are_said_not_closed_in_silence() {
+    let w = World::new();
+    w.opt_in(true);
+    std::env::set_var(airun_run_env(), w.sb.dir.path().join("never-called"));
+    let mut h = w.harness(Route::Insights);
+    open(&mut h);
+    let list = frame(&mut h);
+    for e in std::fs::read_dir(&w.projects).unwrap().flatten() {
+        std::fs::remove_dir_all(e.path()).unwrap();
+    }
+    click(&mut h, center(&run_button(&list)));
+    // the data is read again on Run: with no transcript left there is nothing to send
+    h.run_steps(10);
+    assert_eq!(w.labels().by_session.len(), 0);
+}

@@ -142,6 +142,8 @@ fn call(prog: &str, prompt: &str, model: &str, cancel: &AtomicBool) -> Result<St
             }
         }
     };
+    // anything the command left behind in its group is stopped, so the pipe closes and the read ends
+    kill_tree(&mut child);
     let text = reader.join().unwrap_or_default();
     if status.success() {
         Ok(text)
@@ -221,6 +223,12 @@ pub fn start(
         }
         let cancelled = r.cancel.load(Ordering::SeqCst);
         set(&|p| {
+            if p.error.is_none() && p.done == 0 && p.failed == 0 && p.skipped > 0 {
+                p.error = Some(
+                    "Không đọc được bản ghi của các phiên cần gắn nhãn (file đã bị xóa hay đổi quyền?). Chưa gọi claude lần nào."
+                        .to_string(),
+                );
+            }
             if p.error.is_none() && p.failed > 0 {
                 p.error = Some(UNREADABLE.to_string());
             }
