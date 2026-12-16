@@ -3,10 +3,11 @@
 
     npm_pack.py build VERSION ASSETS_DIR OUT_DIR
 
-One package per platform (`kanban-kit-darwin-arm64`, ...) holds the binary and says which os
-and cpu it runs on; the main package `kanban-kit` holds the launcher and lists them all as
+One package per platform (`kanban-kit-darwin-arm64`, ...) holds both binaries (`kanban-kit` and
+the usage window `kanban-kit-app`, side by side in `bin/`, where `kanban-kit app` looks for it)
+and says which os and cpu it runs on; the main package `kanban-kit` holds the launcher and lists them all as
 optional dependencies, so npm installs only the one that fits. Every archive is checked
-against its `.sha256` before the binary is taken out of it.
+against its `.sha256` before the binaries are taken out of it.
 """
 
 import hashlib
@@ -26,10 +27,10 @@ DESCRIPTION = (
 )
 
 PLATFORMS = [
-    {"target": "aarch64-apple-darwin", "os": "darwin", "cpu": "arm64", "exe": "kanban-kit", "archive": "tar.gz"},
-    {"target": "x86_64-apple-darwin", "os": "darwin", "cpu": "x64", "exe": "kanban-kit", "archive": "tar.gz"},
-    {"target": "x86_64-unknown-linux-gnu", "os": "linux", "cpu": "x64", "exe": "kanban-kit", "archive": "tar.gz"},
-    {"target": "x86_64-pc-windows-msvc", "os": "win32", "cpu": "x64", "exe": "kanban-kit.exe", "archive": "zip"},
+    {"target": "aarch64-apple-darwin", "os": "darwin", "cpu": "arm64", "exe": "kanban-kit", "app": "kanban-kit-app", "archive": "tar.gz"},
+    {"target": "x86_64-apple-darwin", "os": "darwin", "cpu": "x64", "exe": "kanban-kit", "app": "kanban-kit-app", "archive": "tar.gz"},
+    {"target": "x86_64-unknown-linux-gnu", "os": "linux", "cpu": "x64", "exe": "kanban-kit", "app": "kanban-kit-app", "archive": "tar.gz"},
+    {"target": "x86_64-pc-windows-msvc", "os": "win32", "cpu": "x64", "exe": "kanban-kit.exe", "app": "kanban-kit-app.exe", "archive": "zip"},
 ]
 # npm refused `kanban-kit-win32-x64` as spam, so the Windows package is named `windows`; the
 # launcher maps Node's `win32` to it.
@@ -42,7 +43,8 @@ class PackError(Exception):
     pass
 
 
-def _binary(p, version, assets):
+def _binaries(p, version, assets):
+    """The two binaries of a platform, as {file name: bytes}, taken from its checked archive."""
     name = f"kanban-kit-v{version}-{p['target']}"
     file = assets / f"{name}.{p['archive']}"
     sums = assets / f"{file.name}.sha256"
@@ -53,18 +55,22 @@ def _binary(p, version, assets):
     blob = file.read_bytes()
     if hashlib.sha256(blob).hexdigest() != want:
         raise PackError(f"{file.name} does not match its checksum")
-    member = f"{name}/{p['exe']}"
-    try:
-        if p["archive"] == "zip":
-            with zipfile.ZipFile(io.BytesIO(blob)) as z:
-                return z.read(member)
-        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
-            f = t.extractfile(member)
-            if f is None:
-                raise KeyError(member)
-            return f.read()
-    except KeyError:
-        raise PackError(f"{file.name} has no {member}") from None
+    found = {}
+    for exe in (p["exe"], p["app"]):
+        member = f"{name}/{exe}"
+        try:
+            if p["archive"] == "zip":
+                with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                    found[exe] = z.read(member)
+            else:
+                with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
+                    f = t.extractfile(member)
+                    if f is None:
+                        raise KeyError(member)
+                    found[exe] = f.read()
+        except KeyError:
+            raise PackError(f"{file.name} has no {member}") from None
+    return found
 
 
 def _write_json(path, data):
@@ -79,18 +85,19 @@ def build(version, assets, out, root):
     if out.exists():
         shutil.rmtree(out)
     for p in PLATFORMS:
-        data = _binary(p, version, assets)
+        found = _binaries(p, version, assets)
         d = out / p["package"]
         (d / "bin").mkdir(parents=True)
-        exe = d / "bin" / p["exe"]
-        exe.write_bytes(data)
-        exe.chmod(0o755)
+        for name, data in found.items():
+            exe = d / "bin" / name
+            exe.write_bytes(data)
+            exe.chmod(0o755)
         _write_json(
             d / "package.json",
             {
                 "name": p["package"],
                 "version": version,
-                "description": f"The kanban-kit binary for {p['os']} {p['cpu']}. Install `kanban-kit`, not this.",
+                "description": f"The kanban-kit and kanban-kit-app binaries for {p['os']} {p['cpu']}. Install `kanban-kit`, not this.",
                 "license": "MIT",
                 "repository": {"type": "git", "url": f"git+{REPO}.git"},
                 "os": [p["os"]],
