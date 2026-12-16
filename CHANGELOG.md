@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.24.0] - 2026-12-16
+
+### Added
+
+- **agents:** Add a fast mode to kk-ship ([#34](https://github.com/iamcaominhtien/kanban-agent-kit/pull/34))
+
+  The `kk-ship` skill in the `lean-agents` bundle has a fast mode: ask for it ("ship it fast") and it skips the case writer and the tester, keeps one advisor review and CI, and checks a list of edge cases (empty, very long, Unicode, unreadable folder). Reinstall with `kanban-kit install lean-agents --scope user` to get it.
+
 ## [0.23.0] - 2026-12-16
 
 ### Added
