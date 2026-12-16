@@ -10,6 +10,7 @@ use super::turnoff;
 use crate::sample::loaded::{Data, Row};
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
+use crate::widgets::statecard::{self, Spec};
 use crate::widgets::{
     button::{self, Tint},
     card::Card,
@@ -256,6 +257,22 @@ pub fn bulb(ui: &Ui, rect: Rect) {
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let data = data::data_for(ui, st);
     draw(ui, st, content, &data);
+    // an item was turned off and the list has not been read again: the "Đã tắt, chờ quét lại" state
+    if !st.is_sample() {
+        let ctx = ui.ctx().clone();
+        let offs: Vec<&Row> = data
+            .rows
+            .iter()
+            .filter(|r| turnoff::is_off(&ctx, r))
+            .collect();
+        if !offs.is_empty() {
+            let saved: u64 = offs.iter().filter_map(|r| r.tokens).sum();
+            let expected = data
+                .start_tokens
+                .map_or_else(|| "chưa đo".to_string(), |t| fmt_k(t.saturating_sub(saved)));
+            statecard::notice(ui, content, &Spec::turned_off(&expected), 0);
+        }
+    }
 }
 
 /// Draws the title, the tiles and the list from the given data, without reading any folder.

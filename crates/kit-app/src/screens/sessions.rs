@@ -9,6 +9,7 @@
 use crate::sample::sessions::Data as SampleData;
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
+use crate::widgets::statecard::Spec;
 use crate::widgets::{
     button,
     card::Card,
@@ -1521,13 +1522,20 @@ fn no_match(ui: &mut Ui, st: &mut State, inner: Rect, shown_of: usize) {
         &theme::T_H3,
         theme::INK,
     );
-    let what = match &st.filters.project {
-        Some(p) => format!(
-            "{} có {shown_of} phiên, không phiên nào khớp bộ lọc.",
-            short_project(p)
-        ),
-        None => format!("{shown_of} phiên, không phiên nào khớp bộ lọc."),
+    // the words of the States card: the project, how many sessions it has, the filter that hides them
+    let chips = &st.filters.sessions_chips;
+    let filter = if chips.get(2) == Some(&true) {
+        "Lỗi"
+    } else if chips.get(1) == Some(&true) {
+        "Đang chạy"
+    } else {
+        "sandbox"
     };
+    let project = match &st.filters.project {
+        Some(p) => short_project(p),
+        None => "Tất cả dự án".to_string(),
+    };
+    let what = Spec::filter_hides_all(&project, shown_of, filter).body;
     let ww = text::width(ui, &what, &theme::T_BODY_SM);
     text::left(
         ui,

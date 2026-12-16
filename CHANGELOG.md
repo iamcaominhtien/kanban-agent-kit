@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.24.0] - 2026-12-16
+
+### Added
+
+- Add the States and Palette screens ([#35](https://github.com/iamcaominhtien/kanban-agent-kit/pull/35))
+
+  The app has a States screen and a command palette (Cmd+K, or `G` then a letter), and shows a card instead of a blank when sessions are missing, a log cannot be read, the start context is over its limit, or a cost is still being worked out.
+
 ## [0.23.0] - 2026-12-16
 
 ### Added

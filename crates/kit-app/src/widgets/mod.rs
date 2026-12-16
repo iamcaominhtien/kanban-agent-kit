@@ -3,6 +3,7 @@
 //! the tokens of `theme`, and records an `Element` (see `record`) when a test or `--shot` asks.
 
 pub mod aibadge;
+pub mod anim;
 pub mod button;
 pub mod card;
 pub mod chips;
@@ -18,6 +19,7 @@ pub mod pillbtn;
 pub mod record;
 pub mod ring;
 pub mod row;
+pub mod statecard;
 pub mod switch;
 pub mod table;
 pub mod tag;
