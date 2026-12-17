@@ -561,10 +561,12 @@ impl Reader<'_> {
                 .unwrap_or_else(|| "unknown".to_string());
             // the size of the last request is what the parent's task notice reports as tokens
             let g = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
-            self.agent.last_request_tokens = g("input_tokens")
-                + g("output_tokens")
-                + g("cache_read_input_tokens")
-                + g("cache_creation_input_tokens");
+            if model != "<synthetic>" {
+                self.agent.last_request_tokens = g("input_tokens")
+                    + g("output_tokens")
+                    + g("cache_read_input_tokens")
+                    + g("cache_creation_input_tokens");
+            }
             // a message is written once per content block: count its usage once
             let first_time = id.is_empty() || self.seen_msg.insert(id, model.clone()).is_none();
             if first_time && model != "<synthetic>" {
@@ -1049,15 +1051,7 @@ fn read_file(
                     Level::Debug,
                     "corrupt",
                     &clip(line, 500),
-                    Some(format!(
-                        "line {} is not JSON{}",
-                        n + 1,
-                        if last && !ends_with_newline {
-                            " (cut off)"
-                        } else {
-                            ""
-                        }
-                    )),
+                    Some(format!("line {} is not JSON{}", n + 1, "")),
                     "dòng không đọc được; việc đọc vẫn tiếp tục",
                 );
             }

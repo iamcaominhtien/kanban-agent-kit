@@ -547,8 +547,11 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         (view.head.cost.clone(), theme::BG_SURFACE),
         (view.head.agents.clone(), theme::LAVENDER_SOFT),
     ];
-    if let Some(l) = &view.head.lines {
-        items.push((l.clone(), theme::BG_SURFACE));
+    match &view.head.lines {
+        Some(l) => items.push((l.clone(), theme::BG_SURFACE)),
+        // this Claude Code version did not record the line counts: say so, not nothing
+        None if !view.sample => items.push(("lines: not recorded".to_string(), theme::BG_MUTED)),
+        None => {}
     }
     for (label, fill) in items.iter().rev() {
         right = pill32(ui, right, title.min.y + 3.0, label, *fill) - 12.0;

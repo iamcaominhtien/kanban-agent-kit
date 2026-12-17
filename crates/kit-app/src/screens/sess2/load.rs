@@ -1,8 +1,4 @@
-//! Reads a session off the UI thread. The first frame that needs a session starts a thread that
-//! reads the transcript and its subagent files; every later frame only looks at the slot the thread
-//! writes (progress, then the finished log), so a 20 MB transcript never blocks a frame. A log whose
-//! file grew is read again in the background while the old one stays on screen; only a few logs are
-//! kept in memory.
+//! Reads a session off the UI thread, again when its files grow; only a few logs stay in memory.
 
 use egui::{Context, Id};
 use kit_usage::session_log::{self, Progress, SessionLog};
@@ -57,13 +53,35 @@ struct Cell {
     busy: bool,
     /// When the last read began.
     started: Instant,
+    /// When the files were last looked at.
+    checked: Instant,
 }
 
-/// The size and write time of `p`.
-fn stamp_of(p: &Path) -> Stamp {
-    std::fs::metadata(p)
-        .map(|m| (m.len(), m.modified().ok()))
-        .unwrap_or((0, None))
+/// The size and newest write time of the main transcript and its subagent files together.
+fn stamp_of(main: &Path) -> Stamp {
+    let mut len = 0u64;
+    let mut newest: Option<SystemTime> = None;
+    let mut add = |p: &Path| {
+        if let Ok(m) = std::fs::metadata(p) {
+            len += m.len();
+            newest = newest.max(m.modified().ok());
+        }
+    };
+    add(main);
+    if let Ok(rd) = std::fs::read_dir(main.with_extension("").join("subagents")) {
+        for e in rd.flatten() {
+            add(&e.path());
+        }
+    }
+    (len, newest)
+}
+
+/// Whether a stamp is of files written in the last two minutes (a session that is still going).
+fn is_live(stamp: &Stamp) -> bool {
+    stamp
+        .1
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|d| d < Duration::from_secs(120))
 }
 
 /// Starts a read of `path` on a thread; the result lands in `cell`.
@@ -86,9 +104,13 @@ fn spawn(cell: Arc<Mutex<Cell>>, ctx: Context, path: PathBuf, delay_ms: u64) {
                 ctx2.request_repaint();
             })
         }));
-        let log = read.unwrap_or_default();
         if let Ok(mut g) = cell.lock() {
-            g.slot = Slot::Ready(Arc::new(log));
+            // a panic keeps the log on screen when there is one
+            match (read, &g.slot) {
+                (Ok(log), _) => g.slot = Slot::Ready(Arc::new(log)),
+                (Err(_), Slot::Ready(_)) => {}
+                (Err(_), _) => g.slot = Slot::Ready(Arc::new(SessionLog::default())),
+            }
             g.busy = false;
         }
         ctx.request_repaint();
@@ -99,16 +121,16 @@ fn spawn(cell: Arc<Mutex<Cell>>, ctx: Context, path: PathBuf, delay_ms: u64) {
 pub fn request(ctx: &Context, main: &Path, delay_ms: u64) -> Slot {
     let id = Id::unique(("sess2-load", main.to_path_buf()));
     let lru = Id::unique("sess2-load-lru");
-    let now = stamp_of(main);
     let cell: Arc<Mutex<Cell>> = match ctx.data(|d| d.get_temp::<Arc<Mutex<Cell>>>(id)) {
         Some(c) => c,
         None => {
             let total = session_log::count_files(main);
             let cell = Arc::new(Mutex::new(Cell {
                 slot: Slot::Loading(Progress { done: 0, total }),
-                stamp: now,
+                stamp: stamp_of(main),
                 busy: true,
                 started: Instant::now(),
+                checked: Instant::now(),
             }));
             ctx.data_mut(|d| {
                 d.insert_temp(id, cell.clone());
@@ -125,18 +147,71 @@ pub fn request(ctx: &Context, main: &Path, delay_ms: u64) -> Slot {
             cell
         }
     };
+    // the log in use is the last one to go
+    ctx.data_mut(|d| {
+        if let Some(mut paths) = d.get_temp::<Vec<PathBuf>>(lru) {
+            if paths.last().map(PathBuf::as_path) != Some(main) {
+                paths.retain(|p| p != main);
+                paths.push(main.to_path_buf());
+                d.insert_temp(lru, paths);
+            }
+        }
+    });
     let Ok(mut g) = cell.lock() else {
         return Slot::Loading(Progress::default());
     };
-    // the file grew or changed: read it again in the background, the old log stays until then
-    if !g.busy && g.stamp != now && g.started.elapsed() >= REREAD_EVERY {
-        g.busy = true;
-        g.stamp = now;
-        g.started = Instant::now();
-        spawn(cell.clone(), ctx.clone(), main.to_path_buf(), 0);
+    // the files grew or changed: read again in the background, the old log stays until then
+    let mut live = false;
+    if !g.busy && g.checked.elapsed() >= Duration::from_secs(1) {
+        g.checked = Instant::now();
+        let now = stamp_of(main);
+        live = is_live(&now);
+        if now != g.stamp && g.started.elapsed() >= REREAD_EVERY {
+            g.busy = true;
+            g.stamp = now;
+            g.started = Instant::now();
+            spawn(cell.clone(), ctx.clone(), main.to_path_buf(), 0);
+        }
     }
+    live |= is_live(&g.stamp);
     if matches!(g.slot, Slot::Loading(_)) || g.busy {
         ctx.request_repaint_after(Duration::from_millis(50));
+    } else if live {
+        // no input may come while the user reads a session that is still being written
+        ctx.request_repaint_after(Duration::from_secs(1));
     }
     g.slot.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stamp_changes_when_only_a_subagent_file_grows_and_a_fresh_one_is_live() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("s.jsonl");
+        std::fs::write(&main, "{}\n").unwrap();
+        let sub = d.path().join("s/subagents");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("agent-a1.jsonl"), "{}\n").unwrap();
+        let before = stamp_of(&main);
+        assert!(
+            is_live(&before),
+            "files written a moment ago are a session in progress"
+        );
+        std::fs::write(sub.join("agent-a1.jsonl"), "{}\n{}\n").unwrap();
+        assert_ne!(stamp_of(&main), before, "a grown subagent file is a change");
+        // files written an hour ago are not live
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        for f in [main.clone(), sub.join("agent-a1.jsonl")] {
+            std::fs::File::options()
+                .write(true)
+                .open(f)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        assert!(!is_live(&stamp_of(&main)));
+    }
 }

@@ -37,13 +37,24 @@ const CJK_CANDIDATES: [&str; 11] = [
 /// The family name of the system CJK fallback in the font set.
 const CJK_KEY: &str = "cjk-fallback";
 
+/// Whether the bytes start like a TrueType, OpenType or collection file.
+fn looks_like_font(b: &[u8]) -> bool {
+    b.len() > 1_000_000
+        && (b.starts_with(b"ttcf")
+            || b.starts_with(&[0, 1, 0, 0])
+            || b.starts_with(b"OTTO")
+            || b.starts_with(b"true"))
+}
+
 /// The bytes of the first system CJK font that can be read, read once per run.
 fn cjk_font() -> Option<Arc<Vec<u8>>> {
     static FONT: std::sync::OnceLock<Option<Arc<Vec<u8>>>> = std::sync::OnceLock::new();
     FONT.get_or_init(|| {
         CJK_CANDIDATES
             .iter()
-            .find_map(|p| std::fs::read(p).ok())
+            .filter_map(|p| std::fs::read(p).ok())
+            // a file egui cannot parse would panic at startup: take the first that looks like a font
+            .find(|b| looks_like_font(b))
             .map(Arc::new)
     })
     .clone()
@@ -78,7 +89,7 @@ pub fn definitions() -> FontDefinitions {
     if let Some(bytes) = cjk_font() {
         fonts.font_data.insert(
             CJK_KEY.to_string(),
-            Arc::new(FontData::from_owned(bytes.as_ref().clone())),
+            Arc::new(FontData::from_blob(bytes.clone(), 0)),
         );
         for list in fonts.families.values_mut() {
             list.push(CJK_KEY.to_string());

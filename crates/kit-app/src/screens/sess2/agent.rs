@@ -50,11 +50,7 @@ fn tile(ui: &mut Ui, rect: Rect, id: usize, fill: Color32, label: &str, big: &st
 pub fn draw(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize, pu: &mut PageUi) {
     let a = view.log.agents[ai].clone();
     // a very long name (200 characters) must not push the pills off the window
-    let name: String = if a.name.chars().count() > TITLE_CHARS {
-        a.name.chars().take(TITLE_CHARS).collect::<String>() + "…"
-    } else {
-        a.name.clone()
-    };
+    let name = cut_title(&a.name);
     // the title and its pills
     crumb(ui, st, p, view, ai);
     let title = header::draw(ui, egui::pos2(p.x0, p.cy + 57.0), &name, None);
@@ -627,8 +623,26 @@ fn used(ui: &mut Ui, card: Rect, view: &View, ai: usize) {
     }
 }
 
-/// Characters of an agent name that the page title shows.
-const TITLE_CHARS: usize = 24;
+/// Width in narrow letters that the page title shows of an agent name (a CJK letter counts two).
+const TITLE_CHARS: usize = 26;
+
+/// The agent name as the page title shows it: cut to `TITLE_CHARS` narrow letters, then `…`.
+fn cut_title(name: &str) -> String {
+    let mut used = 0usize;
+    let mut out = String::new();
+    for c in name.chars() {
+        used += if c.is_ascii() || (c as u32) < 0x2E80 {
+            1
+        } else {
+            2
+        };
+        if used > TITLE_CHARS {
+            return out + "…";
+        }
+        out.push(c);
+    }
+    out
+}
 
 /// The breadcrumb of the Agent page: `← Lịch sử phiên / bb4592 / kk-advisor`; the first two are links.
 fn crumb(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize) {
@@ -718,5 +732,16 @@ fn crumb(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize) {
         }
     } else if id_link.clicked() {
         st.go(crate::state::Route::Session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_title_counts_a_cjk_letter_as_two_narrow_ones() {
+        assert_eq!(super::cut_title("kk-advisor"), "kk-advisor");
+        assert_eq!(super::cut_title(&"ê".repeat(200)).chars().count(), 27);
+        // 13 CJK letters fill the 26 narrow places; the rest is cut
+        assert_eq!(super::cut_title(&"検".repeat(20)).chars().count(), 14);
     }
 }

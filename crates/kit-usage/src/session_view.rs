@@ -220,7 +220,12 @@ fn term_matches(log: &SessionLog, e: &Event, k: Key, v: &str) -> bool {
         Key::Kind => eq(&e.kind),
         Key::Tool => e.tool.as_deref().is_some_and(eq),
         Key::Skill => e.skill.as_deref().is_some_and(eq),
-        Key::Mcp => e.mcp.as_deref().is_some_and(eq) || e.tool.as_deref().is_some_and(eq),
+        Key::Mcp => {
+            e.mcp.as_deref().is_some_and(eq)
+                || e.tool
+                    .as_deref()
+                    .is_some_and(|t| t.starts_with("mcp__") && eq(t))
+        }
     }
 }
 

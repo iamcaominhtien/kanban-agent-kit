@@ -593,11 +593,16 @@ fn no_subagents_box(ui: &Ui, rect: Rect, session: (i64, i64)) {
 
 /// The label of a Token tick: whole millions as `2M`, half and tenth ones as `0.5M`.
 pub fn tick_label(t: u64) -> String {
-    if t.is_multiple_of(1_000_000) {
+    if t >= 1_000_000 && t.is_multiple_of(1_000_000) {
         format!("{}M", t / 1_000_000)
-    } else {
+    } else if t >= 100_000 {
         let s = format!("{:.2}", t as f64 / 1e6);
         format!("{}M", s.trim_end_matches('0').trim_end_matches('.'))
+    } else if t >= 1_000 {
+        let s = format!("{:.1}", t as f64 / 1e3);
+        format!("{}k", s.trim_end_matches('0').trim_end_matches('.'))
+    } else {
+        t.to_string()
     }
 }
 
@@ -1038,9 +1043,16 @@ mod tests {
         assert_eq!(tick_label(1_000_000), "1M");
         assert_eq!(tick_label(250_000), "0.25M");
         assert_eq!(tick_label(20_000_000), "20M");
-        for max in [850_000u64, 1_200_000, 2_000_000, 7_500_000] {
+        assert_eq!(tick_label(5_000), "5k");
+        assert_eq!(tick_label(1_500), "1.5k");
+        for max in [3_000u64, 9_000, 850_000, 1_200_000, 2_000_000, 7_500_000] {
             for t in kit_usage::session_view::token_ticks(max) {
+                assert!(
+                    !tick_label(t).starts_with('0') || tick_label(t).starts_with("0."),
+                    "max {max} tick {t}"
+                );
                 assert_ne!(tick_label(t), "0M", "max {max} tick {t}");
+                assert_ne!(tick_label(t), "0.01M", "max {max} tick {t}");
             }
         }
     }
