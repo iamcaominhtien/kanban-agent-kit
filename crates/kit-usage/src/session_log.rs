@@ -1559,6 +1559,40 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_byte_transcript_and_an_empty_subagents_folder_give_an_empty_main() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("s.jsonl");
+        std::fs::write(&main, "").unwrap();
+        std::fs::create_dir_all(d.path().join("s/subagents")).unwrap();
+        let log = load(&main, &mut |_| {});
+        assert_eq!(log.agents.len(), 1);
+        assert!(log.events.is_empty());
+        assert_eq!(log.agents[0].state, AgentState::Done);
+        assert_eq!(log.total_cost(), None, "no usage is not a cost of 0");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subagent_file_and_an_unreadable_transcript_are_listed_not_fatal() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let main = session_with_subs(d.path());
+        let f = d.path().join("sess1/subagents/agent-aa11.jsonl");
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // a process that may read it anyway (root) cannot show the case
+        if std::fs::read(&f).is_ok() {
+            return;
+        }
+        let log = load(&main, &mut |_| {});
+        assert_eq!(log.agents[1].state, AgentState::Missing);
+        assert!(log.agents.len() >= 2 && log.has_main);
+        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let log = load(&main, &mut |_| {});
+        assert!(!log.has_main);
+        assert_eq!(log.agents[0].state, AgentState::Missing);
+    }
+
+    #[test]
     fn a_background_command_notification_is_not_an_agent() {
         let d = tempfile::tempdir().unwrap();
         let main = d.path().join("s.jsonl");
