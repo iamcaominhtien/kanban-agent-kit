@@ -264,7 +264,7 @@ def parse_region(text):
 def run(name, shot_dir, regions=(), design=DESIGN, out=print):
     """Print the lines and return the exit code."""
     if name not in SCREENS:
-        raise UsageError(f"unknown screen {name!r}; the 14 names are: {', '.join(SCREENS)}")
+        raise UsageError(f"unknown screen {name!r}; the {len(SCREENS)} names are: {', '.join(SCREENS)}")
     bad = check_manifest(design)
     if bad:
         raise UsageError("board files differ from MANIFEST.sha256: " + ", ".join(bad))

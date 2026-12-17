@@ -1038,7 +1038,9 @@ fn read_file(
             Err(_) => {
                 let last = n + 1 == lines.len();
                 if last && !ends_with_newline {
+                    // a line being written right now: wait for its end, it is not a corrupt line
                     cut = true;
+                    continue;
                 }
                 r.corrupt += 1;
                 let ts = r.last_ts;
@@ -1050,7 +1052,11 @@ fn read_file(
                     Some(format!(
                         "line {} is not JSON{}",
                         n + 1,
-                        if cut && last { " (cut off)" } else { "" }
+                        if last && !ends_with_newline {
+                            " (cut off)"
+                        } else {
+                            ""
+                        }
                     )),
                     "dòng không đọc được; việc đọc vẫn tiếp tục",
                 );
@@ -1166,6 +1172,7 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
                 // the parent has sent no completion notice for it
                 let live = m.finished == Some(false)
                     || (m.finished.is_none()
+                        && log.has_main
                         && recently_written(jsonl)
                         && !notices.iter().any(|(t, _)| t == id));
                 a.state = if live {
@@ -1750,6 +1757,45 @@ mod tests {
             log.events.iter().all(|e| e.ts >= 1_700_000_000_000),
             "{:?}",
             log.events.iter().map(|e| e.ts).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_half_written_last_line_waits_and_is_not_counted_as_a_corrupt_line() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.jsonl");
+        let a = tool_use("t1", "Read", "{}", "2026-12-16T10:00:00Z");
+        std::fs::write(&p, format!("{a}\n{{\"type\":\"assistant\",\"timest")).unwrap();
+        let log = load(&p, &mut |_| {});
+        assert_eq!(log.corrupt_lines, 0);
+        assert!(log.events.iter().all(|e| e.kind != "corrupt"));
+        assert_eq!(log.agents[0].state, AgentState::CutOff);
+        // the same bytes with the line finished and broken are a corrupt line
+        std::fs::write(&p, format!("{a}\n{{\"type\":\"assistant\",\"timest\n")).unwrap();
+        let log = load(&p, &mut |_| {});
+        assert_eq!(log.corrupt_lines, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn without_a_readable_main_a_fresh_subagent_file_is_not_called_running() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let main = session_with_subs(d.path());
+        let meta = d.path().join("sess1/subagents/agent-aa11.meta.json");
+        std::fs::write(&meta, r#"{"agentType":"x"}"#).unwrap();
+        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&main).is_ok() {
+            return;
+        }
+        let log = load(&main, &mut |_| {});
+        assert!(!log.has_main);
+        assert!(
+            log.agents
+                .iter()
+                .skip(1)
+                .all(|a| a.state != AgentState::Running),
+            "no notices can be read, so no agent is judged by its file time"
         );
     }
 

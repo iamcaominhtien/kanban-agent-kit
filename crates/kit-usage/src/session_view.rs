@@ -220,7 +220,7 @@ fn term_matches(log: &SessionLog, e: &Event, k: Key, v: &str) -> bool {
         Key::Kind => eq(&e.kind),
         Key::Tool => e.tool.as_deref().is_some_and(eq),
         Key::Skill => e.skill.as_deref().is_some_and(eq),
-        Key::Mcp => e.mcp.as_deref().is_some_and(eq),
+        Key::Mcp => e.mcp.as_deref().is_some_and(eq) || e.tool.as_deref().is_some_and(eq),
     }
 }
 
@@ -699,6 +699,25 @@ mod tests {
         }
         let f = Filter {
             query: parse("không có").unwrap(),
+            ..Default::default()
+        };
+        assert!(apply(&log, &f).is_empty());
+    }
+
+    #[test]
+    fn the_mcp_key_takes_a_server_or_the_full_tool_name_the_tools_card_shows() {
+        let (_d, log) = log_of(&[
+            r#"{"type":"assistant","uuid":"a1","timestamp":"2026-12-16T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-5-5","content":[{"type":"tool_use","id":"t1","name":"mcp__kanban__ticket","input":{}}]}}"#.to_string(),
+        ]);
+        for v in ["kanban", "mcp__kanban__ticket"] {
+            let f = Filter {
+                query: parse(&format!("mcp:{v}")).unwrap(),
+                ..Default::default()
+            };
+            assert_eq!(apply(&log, &f).len(), 1, "mcp:{v}");
+        }
+        let f = Filter {
+            query: parse("mcp:other").unwrap(),
             ..Default::default()
         };
         assert!(apply(&log, &f).is_empty());

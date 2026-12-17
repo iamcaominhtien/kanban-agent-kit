@@ -7,7 +7,7 @@ use super::sessions::{self, silent, style, wrapped, CostCell, Page, Status};
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
 use crate::widgets::glyph;
-use crate::widgets::statecard::{self, Spec};
+use crate::widgets::statecard::Spec;
 use crate::widgets::{
     button,
     card::Card,
@@ -475,13 +475,8 @@ pub fn axis_ticks(minutes: f32) -> Vec<(f32, String)> {
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let o = detail(ui.ctx(), st);
     show_outcome(ui, st, content, &o);
-    // the states this session is in, as cards over the page (real data only; the board of this
-    // screen has none of them)
-    if let (Outcome::Found(d), false) = (&o, st.is_sample()) {
-        for (i, spec) in notices(d).iter().enumerate() {
-            statecard::notice(ui, content, spec, i);
-        }
-    }
+    // the state cards (pending cost, hook failed, no line counts) no longer cover the log: the header
+    // pills say "đang tính" / "not recorded" and a failed hook is an error row of the log
 }
 
 /// The state cards that apply to a session: its cost is still being worked out, the Claude Code

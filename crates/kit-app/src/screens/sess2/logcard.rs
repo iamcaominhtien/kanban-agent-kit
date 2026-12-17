@@ -964,7 +964,7 @@ fn rows_view(
         }
         y += h;
     }
-    let _ = drawn;
+    pu.drawn = drawn;
     ui.set_clip_rect(old_clip);
     // the scroll bar
     if max_scroll > 0.0 {
@@ -1566,7 +1566,7 @@ fn caption_base(
             kit::num(a as u64),
             kit::num(b as u64),
             kit::num(c.result as u64),
-            40
+            if view.sample { 40 } else { pu.drawn.max(1) }
         ));
     }
     if let Some(a) = agent_page {

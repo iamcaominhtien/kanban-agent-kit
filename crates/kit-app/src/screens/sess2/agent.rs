@@ -396,6 +396,15 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
     let x1 = card.max.x - 44.7;
     let w = x1 - x0;
     let (s, e) = a.span.unwrap_or((0, 1));
+    // an agent with no events has no times: a dash, not 00:00:00
+    let has_span = a.span.is_some();
+    let clock = |t: i64| {
+        if has_span {
+            kit::clock(t)
+        } else {
+            "–".to_string()
+        }
+    };
     let e = if running { e.max(view.now_ms) } else { e };
     let span = (e - s).max(1) as f32;
     for (i, l) in labels.iter().enumerate() {
@@ -443,12 +452,12 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
         ui,
         r(x0 - 0.4, ly, 52.8, 24.0),
         egui::pos2(x0, ly),
-        &kit::clock(s),
+        &clock(s),
         &M11,
         theme::INK,
     );
     let mid_t = s + (e - s) / 2;
-    let mid = kit::clock(if e - s >= 300_000 {
+    let mid = clock(if e - s >= 300_000 {
         (mid_t + 30_000) / 60_000 * 60_000
     } else {
         mid_t
@@ -462,9 +471,9 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
         theme::INK,
     );
     let endl = if running {
-        format!("nay {}", kit::clock(e))
+        format!("nay {}", clock(e))
     } else {
-        kit::clock(e)
+        clock(e)
     };
     let ew = if running { 79.2 } else { 52.8 };
     kit::in_box(

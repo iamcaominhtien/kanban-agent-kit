@@ -571,6 +571,47 @@ fn a_session_that_grows_while_the_page_is_open_is_read_again() {
 }
 
 #[test]
+fn the_debug_footer_counts_the_rows_that_are_really_laid_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("-foot");
+    std::fs::create_dir_all(&proj).unwrap();
+    let lines: Vec<String> = (0..300u32)
+        .map(|n| format!(r#"{{"type":"user","uuid":"u{n}","timestamp":"2026-10-01T08:{:02}:{:02}.000Z","message":{{"role":"user","content":"hàng {n}"}}}}"#, n / 60, n % 60))
+        .collect();
+    std::fs::write(
+        proj.join("5b1c0de0-0000-4000-8000-0000000000ff.jsonl"),
+        lines.join("\n") + "\n",
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let sw = l
+        .iter()
+        .find(|e| e.kind == "switch")
+        .expect("the debug switch")
+        .clone();
+    testing::click(&mut h, egui::pos2(sw.x + sw.w / 2.0, sw.y + sw.h / 2.0));
+    let (_, l) = run_until(&mut h, Duration::from_secs(5), |l| {
+        record::all_texts(l).iter().any(|t| t.contains("cuộn ảo"))
+    });
+    let caption = record::all_texts(&l)
+        .into_iter()
+        .find(|t| t.contains("cuộn ảo"))
+        .expect("the footer");
+    let n: usize = caption
+        .split("chỉ dựng ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .and_then(|x| x.parse().ok())
+        .expect("a number");
+    let rows = l
+        .iter()
+        .filter(|e| e.kind == "text" && e.text.as_deref().is_some_and(|t| t.starts_with("hàng ")))
+        .count();
+    assert_eq!(n, rows, "{caption}");
+}
+
+#[test]
 fn scrolling_past_an_opened_row_leaves_no_blank_band_in_the_table() {
     let dir = tempfile::tempdir().unwrap();
     let proj = dir.path().join("-rows");
@@ -692,6 +733,79 @@ fn on_a_20_mb_session_a_typed_word_and_the_page_of_main_do_not_stall_a_frame() {
         let worst = times.iter().max().copied().unwrap();
         assert!(worst < limit, "the page of main took a frame of {worst:?}");
     }
+}
+
+#[test]
+fn a_dragged_range_on_a_real_session_shows_its_length_on_the_band() {
+    let dir = tempfile::tempdir().unwrap();
+    many_agents(dir.path(), 12);
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let y = l
+        .iter()
+        .find(|e| e.text.as_deref() == Some("worker-00"))
+        .unwrap()
+        .y
+        + 10.0;
+    let ev = |p: egui::Pos2, pressed| egui::Event::PointerButton {
+        pos: p,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let (a, b) = (egui::pos2(500.0, y), egui::pos2(700.0, y));
+    h.event(egui::Event::PointerMoved(a));
+    h.run();
+    h.event(ev(a, true));
+    h.run();
+    h.event(egui::Event::PointerMoved(egui::pos2(600.0, y)));
+    h.run();
+    h.event(egui::Event::PointerMoved(b));
+    h.run();
+    h.event(ev(b, false));
+    let (_, l) = run_until(&mut h, Duration::from_secs(5), |l| {
+        l.iter()
+            .any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("khoảng ")))
+    });
+    let texts = record::all_texts(&l);
+    // the band carries its length (minutes) in bold mono under the lanes' top
+    assert!(texts.iter().any(|t| t == "5m 48s"), "{texts:?}");
+}
+
+#[test]
+fn a_running_agent_shows_running_on_its_page_and_in_the_pills() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = many_agents(dir.path(), 2);
+    let sub = main.with_extension("").join("subagents");
+    std::fs::write(
+        sub.join(format!("agent-a{:016x}.meta.json", 1)),
+        r#"{"agentType":"worker-00","finished":false}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        sub.join(format!("agent-a{:016x}.meta.json", 2)),
+        r#"{"agentType":"worker-01","finished":true}"#,
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    assert!(
+        has_text(&l, |t| t == "3 agents · 1 chạy"),
+        "{:?}",
+        record::all_texts(&l)
+    );
+    let lane = l
+        .iter()
+        .find(|e| e.text.as_deref() == Some("worker-00"))
+        .unwrap()
+        .clone();
+    testing::click(&mut h, egui::pos2(lane.x + 20.0, lane.y + 10.0));
+    let (_, l) = run_until(&mut h, Duration::from_secs(10), |l| {
+        has_text(l, |t| t == "Activity timeline")
+    });
+    let texts = record::all_texts(&l);
+    assert!(texts.iter().any(|t| t == "Đang chạy"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Xong"));
 }
 
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a

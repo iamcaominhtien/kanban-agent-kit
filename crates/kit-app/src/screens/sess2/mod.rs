@@ -193,6 +193,8 @@ pub struct PageUi {
     pub drag: Option<(f32, f32)>,
     /// Still as the board shows it: the fixed numbers apply.
     pub pristine: bool,
+    /// Rows the table laid out last frame (the caption of the debug list says so).
+    pub drawn: usize,
     /// The query box has the keyboard.
     pub focused: bool,
     /// A dropdown (`agent`, `kind`, `tool`) is open.
@@ -217,6 +219,7 @@ impl Default for PageUi {
             lane_scroll: 0.0,
             drag: None,
             pristine: true,
+            drawn: 0,
             focused: false,
             menu: None,
             fake_hover: false,

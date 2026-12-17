@@ -239,6 +239,23 @@ fn clicking_an_agent_opens_the_agent_page_and_the_breadcrumb_goes_back() {
 }
 
 #[test]
+fn the_page_of_a_running_lane_says_it_is_running() {
+    let mut h = session();
+    let l = frame(&mut h);
+    // the last lane of the board is the running kk-advisor
+    let last = l
+        .iter()
+        .filter(|e| e.kind == "text" && e.text.as_deref() == Some("kk-advisor") && e.x < 400.0)
+        .max_by(|a, b| a.y.partial_cmp(&b.y).unwrap())
+        .expect("the lane")
+        .clone();
+    testing::click(&mut h, centre(&last));
+    assert_eq!(h.state().state.route, Route::Agent);
+    let l = frame(&mut h);
+    assert!(has(&l, "Đang chạy"), "{:?}", record::all_texts(&l));
+}
+
+#[test]
 fn dragging_on_the_timeline_selects_a_range_and_a_double_click_resets_it() {
     let mut h = session();
     let l = frame(&mut h);
