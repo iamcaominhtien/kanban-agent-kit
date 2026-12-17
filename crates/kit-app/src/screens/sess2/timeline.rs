@@ -612,7 +612,8 @@ fn amount(n: u64, axis_max: u64) -> String {
     if axis_max >= 1_000_000 || n >= 1_000_000 {
         kit::mil(n)
     } else {
-        kit::tok(n)
+        // the same unit and case as the ticks of the axis
+        tick_label(n, axis_max)
     }
 }
 
@@ -1071,8 +1072,9 @@ mod tests {
     #[test]
     fn amounts_follow_the_unit_of_the_axis() {
         assert_eq!(super::amount(270_000, 28_400_000), "0.27M");
-        assert_eq!(super::amount(8_000, 12_100), "8K");
-        assert_eq!(super::amount(12_100, 12_100), "12.1K");
+        assert_eq!(super::amount(8_000, 12_100), "8k");
+        assert_eq!(super::amount(12_100, 12_100), "12.1k");
+        assert_eq!(super::amount(40, 900), "40");
         assert_eq!(super::amount(2_500_000, 12_100), "2.50M");
     }
 
