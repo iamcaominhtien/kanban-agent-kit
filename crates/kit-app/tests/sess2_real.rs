@@ -16,7 +16,8 @@ type Harness = egui_kittest::Harness<'static, kit_app::app::App>;
 
 /// The folder with a ready-made session that has six subagents.
 fn fixture_subagents() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../kit-usage/tests/fixtures/home/.claude/projects/-fixture-subagents")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kit-usage/tests/fixtures/home/.claude/projects/-fixture-subagents")
 }
 
 /// Copies a directory tree.
@@ -36,9 +37,19 @@ fn copy_tree(from: &Path, to: &Path) {
 /// An app on `projects` (real data, not the sample) showing the Session page of `id`, or of the newest session.
 fn app_on(projects: &Path, route: Route) -> (Harness, String) {
     let mut h = testing::app_harness(route);
-    let data = Data { projects: Some(projects.to_path_buf()), no_index: true, ..Default::default() };
+    let data = Data {
+        projects: Some(projects.to_path_buf()),
+        no_index: true,
+        ..Default::default()
+    };
     let l = Arc::new(sessions::load_real(&data));
-    let id = l.rows.iter().find(|r| !r.sandbox).expect("a session in the folder").id.clone();
+    let id = l
+        .rows
+        .iter()
+        .find(|r| !r.sandbox)
+        .expect("a session in the folder")
+        .id
+        .clone();
     h.state_mut().state.data = data;
     sessions::set_loaded(&h.ctx, Some(l));
     let mut st = h.state().state.clone();
@@ -49,7 +60,11 @@ fn app_on(projects: &Path, route: Route) -> (Harness, String) {
 }
 
 /// Runs frames until `done` says the page is ready; returns every frame's duration and the last elements.
-fn run_until(h: &mut Harness, limit: Duration, done: impl Fn(&[Element]) -> bool) -> (Vec<Duration>, Vec<Element>) {
+fn run_until(
+    h: &mut Harness,
+    limit: Duration,
+    done: impl Fn(&[Element]) -> bool,
+) -> (Vec<Duration>, Vec<Element>) {
     let t0 = Instant::now();
     let mut times = Vec::new();
     loop {
@@ -90,7 +105,11 @@ fn big_transcript(dir: &Path, bytes: usize) -> PathBuf {
         let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
         format!("2026-10-01T{h:02}:{m:02}:{s:02}.{:03}Z", ms % 1000)
     };
-    let common = |ts: &str| format!(r#""isSidechain":false,"timestamp":"{ts}","version":"2.1.345","sessionId":"{id}","cwd":"/big","gitBranch":"main""#);
+    let common = |ts: &str| {
+        format!(
+            r#""isSidechain":false,"timestamp":"{ts}","version":"2.1.345","sessionId":"{id}","cwd":"/big","gitBranch":"main""#
+        )
+    };
     while out.len() < bytes {
         let tool = format!("toolu_{n:08}");
         out.push_str(&format!(r#"{{"type":"user",{},"uuid":"u{n}","message":{{"role":"user","content":"Làm bước {n}"}}}}"#, common(&ts(n))));
@@ -102,7 +121,11 @@ fn big_transcript(dir: &Path, bytes: usize) -> PathBuf {
         ));
         out.push('\n');
         n += 1;
-        let (content, err) = if n % 97 == 0 { (format!("Exit code 1\\n{out_text}"), true) } else { (out_text.clone(), false) };
+        let (content, err) = if n % 97 == 0 {
+            (format!("Exit code 1\\n{out_text}"), true)
+        } else {
+            (out_text.clone(), false)
+        };
         out.push_str(&format!(
             r#"{{"type":"user",{},"uuid":"t{n}","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{tool}","content":"{content}","is_error":{err}}}]}}}}"#,
             common(&ts(n))
@@ -127,12 +150,22 @@ fn a_session_with_subagents_draws_its_lanes_tools_and_log() {
     let (mut h, _) = app_on(dir.path(), Route::Session);
     let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
     let texts = record::all_texts(&l);
-    for want in ["7 agents", "Agent (7) · bấm để mở", "bd:bd-verifier", "bd:bd-reviewer", "main", "Tools used"] {
+    for want in [
+        "7 agents",
+        "Agent (7) · bấm để mở",
+        "bd:bd-verifier",
+        "bd:bd-reviewer",
+        "main",
+        "Tools used",
+    ] {
         assert!(texts.iter().any(|t| t == want), "{want:?} in {texts:?}");
     }
     // the log says how many events and no sample range or figure leaks in
     assert!(texts.iter().any(|t| t == "289 / 289"), "{texts:?}");
-    assert!(!texts.iter().any(|t| t.starts_with("khoảng ")), "a range of the sample on real data");
+    assert!(
+        !texts.iter().any(|t| t.starts_with("khoảng ")),
+        "a range of the sample on real data"
+    );
     assert!(!texts.iter().any(|t| t == "Sample data"));
     // six subagent lanes, each with its own duration
     assert_eq!(texts.iter().filter(|t| t.starts_with("bd:bd-")).count(), 6);
@@ -158,20 +191,40 @@ fn a_20_mb_transcript_shows_a_loading_state_first_and_never_blocks_a_frame() {
     }
     let worst = times.iter().max().copied().unwrap_or_default();
     let at = times.iter().position(|t| *t == worst).unwrap_or(0);
-    eprintln!("slowest frame is number {at} of {}; after the read: {:?}", times.len(), &times[times.len().saturating_sub(21)..]);
-    eprintln!("20 MB transcript: {} frames, read and shown after {:.2?}, slowest frame {:.1?}", times.len(), load, worst);
+    eprintln!(
+        "slowest frame is number {at} of {}; after the read: {:?}",
+        times.len(),
+        &times[times.len().saturating_sub(21)..]
+    );
+    eprintln!(
+        "20 MB transcript: {} frames, read and shown after {:.2?}, slowest frame {:.1?}",
+        times.len(),
+        load,
+        worst
+    );
     // while it loads, a frame (the first one lays the page out) only looks at the slot
     let while_loading = &times[1..times.len().saturating_sub(21).max(1)];
     let slowest_loading = while_loading.iter().max().copied().unwrap_or_default();
-    assert!(slowest_loading < Duration::from_millis(30), "a frame while loading took {slowest_loading:?}");
+    assert!(
+        slowest_loading < Duration::from_millis(30),
+        "a frame while loading took {slowest_loading:?}"
+    );
     // the frame that shows the finished log: 100 ms in a release build, ten times that unoptimised
-    let limit = if cfg!(debug_assertions) { Duration::from_millis(1000) } else { Duration::from_millis(100) };
+    let limit = if cfg!(debug_assertions) {
+        Duration::from_millis(1000)
+    } else {
+        Duration::from_millis(100)
+    };
     assert!(worst < limit, "a frame took {worst:?}; frames: {times:?}");
     // a fresh page: the very first frame is the loading state (the thread has not finished yet)
     let (mut h2, _) = app_on(dir.path(), Route::Session);
     h2.step();
     let first = record::take();
-    assert!(has_text(&first, |t| t == "Đang đọc transcript…"), "the first frame shows the loading state: {:?}", record::all_texts(&first));
+    assert!(
+        has_text(&first, |t| t == "Đang đọc transcript…"),
+        "the first frame shows the loading state: {:?}",
+        record::all_texts(&first)
+    );
 }
 
 #[test]
@@ -189,7 +242,10 @@ fn a_held_read_shows_the_loading_state_for_every_frame_until_it_ends() {
     };
     let _ = times;
     assert!(has_text(&first, |t| t == "Đang đọc transcript…"));
-    assert!(!has_text(&first, |t| t.contains(" / 289")), "no counts while it loads");
+    assert!(
+        !has_text(&first, |t| t.contains(" / 289")),
+        "no counts while it loads"
+    );
     let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
     std::env::remove_var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS");
     assert!(has_text(&l, |t| t == "289 / 289"));
@@ -201,20 +257,153 @@ fn clicking_a_real_agent_opens_its_page_with_the_tokens_the_session_counted_for_
     copy_tree(&fixture_subagents(), &dir.path().join("-fixture-subagents"));
     let (mut h, id) = app_on(dir.path(), Route::Session);
     let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
-    let lane = l.iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("bd:bd-verifier"))).expect("a subagent lane").clone();
+    let lane = l
+        .iter()
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("bd:bd-verifier"))
+        })
+        .expect("a subagent lane")
+        .clone();
     testing::click(&mut h, egui::pos2(lane.x + lane.w / 2.0, lane.y + 10.0));
     assert_eq!(h.state().state.route, Route::Agent);
-    let (_, l) = run_until(&mut h, Duration::from_secs(20), |l| has_text(l, |t| t == "Tool calls"));
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), |l| {
+        has_text(l, |t| t == "Tool calls")
+    });
     let texts = record::all_texts(&l);
     assert!(texts.iter().any(|t| t == "bd:bd-verifier"), "{texts:?}");
-    for want in ["Input", "Output", "Cache read", "Cache write", "Activity timeline"] {
+    for want in [
+        "Input",
+        "Output",
+        "Cache read",
+        "Cache write",
+        "Activity timeline",
+    ] {
         assert!(texts.iter().any(|t| t == want), "{want:?} in {texts:?}");
     }
     // the breadcrumb carries the short session id and goes back
     let short = sessions::short_id(&id);
-    let crumb = l.iter().find(|e| e.text.as_deref() == Some(short.as_str()) && e.y < 140.0).expect("the id in the breadcrumb").clone();
-    testing::click(&mut h, egui::pos2(crumb.x + crumb.w / 2.0, crumb.y + crumb.h / 2.0));
+    let crumb = l
+        .iter()
+        .find(|e| e.text.as_deref() == Some(short.as_str()) && e.y < 140.0)
+        .expect("the id in the breadcrumb")
+        .clone();
+    testing::click(
+        &mut h,
+        egui::pos2(crumb.x + crumb.w / 2.0, crumb.y + crumb.h / 2.0),
+    );
     assert_eq!(h.state().state.route, Route::Session);
+}
+
+/// A session whose main transcript hands work to `n` subagents (one minute each, two minutes apart).
+fn many_agents(dir: &Path, n: usize) -> PathBuf {
+    let proj = dir.join("-many");
+    let id = "5b1c0de0-0000-4000-8000-0000000000aa";
+    let subs = proj.join(id).join("subagents");
+    std::fs::create_dir_all(&subs).unwrap();
+    let at =
+        |m: usize, s: usize| format!("2026-10-01T{:02}:{:02}:{:02}.000Z", 8 + m / 60, m % 60, s);
+    let main = [format!(
+        r#"{{"type":"user","uuid":"m0","timestamp":"{}","sessionId":"{id}","message":{{"role":"user","content":"chia việc cho {n} agent"}}}}"#,
+        at(0, 0)
+    )];
+    for i in 0..n {
+        let aid = format!("a{:016x}", i + 1);
+        let (t0, t1) = (1 + i * 2, 2 + i * 2);
+        let line = |k: &str, ts: String, body: &str| {
+            format!(
+                r#"{{"type":"{k}","uuid":"{aid}-{ts}","isSidechain":true,"agentId":"{aid}","timestamp":"{ts}","sessionId":"{id}","message":{body}}}"#
+            )
+        };
+        let a = [
+            line(
+                "user",
+                at(t0, 0),
+                r#"{"role":"user","content":"việc của agent"}"#,
+            ),
+            line(
+                "assistant",
+                at(t1, 0),
+                r#"{"role":"assistant","content":[{"type":"text","text":"xong"}],"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":2,"cache_creation_input_tokens":10,"cache_read_input_tokens":1000,"output_tokens":50}}"#,
+            ),
+        ];
+        std::fs::write(subs.join(format!("agent-{aid}.jsonl")), a.join("\n") + "\n").unwrap();
+        std::fs::write(
+            subs.join(format!("agent-{aid}.meta.json")),
+            format!(r#"{{"agentType":"worker-{i:02}"}}"#),
+        )
+        .unwrap();
+    }
+    let path = proj.join(format!("{id}.jsonl"));
+    std::fs::write(&path, main.join("\n") + "\n").unwrap();
+    path
+}
+
+#[test]
+fn forty_subagents_scroll_in_the_lane_list_and_the_axis_covers_only_their_run() {
+    let dir = tempfile::tempdir().unwrap();
+    many_agents(dir.path(), 40);
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let texts = record::all_texts(&l);
+    assert!(
+        texts.iter().any(|t| t == "Agent (41) · bấm để mở"),
+        "{texts:?}"
+    );
+    let lanes = |l: &[Element]| -> Vec<String> {
+        record::all_texts(l)
+            .into_iter()
+            .filter(|t| t.starts_with("worker-"))
+            .collect()
+    };
+    let first = lanes(&l);
+    assert!(
+        !first.is_empty() && first.len() < 40,
+        "only the lanes in view are drawn: {first:?}"
+    );
+    assert_eq!(first[0], "worker-00");
+    // the axis runs from the first subagent to the last, not over the whole session
+    let first_start = chrono::DateTime::parse_from_rfc3339("2026-10-01T08:01:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .format("%H:%M")
+        .to_string();
+    assert!(texts.contains(&first_start), "{first_start} in {texts:?}");
+    // the wheel over the lanes scrolls them
+    let lane = l
+        .iter()
+        .find(|e| e.text.as_deref() == Some("worker-00"))
+        .unwrap()
+        .clone();
+    h.event(egui::Event::PointerMoved(egui::pos2(
+        lane.x + 100.0,
+        lane.y + 10.0,
+    )));
+    h.run();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -400.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.run();
+    let l2 = record::take();
+    record::begin();
+    h.run();
+    let l2 = if lanes(&l2).is_empty() {
+        let x = record::take();
+        record::begin();
+        x
+    } else {
+        l2
+    };
+    let after = lanes(&l2);
+    assert!(
+        !after.is_empty() && after[0] != "worker-00",
+        "the lanes moved: {after:?}"
+    );
 }
 
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a
@@ -231,7 +420,11 @@ fn real_session_read_and_frame_times() {
     let started = Instant::now();
     let (mut times, l) = run_until(&mut h, Duration::from_secs(300), read_done);
     let read = started.elapsed();
-    let lanes = record::all_texts(&l).iter().find(|t| t.starts_with("Agent (")).cloned().unwrap_or_default();
+    let lanes = record::all_texts(&l)
+        .iter()
+        .find(|t| t.starts_with("Agent ("))
+        .cloned()
+        .unwrap_or_default();
     for _ in 0..30 {
         let f = Instant::now();
         h.step();

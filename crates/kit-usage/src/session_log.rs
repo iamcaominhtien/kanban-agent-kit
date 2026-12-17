@@ -219,7 +219,11 @@ pub fn clip(s: &str, n: usize) -> String {
 
 /// The first non-empty line of `s`, clipped to the summary length.
 fn first_line(s: &str) -> String {
-    let l = s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let l = s
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
     clip(l, SUMMARY_CAP)
 }
 
@@ -265,10 +269,9 @@ fn tool_summary(name: &str, input: &Value) -> String {
     };
     let body = main
         .or_else(|| {
-            input.as_object().and_then(|o| {
-                o.values()
-                    .find_map(|v| v.as_str().map(str::to_string))
-            })
+            input
+                .as_object()
+                .and_then(|o| o.values().find_map(|v| v.as_str().map(str::to_string)))
         })
         .unwrap_or_default();
     format!("{name} {}", first_line(&body)).trim().to_string()
@@ -330,8 +333,20 @@ struct Reader<'a> {
 impl Reader<'_> {
     /// Pushes an event for the current agent.
     #[allow(clippy::too_many_arguments)]
-    fn push(&mut self, ts: i64, level: Level, kind: &str, full: &str, summary: Option<String>, reason: &str) -> usize {
-        let cap = if level == Level::Debug { 2_000 } else { DETAIL_CAP };
+    fn push(
+        &mut self,
+        ts: i64,
+        level: Level,
+        kind: &str,
+        full: &str,
+        summary: Option<String>,
+        reason: &str,
+    ) -> usize {
+        let cap = if level == Level::Debug {
+            2_000
+        } else {
+            DETAIL_CAP
+        };
         let chars = full.chars().count();
         let detail: String = if chars > cap {
             full.chars().take(cap).collect()
@@ -374,7 +389,14 @@ impl Reader<'_> {
             "attachment" => self.attachment(v, ts),
             other => {
                 let sub = compact_json(v);
-                self.push(ts, Level::Debug, other, &sub, Some(debug_summary(other, v)), "bản ghi nội bộ của Claude Code");
+                self.push(
+                    ts,
+                    Level::Debug,
+                    other,
+                    &sub,
+                    Some(debug_summary(other, v)),
+                    "bản ghi nội bộ của Claude Code",
+                );
             }
         }
     }
@@ -418,9 +440,23 @@ impl Reader<'_> {
             };
             self.notices.push((id, n));
             let summary = tag(s, "summary").unwrap_or_else(|| first_line(s));
-            self.push(ts, Level::Info, "notification", s, Some(clip(&summary, SUMMARY_CAP)), "thông báo của một task");
+            self.push(
+                ts,
+                Level::Info,
+                "notification",
+                s,
+                Some(clip(&summary, SUMMARY_CAP)),
+                "thông báo của một task",
+            );
         } else if s.trim_start().starts_with("<system-reminder>") {
-            self.push(ts, Level::Debug, "reminder", s, None, "nhắc nhở Claude Code tự thêm vào prompt");
+            self.push(
+                ts,
+                Level::Debug,
+                "reminder",
+                s,
+                None,
+                "nhắc nhở Claude Code tự thêm vào prompt",
+            );
         } else if !s.trim().is_empty() {
             self.push(ts, Level::Info, "user", s, None, "lời của người dùng");
         }
@@ -434,23 +470,46 @@ impl Reader<'_> {
         let is_error = b.get("is_error").and_then(Value::as_bool) == Some(true);
         let tname = tool.clone().unwrap_or_else(|| "tool".into());
         let (level, kind, reason): (Level, &str, String) = if text.contains("<tool_use_error>") {
-            (Level::Error, "tool_use_error", "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ".into())
+            (
+                Level::Error,
+                "tool_use_error",
+                "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ".into(),
+            )
         } else if is_rejected(&text) {
-            (Level::Warning, "permission", "người dùng từ chối cấp quyền".into())
+            (
+                Level::Warning,
+                "permission",
+                "người dùng từ chối cấp quyền".into(),
+            )
         } else if is_error && tname == "Bash" {
             match exit_code(&text) {
-                Some(n) if n != 0 => (Level::Warning, "tool_result", format!("Bash thoát với mã {n} (khác 0)")),
+                Some(n) if n != 0 => (
+                    Level::Warning,
+                    "tool_result",
+                    format!("Bash thoát với mã {n} (khác 0)"),
+                ),
                 Some(_) => (Level::Info, "tool_result", "Bash thoát với mã 0".into()),
-                None => (Level::Error, "tool_result", "is_error của Bash không có mã thoát".into()),
+                None => (
+                    Level::Error,
+                    "tool_result",
+                    "is_error của Bash không có mã thoát".into(),
+                ),
             }
         } else if is_error {
-            (Level::Error, "tool_result", "is_error của tool không phải Bash".to_string())
+            (
+                Level::Error,
+                "tool_result",
+                "is_error của tool không phải Bash".to_string(),
+            )
         } else {
             (Level::Info, "tool_result", "kết quả của một tool".into())
         };
         let summary = match kind {
             "permission" => clip(&format!("Permission rejected: {tname}"), SUMMARY_CAP),
-            _ if is_error => clip(&format!("{tname}: {}", first_line(&strip_tags(&text))), SUMMARY_CAP),
+            _ if is_error => clip(
+                &format!("{tname}: {}", first_line(&strip_tags(&text))),
+                SUMMARY_CAP,
+            ),
             _ => clip(&format!("{tname}: {}", first_line(&text)), SUMMARY_CAP),
         };
         let i = self.push(ts, level, kind, &text, Some(summary), &reason);
@@ -495,16 +554,21 @@ impl Reader<'_> {
                 .unwrap_or("unknown")
                 .to_string();
             // a message is written once per content block: count its usage once
-            if id.is_empty() || self.seen_msg.insert(id, model.clone()).is_none() {
-                if model != "<synthetic>" {
+            let first_time = id.is_empty() || self.seen_msg.insert(id, model.clone()).is_none();
+            if first_time && model != "<synthetic>" {
+                {
                     let t = self.agent.tokens.entry(model).or_default();
                     let g = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
                     t.input += g("input_tokens");
                     t.output += g("output_tokens");
                     t.cache_read += g("cache_read_input_tokens");
                     let cc = u.get("cache_creation");
-                    let c5 = cc.and_then(|c| c.get("ephemeral_5m_input_tokens")).and_then(Value::as_u64);
-                    let c1 = cc.and_then(|c| c.get("ephemeral_1h_input_tokens")).and_then(Value::as_u64);
+                    let c5 = cc
+                        .and_then(|c| c.get("ephemeral_5m_input_tokens"))
+                        .and_then(Value::as_u64);
+                    let c1 = cc
+                        .and_then(|c| c.get("ephemeral_1h_input_tokens"))
+                        .and_then(Value::as_u64);
                     match (c5, c1) {
                         (None, None) => t.cache_write_unsplit += g("cache_creation_input_tokens"),
                         (a, b) => {
@@ -526,7 +590,14 @@ impl Reader<'_> {
                 Some("text") => {
                     let t = b.get("text").and_then(Value::as_str).unwrap_or("");
                     if api_error || t.starts_with("API Error") {
-                        self.push(ts, Level::Error, "api_error", t, None, "isApiErrorMessage: lệnh gọi API thất bại");
+                        self.push(
+                            ts,
+                            Level::Error,
+                            "api_error",
+                            t,
+                            None,
+                            "isApiErrorMessage: lệnh gọi API thất bại",
+                        );
                         self.agent.errors += 1;
                     } else if !t.trim().is_empty() {
                         self.push(ts, Level::Info, "assistant", t, None, "lời của assistant");
@@ -535,9 +606,23 @@ impl Reader<'_> {
                 Some("thinking") => {
                     let t = b.get("thinking").and_then(Value::as_str).unwrap_or("");
                     if t.trim().is_empty() {
-                        self.push(ts, Level::Info, "thinking", THINKING_DROPPED, Some(THINKING_DROPPED.into()), "transcript không có phần thinking");
+                        self.push(
+                            ts,
+                            Level::Info,
+                            "thinking",
+                            THINKING_DROPPED,
+                            Some(THINKING_DROPPED.into()),
+                            "transcript không có phần thinking",
+                        );
                     } else {
-                        self.push(ts, Level::Info, "thinking", t, None, "suy nghĩ của assistant");
+                        self.push(
+                            ts,
+                            Level::Info,
+                            "thinking",
+                            t,
+                            None,
+                            "suy nghĩ của assistant",
+                        );
                     }
                 }
                 Some("tool_use") => self.tool_use(b, ts),
@@ -545,15 +630,30 @@ impl Reader<'_> {
             }
         }
         if api_error && blocks.is_empty() {
-            self.push(ts, Level::Error, "api_error", "API error", None, "isApiErrorMessage: lệnh gọi API thất bại");
+            self.push(
+                ts,
+                Level::Error,
+                "api_error",
+                "API error",
+                None,
+                "isApiErrorMessage: lệnh gọi API thất bại",
+            );
             self.agent.errors += 1;
         }
     }
 
     /// A tool call: counts per tool, skill, MCP server and spawned agent type.
     fn tool_use(&mut self, b: &Value, ts: i64) {
-        let name = b.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
-        let id = b.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let name = b
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_string();
+        let id = b
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let input = b.get("input").cloned().unwrap_or(Value::Null);
         self.tool_names.insert(id.clone(), name.clone());
         self.agent.tools.entry(name.clone()).or_default().0 += 1;
@@ -562,7 +662,12 @@ impl Reader<'_> {
             self.agent.mcp.entry(s.clone()).or_default().0 += 1;
         }
         let skill = (name == "Skill")
-            .then(|| input.get("skill").and_then(Value::as_str).map(str::to_string))
+            .then(|| {
+                input
+                    .get("skill")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
             .flatten();
         if let Some(s) = &skill {
             *self.agent.skills.entry(s.clone()).or_default() += 1;
@@ -575,7 +680,14 @@ impl Reader<'_> {
             *self.agent.spawned.entry(t.to_string()).or_default() += 1;
         }
         let full = serde_json::to_string_pretty(&input).unwrap_or_default();
-        let i = self.push(ts, Level::Info, "tool_use", &full, Some(clip(&tool_summary(&name, &input), SUMMARY_CAP)), "một lệnh gọi tool");
+        let i = self.push(
+            ts,
+            Level::Info,
+            "tool_use",
+            &full,
+            Some(clip(&tool_summary(&name, &input), SUMMARY_CAP)),
+            "một lệnh gọi tool",
+        );
         let e = &mut self.events[i];
         e.tool = Some(name);
         e.mcp = mcp;
@@ -588,12 +700,29 @@ impl Reader<'_> {
         let sub = v.get("subtype").and_then(Value::as_str).unwrap_or("system");
         match sub {
             "compact_boundary" => {
-                let t = v.get("content").and_then(Value::as_str).unwrap_or("Conversation compacted");
-                self.push(ts, Level::Warning, "compact", t, None, "compact_boundary: cuộc trò chuyện đã được nén");
+                let t = v
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Conversation compacted");
+                self.push(
+                    ts,
+                    Level::Warning,
+                    "compact",
+                    t,
+                    None,
+                    "compact_boundary: cuộc trò chuyện đã được nén",
+                );
             }
             "stop_hook_summary" => self.hook_summary(v, ts),
             "subagent_file_changes" => {
-                self.push(ts, Level::Debug, sub, &compact_json(v), Some(sub.into()), "bản ghi nội bộ của Claude Code");
+                self.push(
+                    ts,
+                    Level::Debug,
+                    sub,
+                    &compact_json(v),
+                    Some(sub.into()),
+                    "bản ghi nội bộ của Claude Code",
+                );
             }
             _ => {
                 let t = v.get("content").and_then(Value::as_str).unwrap_or(sub);
@@ -604,12 +733,24 @@ impl Reader<'_> {
 
     /// A hook summary: error when it stopped the turn, warning when a hook wrote to stderr or failed.
     fn hook_summary(&mut self, v: &Value, ts: i64) {
-        let event = v.get("hookEvent").and_then(Value::as_str).unwrap_or("Stop").to_string();
-        let infos = v.get("hookInfos").and_then(Value::as_array).cloned().unwrap_or_default();
+        let event = v
+            .get("hookEvent")
+            .and_then(Value::as_str)
+            .unwrap_or("Stop")
+            .to_string();
+        let infos = v
+            .get("hookInfos")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let errors: Vec<String> = v
             .get("hookErrors")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|e| e.as_str().map(str::to_string)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| e.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         let prevented = v.get("preventedContinuation").and_then(Value::as_bool) == Some(true);
         let ms: u64 = infos
@@ -622,13 +763,29 @@ impl Reader<'_> {
             .map(|c| clip(c.rsplit('/').next().unwrap_or(c), 40))
             .unwrap_or_default();
         let (level, tail, reason) = if prevented {
-            (Level::Error, "dừng lượt".to_string(), "preventedContinuation: hook đã dừng lượt")
+            (
+                Level::Error,
+                "dừng lượt".to_string(),
+                "preventedContinuation: hook đã dừng lượt",
+            )
         } else if !errors.is_empty() {
-            (Level::Warning, format!("{} lỗi, không dừng lượt", errors.len()), "hook ghi ra stderr hoặc thoát khác 0 và không dừng lượt")
+            (
+                Level::Warning,
+                format!("{} lỗi, không dừng lượt", errors.len()),
+                "hook ghi ra stderr hoặc thoát khác 0 và không dừng lượt",
+            )
         } else {
-            (Level::Info, "không chặn".to_string(), "hook chạy bình thường")
+            (
+                Level::Info,
+                "không chặn".to_string(),
+                "hook chạy bình thường",
+            )
         };
-        let summary = format!("{event} · {first} · {} hook · {:.1} s ({tail})", infos.len(), ms as f64 / 1000.0);
+        let summary = format!(
+            "{event} · {first} · {} hook · {:.1} s ({tail})",
+            infos.len(),
+            ms as f64 / 1000.0
+        );
         let mut full = summary.clone();
         for e in &errors {
             full.push('\n');
@@ -638,7 +795,14 @@ impl Reader<'_> {
             full.push('\n');
             full.push_str(r);
         }
-        self.push(ts, level, "hook", &full, Some(clip(&summary, SUMMARY_CAP)), reason);
+        self.push(
+            ts,
+            level,
+            "hook",
+            &full,
+            Some(clip(&summary, SUMMARY_CAP)),
+            reason,
+        );
         let h = self.agent.hooks.entry(event).or_default();
         h.0 += infos.len().max(1) as u64;
         if level != Level::Info {
@@ -652,7 +816,10 @@ impl Reader<'_> {
     /// An attachment: hook results are events, the rest are debug records.
     fn attachment(&mut self, v: &Value, ts: i64) {
         let a = v.get("attachment").cloned().unwrap_or(Value::Null);
-        let ty = a.get("type").and_then(Value::as_str).unwrap_or("attachment");
+        let ty = a
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("attachment");
         if let Some(rest) = ty.strip_prefix("hook_") {
             let name = a
                 .get("hookEvent")
@@ -666,7 +833,10 @@ impl Reader<'_> {
             let (level, reason) = if blocking {
                 (Level::Error, "hook đã chặn lệnh gọi")
             } else if rest.contains("error") || !stderr.is_empty() || exit.is_some_and(|c| c != 0) {
-                (Level::Warning, "hook ghi ra stderr hoặc thoát khác 0 và không dừng lượt")
+                (
+                    Level::Warning,
+                    "hook ghi ra stderr hoặc thoát khác 0 và không dừng lượt",
+                )
             } else {
                 (Level::Info, "hook chạy bình thường")
             };
@@ -683,7 +853,14 @@ impl Reader<'_> {
                 full.push('\n');
                 full.push_str(stderr);
             }
-            self.push(ts, level, "hook", &full, Some(clip(&summary, SUMMARY_CAP)), reason);
+            self.push(
+                ts,
+                level,
+                "hook",
+                &full,
+                Some(clip(&summary, SUMMARY_CAP)),
+                reason,
+            );
             let h = self.agent.hooks.entry(name).or_default();
             h.0 += 1;
             if level != Level::Info {
@@ -693,7 +870,14 @@ impl Reader<'_> {
                 self.agent.errors += 1;
             }
         } else {
-            self.push(ts, Level::Debug, "attachment", &compact_json(v), Some(format!("attachment {ty}")), "bản ghi nội bộ của Claude Code");
+            self.push(
+                ts,
+                Level::Debug,
+                "attachment",
+                &compact_json(v),
+                Some(format!("attachment {ty}")),
+                "bản ghi nội bộ của Claude Code",
+            );
         }
     }
 }
@@ -707,13 +891,17 @@ fn tag(s: &str, name: &str) -> Option<String> {
 
 /// `s` without `<tool_use_error>` tags.
 fn strip_tags(s: &str) -> String {
-    s.replace("<tool_use_error>", "").replace("</tool_use_error>", "")
+    s.replace("<tool_use_error>", "")
+        .replace("</tool_use_error>", "")
 }
 
 /// The N of a leading `Exit code N`, if the text starts so.
 fn exit_code(text: &str) -> Option<i64> {
     let r = text.trim_start().strip_prefix("Exit code ")?;
-    let n: String = r.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    let n: String = r
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
     n.parse().ok()
 }
 
@@ -738,7 +926,10 @@ fn compact_json(v: &Value) -> String {
 /// The one-line text of an internal record.
 fn debug_summary(kind: &str, v: &Value) -> String {
     if kind == "api-request" {
-        let g = |k: &str| v.get(k).map(|x| x.to_string().trim_matches('"').to_string());
+        let g = |k: &str| {
+            v.get(k)
+                .map(|x| x.to_string().trim_matches('"').to_string())
+        };
         let mut s = String::from("POST /v1/messages");
         if let Some(m) = g("model") {
             s.push_str(&format!(" · {m}"));
@@ -768,8 +959,14 @@ fn read_meta(path: &Path) -> Meta {
         return Meta::default();
     };
     Meta {
-        agent_type: v.get("agentType").and_then(Value::as_str).map(str::to_string),
-        tool_use_id: v.get("toolUseId").and_then(Value::as_str).map(str::to_string),
+        agent_type: v
+            .get("agentType")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        tool_use_id: v
+            .get("toolUseId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         finished: v.get("finished").and_then(Value::as_bool),
     }
 }
@@ -825,7 +1022,11 @@ fn read_file(
                     Level::Debug,
                     "corrupt",
                     &clip(line, 500),
-                    Some(format!("line {} is not JSON{}", n + 1, if cut && last { " (cut off)" } else { "" })),
+                    Some(format!(
+                        "line {} is not JSON{}",
+                        n + 1,
+                        if cut && last { " (cut off)" } else { "" }
+                    )),
                     "dòng không đọc được; việc đọc vẫn tiếp tục",
                 );
             }
@@ -922,7 +1123,10 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
     let mut read: Vec<Sub> = Vec::new();
     for (i, (id, jsonl, meta)) in subs.iter().enumerate() {
         let m = read_meta(meta);
-        let name = m.agent_type.clone().unwrap_or_else(|| format!("agent-{}", clip(id, 8)));
+        let name = m
+            .agent_type
+            .clone()
+            .unwrap_or_else(|| format!("agent-{}", clip(id, 8)));
         let mut a = new_agent("", &name, id, 0);
         let mut evs = Vec::new();
         match read_file(jsonl, 0, &mut a, &mut evs, &mut notices) {
@@ -939,17 +1143,29 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
             Err(_) => a.state = AgentState::Missing,
         }
         let _ = m.tool_use_id;
-        read.push(Sub { id: id.clone(), agent: a, events: evs });
+        read.push(Sub {
+            id: id.clone(),
+            agent: a,
+            events: evs,
+        });
         progress(Progress { done: 2 + i, total });
     }
     // an agent named in a notification whose file is missing is listed too
     for (tid, note) in &notices {
         // a background command also sends a task notification: it is not an agent
         let agent_like = is_agent_id(tid) || note.tokens.is_some() || note.tool_uses.is_some();
-        if agent_like && !tid.is_empty() && !read.iter().any(|s| &s.id == tid) && !subs.iter().any(|(i, _, _)| i == tid) {
+        if agent_like
+            && !tid.is_empty()
+            && !read.iter().any(|s| &s.id == tid)
+            && !subs.iter().any(|(i, _, _)| i == tid)
+        {
             let mut a = new_agent("", &format!("agent-{}", clip(tid, 8)), tid, 0);
             a.state = AgentState::Missing;
-            read.push(Sub { id: tid.clone(), agent: a, events: Vec::new() });
+            read.push(Sub {
+                id: tid.clone(),
+                agent: a,
+                events: Vec::new(),
+            });
         }
     }
     read.sort_by(|a, b| {
@@ -1068,7 +1284,11 @@ impl SessionLog {
     /// First and last event time of the whole session in ms.
     pub fn span(&self) -> Option<(i64, i64)> {
         let evs = self.events.iter().map(|e| e.ts).filter(|t| *t > 0);
-        let spans = self.agents.iter().filter_map(|a| a.span).flat_map(|(a, b)| [a, b]);
+        let spans = self
+            .agents
+            .iter()
+            .filter_map(|a| a.span)
+            .flat_map(|(a, b)| [a, b]);
         let all: Vec<i64> = evs.chain(spans).collect();
         Some((*all.iter().min()?, *all.iter().max()?))
     }
@@ -1109,12 +1329,17 @@ mod tests {
 
     /// A tool_use record of the assistant.
     fn tool_use(id: &str, name: &str, input: &str, ts: &str) -> String {
-        format!(r#"{{"type":"assistant","timestamp":"{ts}","message":{{"id":"m{id}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}],"usage":{{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":20}}}}}}"#)
+        format!(
+            r#"{{"type":"assistant","timestamp":"{ts}","message":{{"id":"m{id}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}],"usage":{{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":20}}}}}}"#
+        )
     }
 
     /// A tool_result record of the user.
     fn result(id: &str, content: &str, err: bool, ts: &str) -> String {
-        format!(r#"{{"type":"user","timestamp":"{ts}","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":{err},"content":{}}}]}}}}"#, serde_json::to_string(content).unwrap())
+        format!(
+            r#"{{"type":"user","timestamp":"{ts}","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":{err},"content":{}}}]}}}}"#,
+            serde_json::to_string(content).unwrap()
+        )
     }
 
     /// Level of the one result event after a call of `tool` with `content`.
@@ -1131,7 +1356,11 @@ mod tests {
 
     #[test]
     fn tool_use_error_is_an_error() {
-        let (l, k) = level_of("Edit", "<tool_use_error>File has not been read yet.</tool_use_error>", true);
+        let (l, k) = level_of(
+            "Edit",
+            "<tool_use_error>File has not been read yet.</tool_use_error>",
+            true,
+        );
         assert_eq!((l, k.as_str()), (Level::Error, "tool_use_error"));
     }
 
@@ -1142,12 +1371,19 @@ mod tests {
 
     #[test]
     fn bash_exit_not_zero_is_a_warning() {
-        assert_eq!(level_of("Bash", "Exit code 1\ncargo test failed", true).0, Level::Warning);
+        assert_eq!(
+            level_of("Bash", "Exit code 1\ncargo test failed", true).0,
+            Level::Warning
+        );
     }
 
     #[test]
     fn a_rejected_permission_is_a_warning() {
-        let (l, k) = level_of("Bash", "The user doesn't want to proceed with this tool use.", true);
+        let (l, k) = level_of(
+            "Bash",
+            "The user doesn't want to proceed with this tool use.",
+            true,
+        );
         assert_eq!((l, k.as_str()), (Level::Warning, "permission"));
     }
 
@@ -1198,7 +1434,12 @@ mod tests {
 
     #[test]
     fn internal_records_are_debug() {
-        for ty in ["api-request", "api-request-blob", "data-flow-records", "queue-operation"] {
+        for ty in [
+            "api-request",
+            "api-request-blob",
+            "data-flow-records",
+            "queue-operation",
+        ] {
             let l = format!(r#"{{"type":"{ty}","timestamp":"2026-12-16T10:00:00Z"}}"#);
             assert_eq!(one(&l), (Level::Debug, ty.into()), "{ty}");
         }
@@ -1214,7 +1455,10 @@ mod tests {
         let log = load(&p, &mut |_| {});
         assert_eq!(log.events[0].summary, THINKING_DROPPED);
         assert_eq!(log.events[1].summary, "Let me think about the range.");
-        assert!(log.events.iter().all(|e| e.level == Level::Info && e.kind == "thinking"));
+        assert!(log
+            .events
+            .iter()
+            .all(|e| e.level == Level::Info && e.kind == "thinking"));
     }
 
     #[test]
@@ -1225,21 +1469,39 @@ mod tests {
         put(&p, &[&a, "{not json", &a]);
         let log = load(&p, &mut |_| {});
         assert_eq!(log.corrupt_lines, 1);
-        assert_eq!(log.events.iter().filter(|e| e.kind == "corrupt" && e.level == Level::Debug).count(), 1);
-        assert_eq!(log.events.iter().filter(|e| e.kind == "tool_use").count(), 2);
+        assert_eq!(
+            log.events
+                .iter()
+                .filter(|e| e.kind == "corrupt" && e.level == Level::Debug)
+                .count(),
+            1
+        );
+        assert_eq!(
+            log.events.iter().filter(|e| e.kind == "tool_use").count(),
+            2
+        );
     }
 
     /// A session with a main transcript and subagent files.
     fn session_with_subs(d: &Path) -> PathBuf {
         let main = d.join("sess1.jsonl");
-        let spawn = tool_use("toolu_A", "Agent", r#"{"subagent_type":"kk-advisor","description":"review"}"#, "2026-12-16T10:00:00Z");
+        let spawn = tool_use(
+            "toolu_A",
+            "Agent",
+            r#"{"subagent_type":"kk-advisor","description":"review"}"#,
+            "2026-12-16T10:00:00Z",
+        );
         let note = r#"{"type":"user","timestamp":"2026-12-16T10:09:00Z","message":{"content":"<task-notification>\n<task-id>aa11</task-id>\n<status>completed</status>\n<summary>Agent finished</summary>\n<usage><subagent_tokens>1234</subagent_tokens><tool_uses>2</tool_uses><duration_ms>480000</duration_ms></usage>\n</task-notification>"}}"#;
         put(&main, &[&spawn, note]);
         let sub = d.join("sess1/subagents");
         let r1 = tool_use("u1", "Read", "{}", "2026-12-16T10:01:00Z");
         let r2 = tool_use("u2", "Read", "{}", "2026-12-16T10:08:00Z");
         put(&sub.join("agent-aa11.jsonl"), &[&r1, &r2]);
-        std::fs::write(sub.join("agent-aa11.meta.json"), r#"{"agentType":"kk-advisor","toolUseId":"toolu_A","finished":true}"#).unwrap();
+        std::fs::write(
+            sub.join("agent-aa11.meta.json"),
+            r#"{"agentType":"kk-advisor","toolUseId":"toolu_A","finished":true}"#,
+        )
+        .unwrap();
         main
     }
 
@@ -1262,7 +1524,10 @@ mod tests {
         let main = session_with_subs(d.path());
         let log = load(&main, &mut |_| {});
         let n = &log.agents[1].notified;
-        assert_eq!((n.tokens, n.tool_uses, n.duration_ms), (Some(1234), Some(2), Some(480_000)));
+        assert_eq!(
+            (n.tokens, n.tool_uses, n.duration_ms),
+            (Some(1234), Some(2), Some(480_000))
+        );
     }
 
     #[test]
@@ -1284,7 +1549,12 @@ mod tests {
         let b = r#"{"type":"user","uuid":"u2","timestamp":"2026-12-16T10:09:05Z","message":{"content":"và cái này"}}"#;
         put(&main, &[a, b, a]);
         let log = load(&main, &mut |_| {});
-        let users: Vec<&str> = log.events.iter().filter(|e| e.kind == "user").map(|e| e.summary.as_str()).collect();
+        let users: Vec<&str> = log
+            .events
+            .iter()
+            .filter(|e| e.kind == "user")
+            .map(|e| e.summary.as_str())
+            .collect();
         assert_eq!(users, ["làm đi", "và cái này"]);
     }
 
@@ -1297,9 +1567,20 @@ mod tests {
         put(&main, &[bg, sub]);
         let log = load(&main, &mut |_| {});
         // main, and the one agent that reports usage; the background command is only a row of the log
-        assert_eq!(log.agents.len(), 2, "{:?}", log.agents.iter().map(|a| &a.name).collect::<Vec<_>>());
+        assert_eq!(
+            log.agents.len(),
+            2,
+            "{:?}",
+            log.agents.iter().map(|a| &a.name).collect::<Vec<_>>()
+        );
         assert_eq!(log.agents[1].notified.tokens, Some(99));
-        assert_eq!(log.events.iter().filter(|e| e.kind == "notification").count(), 2);
+        assert_eq!(
+            log.events
+                .iter()
+                .filter(|e| e.kind == "notification")
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -1319,7 +1600,11 @@ mod tests {
     fn a_subagent_still_being_written_is_running() {
         let d = tempfile::tempdir().unwrap();
         let main = session_with_subs(d.path());
-        std::fs::write(d.path().join("sess1/subagents/agent-aa11.meta.json"), r#"{"agentType":"kk-advisor","finished":false}"#).unwrap();
+        std::fs::write(
+            d.path().join("sess1/subagents/agent-aa11.meta.json"),
+            r#"{"agentType":"kk-advisor","finished":false}"#,
+        )
+        .unwrap();
         let log = load(&main, &mut |_| {});
         assert_eq!(log.agents[1].state, AgentState::Running);
     }
@@ -1328,7 +1613,10 @@ mod tests {
     fn no_subagents_gives_only_main() {
         let d = tempfile::tempdir().unwrap();
         let main = d.path().join("s.jsonl");
-        put(&main, &[&tool_use("t", "Read", "{}", "2026-12-16T10:00:00Z")]);
+        put(
+            &main,
+            &[&tool_use("t", "Read", "{}", "2026-12-16T10:00:00Z")],
+        );
         let log = load(&main, &mut |_| {});
         assert_eq!(log.agents.len(), 1);
         assert!(log.has_main);
@@ -1352,9 +1640,19 @@ mod tests {
         let main = d.path().join("s.jsonl");
         let a = tool_use("t1", "Bash", r#"{"command":"ls"}"#, "2026-12-16T10:00:00Z");
         let b = result("t1", "Exit code 2\nboom", true, "2026-12-16T10:00:01Z");
-        let c = tool_use("t2", "Skill", r#"{"skill":"kk-ship"}"#, "2026-12-16T10:00:02Z");
+        let c = tool_use(
+            "t2",
+            "Skill",
+            r#"{"skill":"kk-ship"}"#,
+            "2026-12-16T10:00:02Z",
+        );
         let m = tool_use("t3", "mcp__kanban__ticket", "{}", "2026-12-16T10:00:03Z");
-        let g = tool_use("t4", "Agent", r#"{"subagent_type":"kk-advisor"}"#, "2026-12-16T10:00:04Z");
+        let g = tool_use(
+            "t4",
+            "Agent",
+            r#"{"subagent_type":"kk-advisor"}"#,
+            "2026-12-16T10:00:04Z",
+        );
         put(&main, &[&a, &b, &c, &m, &g]);
         let log = load(&main, &mut |_| {});
         let u = log.used(None);
@@ -1369,7 +1667,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let main = d.path().join("s.jsonl");
         let big = "x".repeat(25_000);
-        let l = format!(r#"{{"type":"assistant","timestamp":"2026-12-16T10:00:00Z","message":{{"id":"m1","model":"claude-opus-5-5","content":[{{"type":"text","text":"{big}"}}]}}}}"#);
+        let l = format!(
+            r#"{{"type":"assistant","timestamp":"2026-12-16T10:00:00Z","message":{{"id":"m1","model":"claude-opus-5-5","content":[{{"type":"text","text":"{big}"}}]}}}}"#
+        );
         put(&main, &[&l]);
         let log = load(&main, &mut |_| {});
         assert_eq!(log.events[0].detail_chars, 25_000);
@@ -1382,7 +1682,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let main = session_with_subs(d.path());
         let long = "审查者".repeat(30);
-        std::fs::write(d.path().join("sess1/subagents/agent-aa11.meta.json"), format!(r#"{{"agentType":"{long}","finished":true}}"#)).unwrap();
+        std::fs::write(
+            d.path().join("sess1/subagents/agent-aa11.meta.json"),
+            format!(r#"{{"agentType":"{long}","finished":true}}"#),
+        )
+        .unwrap();
         let log = load(&main, &mut |_| {});
         assert_eq!(log.agents[1].name, long);
     }

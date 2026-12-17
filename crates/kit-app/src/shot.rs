@@ -58,7 +58,9 @@ pub fn draw(cfg: &Config, route: Route, pixels: bool) -> Result<Rendered, String
     h.run_ok();
     // a transcript is read on a thread: wait for it (at most two minutes), then draw what it gave
     let t0 = std::time::Instant::now();
-    while crate::screens::sess2::load::reading() && t0.elapsed() < std::time::Duration::from_secs(120) {
+    while crate::screens::sess2::load::reading()
+        && t0.elapsed() < std::time::Duration::from_secs(120)
+    {
         std::thread::sleep(std::time::Duration::from_millis(10));
         h.step();
     }

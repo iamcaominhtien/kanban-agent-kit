@@ -6,8 +6,21 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 const NAMES: [&str; 15] = [
-    "Overview", "Projects", "Sessions", "SessionV2", "Usage", "Loaded", "Context", "Insights",
-    "Live", "Settings", "States", "Palette", "Turnoff", "AiRun", "Agent",
+    "Overview",
+    "Projects",
+    "Sessions",
+    "SessionV2",
+    "Usage",
+    "Loaded",
+    "Context",
+    "Insights",
+    "Live",
+    "Settings",
+    "States",
+    "Palette",
+    "Turnoff",
+    "AiRun",
+    "Agent",
 ];
 
 /// A HOME of its own for every call, so a screen that reads real data never reads or writes the

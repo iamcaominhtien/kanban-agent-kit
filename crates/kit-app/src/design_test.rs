@@ -343,7 +343,10 @@ fn resolve(name: &str) -> (Route, Config) {
         cfg.scene = Some(sc);
         return (sc.route(), cfg);
     }
-    (Route::from_name(name).unwrap_or_else(|| panic!("unknown screen {name}")), cfg)
+    (
+        Route::from_name(name).unwrap_or_else(|| panic!("unknown screen {name}")),
+        cfg,
+    )
 }
 
 /// The element match of screen `name` against its board (for a report; `assert_matches_board` fails on it).
@@ -360,8 +363,14 @@ pub fn report_for(name: &str) -> Report {
         if !missing.contains(&d) {
             continue;
         }
-        let dist = |a: &Element| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs() + (a.h - b.h).abs();
-        let near = drawn.elements.iter().filter(|a| b.text.is_none() || a.text.is_some()).min_by(|x, y| dist(x).partial_cmp(&dist(y)).unwrap());
+        let dist = |a: &Element| {
+            (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs() + (a.h - b.h).abs()
+        };
+        let near = drawn
+            .elements
+            .iter()
+            .filter(|a| b.text.is_none() || a.text.is_some())
+            .min_by(|x, y| dist(x).partial_cmp(&dist(y)).unwrap());
         let hint = match near {
             Some(a) => format!(
                 "{d} | board fill {:?} border {} radius {} font {:?} {} {} | nearest {} {:?} at ({:.0}, {:.0}) {:.0}x{:.0} fill {:?} border {} radius {} font {:?} {} {}",

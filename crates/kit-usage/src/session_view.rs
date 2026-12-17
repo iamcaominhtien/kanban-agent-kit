@@ -23,7 +23,14 @@ pub enum Key {
 
 impl Key {
     /// Every key, in the order the help names them.
-    pub const ALL: [Key; 6] = [Key::Agent, Key::Level, Key::Kind, Key::Tool, Key::Skill, Key::Mcp];
+    pub const ALL: [Key; 6] = [
+        Key::Agent,
+        Key::Level,
+        Key::Kind,
+        Key::Tool,
+        Key::Skill,
+        Key::Mcp,
+    ];
 
     /// The word before the colon.
     pub fn name(self) -> &'static str {
@@ -39,7 +46,9 @@ impl Key {
 
     /// The key with this name, or None.
     pub fn from_name(s: &str) -> Option<Key> {
-        Key::ALL.into_iter().find(|k| k.name().eq_ignore_ascii_case(s))
+        Key::ALL
+            .into_iter()
+            .find(|k| k.name().eq_ignore_ascii_case(s))
     }
 }
 
@@ -168,7 +177,11 @@ impl Query {
     /// The query with one more term (the same key and value is not added twice).
     pub fn with_term(&self, k: Key, v: &str) -> Query {
         let mut q = self.clone();
-        if !q.terms.iter().any(|(a, b)| *a == k && b.eq_ignore_ascii_case(v)) {
+        if !q
+            .terms
+            .iter()
+            .any(|(a, b)| *a == k && b.eq_ignore_ascii_case(v))
+        {
             q.terms.push((k, v.to_string()));
         }
         q
@@ -383,7 +396,12 @@ impl Axis {
 pub fn whole_axis(span: (i64, i64)) -> Axis {
     let t1 = span.1.max(span.0 + 1);
     Axis {
-        segs: vec![Seg { t0: span.0, t1, x0: 0.0, x1: 1.0 }],
+        segs: vec![Seg {
+            t0: span.0,
+            t1,
+            x0: 0.0,
+            x1: 1.0,
+        }],
         breaks: Vec::new(),
     }
 }
@@ -446,7 +464,12 @@ pub fn focus_axis_w(intervals: &[(i64, i64)], min_gap_ms: i64, break_w: f32) -> 
     let mut fixed = vec![false; runs.len()];
     let mut widths = vec![0.0f32; runs.len()];
     loop {
-        let free: f64 = dur.iter().zip(&fixed).filter(|(_, f)| !**f).map(|(d, _)| d).sum();
+        let free: f64 = dur
+            .iter()
+            .zip(&fixed)
+            .filter(|(_, f)| !**f)
+            .map(|(d, _)| d)
+            .sum();
         let left = linear - fixed.iter().filter(|f| **f).count() as f32 * MIN_SEG_W;
         let mut changed = false;
         for i in 0..runs.len() {
@@ -469,10 +492,20 @@ pub fn focus_axis_w(intervals: &[(i64, i64)], min_gap_ms: i64, break_w: f32) -> 
     let (mut segs, mut breaks) = (Vec::new(), Vec::new());
     for (i, r) in runs.iter().enumerate() {
         let w = widths[i] * scale;
-        segs.push(Seg { t0: r.0, t1: r.1.max(r.0 + 1), x0: x, x1: x + w });
+        segs.push(Seg {
+            t0: r.0,
+            t1: r.1.max(r.0 + 1),
+            x0: x,
+            x1: x + w,
+        });
         x += w;
         if let Some(next) = runs.get(i + 1) {
-            breaks.push(Break { x0: x, x1: x + break_w, from: r.1, to: next.0 });
+            breaks.push(Break {
+                x0: x,
+                x1: x + break_w,
+                from: r.1,
+                to: next.0,
+            });
             x += break_w;
         }
     }
@@ -521,8 +554,13 @@ mod tests {
     /// Lines of a tool call and its result.
     fn pair(id: &str, tool: &str, out: &str, err: bool, sec: u32) -> Vec<String> {
         vec![
-            format!(r#"{{"type":"assistant","timestamp":"2026-12-16T10:00:{sec:02}Z","message":{{"id":"m{id}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"{id}","name":"{tool}","input":{{"command":"ls"}}}}]}}}}"#),
-            format!(r#"{{"type":"user","timestamp":"2026-12-16T10:00:{sec:02}Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":{err},"content":{}}}]}}}}"#, serde_json::to_string(out).unwrap()),
+            format!(
+                r#"{{"type":"assistant","timestamp":"2026-12-16T10:00:{sec:02}Z","message":{{"id":"m{id}","model":"claude-opus-5-5","content":[{{"type":"tool_use","id":"{id}","name":"{tool}","input":{{"command":"ls"}}}}]}}}}"#
+            ),
+            format!(
+                r#"{{"type":"user","timestamp":"2026-12-16T10:00:{sec:02}Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":{err},"content":{}}}]}}}}"#,
+                serde_json::to_string(out).unwrap()
+            ),
         ]
     }
 
@@ -538,19 +576,28 @@ mod tests {
 
     /// Texts of the summaries of the hits.
     fn kinds(log: &SessionLog, f: &Filter) -> Vec<String> {
-        apply(log, f).iter().map(|&i| format!("{}:{}", log.events[i].level.name(), log.events[i].kind)).collect()
+        apply(log, f)
+            .iter()
+            .map(|&i| format!("{}:{}", log.events[i].level.name(), log.events[i].kind))
+            .collect()
     }
 
     /// A filter for a query text.
     fn q(s: &str) -> Filter {
-        Filter { query: parse(s).unwrap(), ..Filter::default() }
+        Filter {
+            query: parse(s).unwrap(),
+            ..Filter::default()
+        }
     }
 
     #[test]
     fn level_key_filters_by_level() {
         let (_d, log) = sample();
         assert_eq!(kinds(&log, &q("level:error")), vec!["error:tool_result"]);
-        assert_eq!(kinds(&log, &q("level:warning")), vec!["warning:tool_result"]);
+        assert_eq!(
+            kinds(&log, &q("level:warning")),
+            vec!["warning:tool_result"]
+        );
     }
 
     #[test]
@@ -587,19 +634,34 @@ mod tests {
     #[test]
     fn debug_is_hidden_until_shown_or_asked_for() {
         let (_d, log) = sample();
-        assert!(apply(&log, &Filter::default()).iter().all(|&i| log.events[i].level != Level::Debug));
-        let shown = Filter { show_debug: true, ..Filter::default() };
-        assert!(apply(&log, &shown).iter().any(|&i| log.events[i].level == Level::Debug));
+        assert!(apply(&log, &Filter::default())
+            .iter()
+            .all(|&i| log.events[i].level != Level::Debug));
+        let shown = Filter {
+            show_debug: true,
+            ..Filter::default()
+        };
+        assert!(apply(&log, &shown)
+            .iter()
+            .any(|&i| log.events[i].level == Level::Debug));
         assert_eq!(apply(&log, &q("level:debug")).len(), 1);
     }
 
     #[test]
     fn the_range_and_the_lock_narrow_the_result() {
         let (_d, log) = sample();
-        let t = |s: u32| crate::session_log::parse_ms(&format!("2026-12-16T10:00:{s:02}Z")).unwrap();
-        let f = Filter { range: Some((t(2), t(2))), ..Filter::default() };
+        let t =
+            |s: u32| crate::session_log::parse_ms(&format!("2026-12-16T10:00:{s:02}Z")).unwrap();
+        let f = Filter {
+            range: Some((t(2), t(2))),
+            ..Filter::default()
+        };
         assert_eq!(apply(&log, &f).len(), 2);
-        let none = Filter { lock_agent: Some(0), range: Some((t(9), t(9))), ..Filter::default() };
+        let none = Filter {
+            lock_agent: Some(0),
+            range: Some((t(9), t(9))),
+            ..Filter::default()
+        };
         assert!(apply(&log, &none).is_empty());
     }
 
@@ -639,7 +701,9 @@ mod tests {
     fn the_focus_axis_covers_only_the_subagent_period() {
         // 40 subagents of 1 minute each in a 31 hour main session: the axis covers only their run
         let min = 60_000i64;
-        let ivs: Vec<(i64, i64)> = (0..40).map(|i| (1_000_000 + i * 2 * min, 1_000_000 + i * 2 * min + min)).collect();
+        let ivs: Vec<(i64, i64)> = (0..40)
+            .map(|i| (1_000_000 + i * 2 * min, 1_000_000 + i * 2 * min + min))
+            .collect();
         let ax = focus_axis(&ivs, 10 * min).unwrap();
         assert_eq!(ax.start(), 1_000_000);
         assert_eq!(ax.end(), 1_000_000 + 39 * 2 * min + min);

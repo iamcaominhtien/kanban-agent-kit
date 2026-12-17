@@ -3,9 +3,7 @@
 //! agent list and the strip of events. `--sample` and real data go through the same code: both give
 //! a `Detail`.
 
-use super::sessions::{
-    self, silent, style, wrapped, CostCell, Page, Status,
-};
+use super::sessions::{self, silent, style, wrapped, CostCell, Page, Status};
 use crate::state::{Route, State};
 use crate::theme::{self, Face, TextStyle};
 use crate::widgets::glyph;
@@ -31,7 +29,6 @@ const T_CRUMB: TextStyle = style(Face::Sans600, 13.0, 20.0);
 pub const BAR_GROW_SECONDS: f32 = meter::GROW_SECONDS;
 /// Seconds between the start of two neighbouring lane bars when they grow.
 pub const BAR_DELAY_STEP: f32 = 0.06;
-
 
 // ---------------------------------------------------------------- the data
 
@@ -375,7 +372,13 @@ fn compute(ctx: &Context, st: &State) -> Outcome {
 /// The board state the sample shows on the Session or Agent page.
 fn sample_scene(st: &State) -> super::sess2::Scene {
     use super::sess2::Scene;
-    st.scene.filter(|s| s.route() == st.route).unwrap_or(if st.route == Route::Agent { Scene::Agent } else { Scene::SessionV2 })
+    st.scene
+        .filter(|s| s.route() == st.route)
+        .unwrap_or(if st.route == Route::Agent {
+            Scene::Agent
+        } else {
+            Scene::SessionV2
+        })
 }
 
 /// What the screen shows: worked out once for a session and the data it was read from, not every frame.
@@ -668,20 +671,19 @@ fn empty(ui: &mut Ui, p: &Page) {
     );
 }
 
+/// Draws the Agent screen: the page of the selected agent, or the message the Session screen gives.
+pub fn show_agent(ui: &mut Ui, st: &mut State, content: Rect) {
+    let o = detail(ui.ctx(), st);
+    show_outcome(ui, st, content, &o);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cli::Config;
     use crate::widgets::record::Element;
-    use crate::{design_test, shot, testing};
+    use crate::{shot, testing};
     use std::path::PathBuf;
-
-    fn sample_cfg() -> Config {
-        Config {
-            sample: true,
-            ..Default::default()
-        }
-    }
 
     fn center(e: &Element) -> egui::Pos2 {
         egui::pos2(e.x + e.w / 2.0, e.y + e.h / 2.0)
@@ -820,8 +822,13 @@ mod tests {
                 r.id
             );
             let all = t.join("\n");
-            let word_inf = all.split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| w == "inf" || w == "-inf");
-            assert!(!all.contains("$-0.00") && !all.contains("NaN") && !word_inf, "{all}");
+            let word_inf = all
+                .split(|c: char| !c.is_alphanumeric() && c != '-')
+                .any(|w| w == "inf" || w == "-inf");
+            assert!(
+                !all.contains("$-0.00") && !all.contains("NaN") && !word_inf,
+                "{all}"
+            );
             assert!(list.iter().any(|e| e.kind == "card"), "{}", r.id);
         }
     }
@@ -860,10 +867,4 @@ mod tests {
         let drawn = shot::draw(&cfg, Route::Session, false).unwrap();
         assert!(record::texts(&drawn.elements).contains(&"Dự án trống".to_string()));
     }
-}
-
-/// Draws the Agent screen: the page of the selected agent, or the message the Session screen gives.
-pub fn show_agent(ui: &mut Ui, st: &mut State, content: Rect) {
-    let o = detail(ui.ctx(), st);
-    show_outcome(ui, st, content, &o);
 }

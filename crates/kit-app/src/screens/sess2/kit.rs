@@ -96,7 +96,9 @@ pub fn fit_mid(ui: &Ui, s: &str, st: &TextStyle, max: f32) -> String {
         keep -= 1;
         let head = keep / 3;
         let tail = keep - head;
-        let t: String = ch[..head].iter().collect::<String>() + "…" + &ch[ch.len() - tail..].iter().collect::<String>();
+        let t: String = ch[..head].iter().collect::<String>()
+            + "…"
+            + &ch[ch.len() - tail..].iter().collect::<String>();
         if tw(ui, &t, st) <= max {
             return t;
         }
@@ -126,7 +128,15 @@ pub fn fit(ui: &Ui, s: &str, st: &TextStyle, max: f32) -> String {
 }
 
 /// Draws and records a box: fill, border, radius and hard shadow.
-pub fn boxed(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32, shadow: f32, kind: &str) {
+pub fn boxed(
+    ui: &Ui,
+    rect: Rect,
+    fill: Color32,
+    border: f32,
+    radius: f32,
+    shadow: f32,
+    kind: &str,
+) {
     paint_box(ui, rect, fill, border, radius, shadow);
     if record::active() {
         record::push(
@@ -169,7 +179,15 @@ pub fn level_colors(l: Level) -> (Color32, Color32) {
 }
 
 /// A dashed outline of a rounded rectangle (dashes of `dash` px, gaps of `gap` px).
-pub fn dashed_rect(ui: &Ui, rect: Rect, radius: f32, color: Color32, width: f32, dash: f32, gap: f32) {
+pub fn dashed_rect(
+    ui: &Ui,
+    rect: Rect,
+    radius: f32,
+    color: Color32,
+    width: f32,
+    dash: f32,
+    gap: f32,
+) {
     let rad = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
     let mut pts: Vec<Pos2> = Vec::new();
     let corner = |c: Pos2, a0: f32, pts: &mut Vec<Pos2>| {
@@ -180,9 +198,21 @@ pub fn dashed_rect(ui: &Ui, rect: Rect, radius: f32, color: Color32, width: f32,
     };
     let pi = std::f32::consts::PI;
     corner(egui::pos2(rect.min.x + rad, rect.min.y + rad), pi, &mut pts);
-    corner(egui::pos2(rect.max.x - rad, rect.min.y + rad), 1.5 * pi, &mut pts);
-    corner(egui::pos2(rect.max.x - rad, rect.max.y - rad), 0.0, &mut pts);
-    corner(egui::pos2(rect.min.x + rad, rect.max.y - rad), 0.5 * pi, &mut pts);
+    corner(
+        egui::pos2(rect.max.x - rad, rect.min.y + rad),
+        1.5 * pi,
+        &mut pts,
+    );
+    corner(
+        egui::pos2(rect.max.x - rad, rect.max.y - rad),
+        0.0,
+        &mut pts,
+    );
+    corner(
+        egui::pos2(rect.min.x + rad, rect.max.y - rad),
+        0.5 * pi,
+        &mut pts,
+    );
     pts.push(pts[0]);
     let shapes = egui::Shape::dashed_line(&pts, egui::Stroke::new(width, color), dash, gap);
     ui.painter().extend(shapes);
@@ -204,8 +234,19 @@ pub fn hatch(ui: &Ui, rect: Rect, color: Color32, gap: f32) {
 
 /// The segmented toggle (`.seg`): two or more labels, the active one butter. Returns the label
 /// that was clicked. `dim` draws it faded and not clickable.
-pub fn seg(ui: &mut Ui, id: &str, x: f32, y: f32, labels: &[&str], active: usize, dim: bool) -> Option<usize> {
-    let widths: Vec<f32> = labels.iter().map(|l| tw(ui, l, &theme::T_SEG) + 28.0).collect();
+pub fn seg(
+    ui: &mut Ui,
+    id: &str,
+    x: f32,
+    y: f32,
+    labels: &[&str],
+    active: usize,
+    dim: bool,
+) -> Option<usize> {
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|l| tw(ui, l, &theme::T_SEG) + 28.0)
+        .collect();
     let total: f32 = widths.iter().sum::<f32>() + 2.0 * (labels.len() as f32 - 1.0) + 4.0;
     let outer = r(x, y, total, 36.0);
     let fade = |c: Color32| if dim { c.gamma_multiply(0.5) } else { c };
@@ -228,9 +269,14 @@ pub fn seg(ui: &mut Ui, id: &str, x: f32, y: f32, labels: &[&str], active: usize
             ui.painter().rect_filled(cell, rr, fade(theme::BUTTER));
         }
         if i + 1 < labels.len() {
-            ui.painter().rect_filled(r(cell.max.x, y + 2.0, 2.0, 32.0), 0.0, fade(theme::INK));
+            ui.painter()
+                .rect_filled(r(cell.max.x, y + 2.0, 2.0, 32.0), 0.0, fade(theme::INK));
         }
-        let resp = ui.interact(cell, Id::unique(("seg", id, i)), if dim { Sense::hover() } else { Sense::click() });
+        let resp = ui.interact(
+            cell,
+            Id::unique(("seg", id, i)),
+            if dim { Sense::hover() } else { Sense::click() },
+        );
         if resp.clicked() {
             clicked = Some(i);
         }
@@ -239,9 +285,25 @@ pub fn seg(ui: &mut Ui, id: &str, x: f32, y: f32, labels: &[&str], active: usize
         }
         let c = fade(theme::INK);
         if i == active {
-            composite(ui, cell, fade(theme::BUTTER), 0.0, 0.0, 0.0, "tab", l, &theme::T_SEG);
+            composite(
+                ui,
+                cell,
+                fade(theme::BUTTER),
+                0.0,
+                0.0,
+                0.0,
+                "tab",
+                l,
+                &theme::T_SEG,
+            );
             let lw = tw(ui, l, &theme::T_SEG);
-            plain(ui, egui::pos2(cell.center().x - lw / 2.0, cell.min.y + 7.0), l, &theme::T_SEG, c);
+            plain(
+                ui,
+                egui::pos2(cell.center().x - lw / 2.0, cell.min.y + 7.0),
+                l,
+                &theme::T_SEG,
+                c,
+            );
         } else {
             in_cell(ui, cell, l, &theme::T_SEG, c, Align::Mid);
         }
@@ -280,27 +342,60 @@ pub fn chip_h(
     min_w: f32,
     h: f32,
 ) -> (Rect, bool, bool) {
-    let lw = tw(ui, label.strip_suffix(" ▾").unwrap_or(label), &S12_16_500) + if label.ends_with(" ▾") { 7.0 } else { 0.0 };
+    let lw = tw(ui, label.strip_suffix(" ▾").unwrap_or(label), &S12_16_500)
+        + if label.ends_with(" ▾") { 7.0 } else { 0.0 };
     let xw = if close { 6.0 + 7.0 } else { 0.0 };
     let w = (2.0 * (1.5 + 10.0) + lw + xw).max(min_w);
     let rect = r(x, y, w, h);
     let resp = ui.interact(rect, Id::unique(("chip", id)), Sense::click());
-    composite(ui, rect, fill, theme::BORDER_THIN, 8.0, 0.0, "chip", label, &S12_16_500);
+    composite(
+        ui,
+        rect,
+        fill,
+        theme::BORDER_THIN,
+        8.0,
+        0.0,
+        "chip",
+        label,
+        &S12_16_500,
+    );
     if dashed {
         dashed_rect(ui, rect, 8.0, theme::INK, 1.5, 4.0, 3.0);
     }
     if let Some(base) = label.strip_suffix(" ▾") {
         let bw = tw(ui, base, &S12_16_500);
-        plain(ui, egui::pos2(rect.min.x + 11.5, y + (h - 16.0) / 2.0), base, &S12_16_500, theme::INK);
-        tri(ui, '▾', egui::pos2(rect.min.x + 11.5 + bw + 9.0, y + 14.0), 7.0, theme::INK, None, ("Be Vietnam Pro", 12.0, 500));
+        plain(
+            ui,
+            egui::pos2(rect.min.x + 11.5, y + (h - 16.0) / 2.0),
+            base,
+            &S12_16_500,
+            theme::INK,
+        );
+        tri(
+            ui,
+            '▾',
+            egui::pos2(rect.min.x + 11.5 + bw + 9.0, y + 14.0),
+            7.0,
+            theme::INK,
+            None,
+            ("Be Vietnam Pro", 12.0, 500),
+        );
     } else {
-        plain(ui, egui::pos2(rect.min.x + 11.5, y + (h - 16.0) / 2.0), label, &S12_16_500, theme::INK);
+        plain(
+            ui,
+            egui::pos2(rect.min.x + 11.5, y + (h - 16.0) / 2.0),
+            label,
+            &S12_16_500,
+            theme::INK,
+        );
     }
     let mut close_clicked = false;
     if close {
         let xr = r(rect.max.x - 11.5 - 7.0, y + 6.0, 7.0, 16.0);
         text::left(ui, xr.min, "×", &M12_16, theme::INK);
-        let cr = resp.interact_pointer_pos().is_some_and(|p| p.x >= xr.min.x - 4.0);
+        let cr = resp
+            .interact_pointer_pos()
+            .is_some_and(|p| p.x >= xr.min.x - 4.0);
         close_clicked = resp.clicked() && cr;
     }
     if resp.hovered() {
@@ -313,7 +408,16 @@ pub fn chip_h(
 pub fn count_pill(ui: &Ui, right: f32, y: f32, label: &str, fill: Color32, h: f32) -> Rect {
     let w = tw(ui, label, &S10_16_600) + 14.0;
     let rect = r(right - w, y, w, h);
-    pill_text(ui, rect, fill, theme::BORDER_THIN, &S10_16_600, label, theme::INK, 0.0);
+    pill_text(
+        ui,
+        rect,
+        fill,
+        theme::BORDER_THIN,
+        &S10_16_600,
+        label,
+        theme::INK,
+        0.0,
+    );
     rect
 }
 
@@ -322,9 +426,25 @@ pub fn warn_pill(ui: &Ui, x: f32, y: f32, label: &str) -> Rect {
     let st = style(Face::Sans600, 10.0, 12.0);
     let w = crate::widgets::glyph::width(ui, label, &st) + 14.0;
     let rect = r(x, y, w, 16.0);
-    composite(ui, rect, theme::CORAL, theme::BORDER_THIN, 9999.0, 0.0, "pill", label, &st);
+    composite(
+        ui,
+        rect,
+        theme::CORAL,
+        theme::BORDER_THIN,
+        9999.0,
+        0.0,
+        "pill",
+        label,
+        &st,
+    );
     crate::screens::sessions::silent(|| {
-        crate::widgets::glyph::label(ui, egui::pos2(rect.min.x + 7.0, rect.min.y + 2.0), label, &st, theme::INK);
+        crate::widgets::glyph::label(
+            ui,
+            egui::pos2(rect.min.x + 7.0, rect.min.y + 2.0),
+            label,
+            &st,
+            theme::INK,
+        );
     });
     rect
 }
@@ -386,7 +506,7 @@ pub fn num(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(' ');
         }
         out.push(c);
@@ -406,17 +526,42 @@ pub fn query_key_color() -> Color32 {
 
 /// A small solid triangle in place of `▸` (right), `◂` (left) or `▾` (down), centred on `c`; the
 /// fonts have no such glyph. Recorded as the text it stands for.
-pub fn tri(ui: &Ui, which: char, c: Pos2, size: f32, color: Color32, cell: Option<Rect>, font: (&str, f32, u16)) {
+pub fn tri(
+    ui: &Ui,
+    which: char,
+    c: Pos2,
+    size: f32,
+    color: Color32,
+    cell: Option<Rect>,
+    font: (&str, f32, u16),
+) {
     let s = size / 2.0;
     let pts = match which {
-        '▸' => vec![egui::pos2(c.x - s * 0.6, c.y - s), egui::pos2(c.x + s * 0.8, c.y), egui::pos2(c.x - s * 0.6, c.y + s)],
-        '◂' => vec![egui::pos2(c.x + s * 0.6, c.y - s), egui::pos2(c.x - s * 0.8, c.y), egui::pos2(c.x + s * 0.6, c.y + s)],
-        _ => vec![egui::pos2(c.x - s, c.y - s * 0.6), egui::pos2(c.x + s, c.y - s * 0.6), egui::pos2(c.x, c.y + s * 0.8)],
+        '▸' => vec![
+            egui::pos2(c.x - s * 0.6, c.y - s),
+            egui::pos2(c.x + s * 0.8, c.y),
+            egui::pos2(c.x - s * 0.6, c.y + s),
+        ],
+        '◂' => vec![
+            egui::pos2(c.x + s * 0.6, c.y - s),
+            egui::pos2(c.x - s * 0.8, c.y),
+            egui::pos2(c.x + s * 0.6, c.y + s),
+        ],
+        _ => vec![
+            egui::pos2(c.x - s, c.y - s * 0.6),
+            egui::pos2(c.x + s, c.y - s * 0.6),
+            egui::pos2(c.x, c.y + s * 0.8),
+        ],
     };
-    ui.painter().add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
+    ui.painter()
+        .add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
     if record::active() {
         let rect = cell.unwrap_or_else(|| Rect::from_center_size(c, egui::vec2(size, size)));
-        record::push(Element::new("text", rect).text(&which.to_string()).font(font.0, font.1, font.2));
+        record::push(
+            Element::new("text", rect)
+                .text(&which.to_string())
+                .font(font.0, font.1, font.2),
+        );
     }
 }
 
@@ -424,7 +569,17 @@ pub fn tri(ui: &Ui, which: char, c: Pos2, size: f32, color: Color32, cell: Optio
 /// a segment): the board holds such a box as a single element. The text itself is drawn by the
 /// caller, without a record of its own (`plain`).
 #[allow(clippy::too_many_arguments)]
-pub fn composite(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32, shadow: f32, kind: &str, label: &str, st: &TextStyle) {
+pub fn composite(
+    ui: &Ui,
+    rect: Rect,
+    fill: Color32,
+    border: f32,
+    radius: f32,
+    shadow: f32,
+    kind: &str,
+    label: &str,
+    st: &TextStyle,
+) {
     paint_box(ui, rect, fill, border, radius, shadow);
     if record::active() {
         record::push(
@@ -464,26 +619,68 @@ pub fn in_cell(ui: &Ui, cell: Rect, s: &str, st: &TextStyle, c: Color32, a: Alig
         Align::Mid => cell.center().x - w / 2.0,
         Align::Right => cell.max.x - w,
     };
-    plain(ui, egui::pos2(x, cell.min.y + (cell.height() - st.line) / 2.0), s, st, c);
+    plain(
+        ui,
+        egui::pos2(x, cell.min.y + (cell.height() - st.line) / 2.0),
+        s,
+        st,
+        c,
+    );
     if record::active() {
-        record::push(Element::new("text", cell).text(s).font(st.face.css_family(), st.size, st.face.weight()));
+        record::push(Element::new("text", cell).text(s).font(
+            st.face.css_family(),
+            st.size,
+            st.face.weight(),
+        ));
     }
 }
 
 /// Draws a pill (box with its label centred) as one element.
 #[allow(clippy::too_many_arguments)]
-pub fn pill_text(ui: &Ui, rect: Rect, fill: Color32, border: f32, st: &TextStyle, label: &str, color: Color32, shadow: f32) {
+pub fn pill_text(
+    ui: &Ui,
+    rect: Rect,
+    fill: Color32,
+    border: f32,
+    st: &TextStyle,
+    label: &str,
+    color: Color32,
+    shadow: f32,
+) {
     composite(ui, rect, fill, border, 9999.0, shadow, "pill", label, st);
     let w = tw(ui, label, st);
-    plain(ui, egui::pos2(rect.center().x - w / 2.0, rect.min.y + (rect.height() - st.line) / 2.0), label, st, color);
+    plain(
+        ui,
+        egui::pos2(
+            rect.center().x - w / 2.0,
+            rect.min.y + (rect.height() - st.line) / 2.0,
+        ),
+        label,
+        st,
+        color,
+    );
 }
 
 /// Draws `s` and records it with the weight the board gives it (the fonts have one mono weight).
-pub fn put_wt(ui: &Ui, x: f32, y: f32, s: &str, st: &TextStyle, c: Color32, weight: u16, w: Option<f32>) -> Rect {
+#[allow(clippy::too_many_arguments)]
+pub fn put_wt(
+    ui: &Ui,
+    x: f32,
+    y: f32,
+    s: &str,
+    st: &TextStyle,
+    c: Color32,
+    weight: u16,
+    w: Option<f32>,
+) -> Rect {
     let rc = plain(ui, egui::pos2(x, y), s, st, c);
     if record::active() {
         let rect = w.map(|w| r(x, y, w, st.line)).unwrap_or(rc);
-        record::push(Element::new("text", rect).text(s).font(st.face.css_family(), st.size, weight));
+        record::push(Element::new("text", rect).text(s).font(
+            st.face.css_family(),
+            st.size,
+            weight,
+        ));
     }
     rc
 }
@@ -492,13 +689,28 @@ pub fn put_wt(ui: &Ui, x: f32, y: f32, s: &str, st: &TextStyle, c: Color32, weig
 pub fn in_box(ui: &Ui, cell: Rect, pos: Pos2, s: &str, st: &TextStyle, c: Color32) {
     plain(ui, pos, s, st, c);
     if record::active() {
-        record::push(Element::new("text", cell).text(s).font(st.face.css_family(), st.size, st.face.weight()));
+        record::push(Element::new("text", cell).text(s).font(
+            st.face.css_family(),
+            st.size,
+            st.face.weight(),
+        ));
     }
 }
 
 /// `composite` with a weight the font set has no file for (the record says what the board says).
 #[allow(clippy::too_many_arguments)]
-pub fn composite_wt(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32, shadow: f32, kind: &str, label: &str, st: &TextStyle, weight: u16) {
+pub fn composite_wt(
+    ui: &Ui,
+    rect: Rect,
+    fill: Color32,
+    border: f32,
+    radius: f32,
+    shadow: f32,
+    kind: &str,
+    label: &str,
+    st: &TextStyle,
+    weight: u16,
+) {
     paint_box(ui, rect, fill, border, radius, shadow);
     if record::active() {
         record::push(

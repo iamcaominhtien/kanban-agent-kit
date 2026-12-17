@@ -150,7 +150,9 @@ impl View {
     pub fn calls(&self, i: usize) -> (u64, u64) {
         match self.calls.get(i) {
             Some(Some(c)) => *c,
-            _ => self.log.agents.get(i).map_or((0, 0), |a| (a.tool_calls(), a.tools.values().map(|t| t.1).sum())),
+            _ => self.log.agents.get(i).map_or((0, 0), |a| {
+                (a.tool_calls(), a.tools.values().map(|t| t.1).sum())
+            }),
         }
     }
 
@@ -262,7 +264,11 @@ impl PageUi {
 
     /// Whether the log has the page: any query term, debug shown, a row opened.
     pub fn log_focus(&self, loading: bool) -> bool {
-        loading || !self.query.terms.is_empty() || !self.query.words.is_empty() || self.show_debug || self.open.is_some()
+        loading
+            || !self.query.terms.is_empty()
+            || !self.query.words.is_empty()
+            || self.show_debug
+            || self.open.is_some()
     }
 }
 
@@ -272,7 +278,13 @@ fn ui_id(agent: Option<usize>, session: &str) -> Id {
 }
 
 /// Reads the page's state (a fresh one on the first frame, started as the scene wants).
-pub fn page_ui(ctx: &Context, session: &str, agent: Option<usize>, scene: Option<Scene>, log: &SessionLog) -> PageUi {
+pub fn page_ui(
+    ctx: &Context,
+    session: &str,
+    agent: Option<usize>,
+    scene: Option<Scene>,
+    log: &SessionLog,
+) -> PageUi {
     let id = ui_id(agent, session);
     if let Some(p) = ctx.data(|d| d.get_temp::<PageUi>(id)) {
         return p;
@@ -372,7 +384,11 @@ use egui::{Rect, Ui};
 /// The agents pill, as written: `8 agents · 1 chạy`.
 fn agents_text(log: &SessionLog, d: &Detail) -> String {
     // the lanes of the page are the log's agents; the list's count stands in until the log is read
-    let n = if log.agents.is_empty() { d.agents.len().max(1) } else { log.agents.len() };
+    let n = if log.agents.is_empty() {
+        d.agents.len().max(1)
+    } else {
+        log.agents.len()
+    };
     let running = log
         .agents
         .iter()
@@ -392,7 +408,10 @@ pub fn head_of(d: &Detail, log: &SessionLog) -> Head {
     let cost = match &d.cost {
         Some(CostCell::Usd(u)) => fmt_usd(*u),
         Some(CostCell::Estimate(u)) => format!("~{}", fmt_usd(*u)),
-        Some(CostCell::Pending) => d.estimate.map(|e| format!("~{}", fmt_usd(e))).unwrap_or_else(|| "đang tính".into()),
+        Some(CostCell::Pending) => d
+            .estimate
+            .map(|e| format!("~{}", fmt_usd(e)))
+            .unwrap_or_else(|| "đang tính".into()),
         Some(c) => c.label(),
         None => "not recorded".into(),
     };
@@ -403,7 +422,9 @@ pub fn head_of(d: &Detail, log: &SessionLog) -> Head {
         tokens: format!("{} tokens", fmt_tokens(d.tokens)),
         cost,
         agents: agents_text(log, d),
-        lines: d.lines.map(|(a, r)| format!("+{} −{}", kit::num(a), kit::num(r))),
+        lines: d
+            .lines
+            .map(|(a, r)| format!("+{} −{}", kit::num(a), kit::num(r))),
     }
 }
 
@@ -428,15 +449,21 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
     if st.is_sample() {
         // an agent picked on the Session page is one of that page's lanes; with none picked the Agent page shows its board
         let picked = st.route == Route::Agent && selected_agent(ctx).is_some();
-        let scene = st
-            .scene
-            .filter(|s| s.route() == st.route)
-            .unwrap_or(if st.route == Route::Agent && !picked { Scene::Agent } else { Scene::SessionV2 });
+        let scene = st.scene.filter(|s| s.route() == st.route).unwrap_or(
+            if st.route == Route::Agent && !picked {
+                Scene::Agent
+            } else {
+                Scene::SessionV2
+            },
+        );
         return Some(crate::sample::sess2::view(scene, d));
     }
     let l = sessions::loaded(ctx, st);
     let path = main_path(&l, st, &d.id)?;
-    let delay = std::env::var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let delay = std::env::var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     Some(match load::request(ctx, &path, delay) {
         load::Slot::Ready(log) => View {
             head: head_of(d, &log),
@@ -460,7 +487,7 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
                 now_ms: 0,
                 fake_hover: None,
                 costs: Vec::new(),
-            calls: Vec::new(),
+                calls: Vec::new(),
             }
         }
     })
@@ -470,7 +497,16 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
 fn pill32(ui: &Ui, right: f32, y: f32, label: &str, fill: egui::Color32) -> f32 {
     let w = kit::tw(ui, label, &kit::S14_16_600) + 30.0;
     let rect = kit::r(right - w, y, w, 32.0);
-    kit::pill_text(ui, rect, fill, theme::BORDER_THIN, &kit::S14_16_600, label, theme::INK, 0.0);
+    kit::pill_text(
+        ui,
+        rect,
+        fill,
+        theme::BORDER_THIN,
+        &kit::S14_16_600,
+        label,
+        theme::INK,
+        0.0,
+    );
     rect.min.x
 }
 
@@ -502,7 +538,13 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         right = pill32(ui, right, title.min.y + 3.0, label, *fill) - 12.0;
     }
     let ctx = ui.ctx().clone();
-    let mut pu = page_ui(&ctx, &d.id, None, st.scene.filter(|_| view.sample), &view.log);
+    let mut pu = page_ui(
+        &ctx,
+        &d.id,
+        None,
+        st.scene.filter(|_| view.sample),
+        &view.log,
+    );
     if view.sample && pu.fake_hover && ui.input(|i| i.pointer.hover_pos()).is_some() {
         pu.fake_hover = false;
     }
@@ -522,7 +564,17 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         timeline::draw_strip(ui, strip, &view, &mut pu);
         let log_y = strip.max.y + 12.0;
         let lc = kit::r(p.x0, log_y, p.w, p.bottom - log_y);
-        logcard::draw(ui, lc, &view, &mut pu, &logcard::Cfg { lock: None, caption: cap, scope: "session" });
+        logcard::draw(
+            ui,
+            lc,
+            &view,
+            &mut pu,
+            &logcard::Cfg {
+                lock: None,
+                caption: cap,
+                scope: "session",
+            },
+        );
     } else {
         let top = p.cy + 107.0;
         let w1 = (p.w - 16.0) * 668.0 / 1140.0;
@@ -534,11 +586,28 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         if pu.token {
             let ch = timeline::chart(&view, &pu, tl.width() - 272.0);
             let note = format!("Thang chỉ subagent 0–{:.1}M · main ngoài thang · bar không hẹp hơn 12px, số thật kề bên · không break mark", ch.token_max as f64 / 1e6);
-            kit::put(ui, tl.min.x + 22.0, tl.max.y - 26.0, &note, &kit::style_note(), theme::INK);
+            kit::put(
+                ui,
+                tl.min.x + 22.0,
+                tl.max.y - 26.0,
+                &note,
+                &kit::style_note(),
+                theme::INK,
+            );
         }
         let ly = top + 276.0 + 12.0;
         let lc = kit::r(p.x0, ly, p.w, p.bottom - ly);
-        logcard::draw(ui, lc, &view, &mut pu, &logcard::Cfg { lock: None, caption: cap, scope: "session" });
+        logcard::draw(
+            ui,
+            lc,
+            &view,
+            &mut pu,
+            &logcard::Cfg {
+                lock: None,
+                caption: cap,
+                scope: "session",
+            },
+        );
     }
     if let Some(pk) = pick {
         let q = match pk {
@@ -568,14 +637,24 @@ pub fn agent_page(ui: &mut Ui, st: &mut State, p: &Page, d: &Detail) {
     let ai = selected_agent(&ctx)
         .filter(|i| *i < view.log.agents.len())
         .or_else(|| {
-            let sample_pick = if view.sample { crate::sample::sess2::agent_of(st.scene) } else { None };
+            let sample_pick = if view.sample {
+                crate::sample::sess2::agent_of(st.scene)
+            } else {
+                None
+            };
             sample_pick.filter(|i| *i < view.log.agents.len())
         })
         .unwrap_or(usize::from(view.log.agents.len() > 1));
     if view.log.agents.is_empty() {
         return;
     }
-    let mut pu = page_ui(&ctx, &d.id, Some(ai), st.scene.filter(|_| view.sample), &view.log);
+    let mut pu = page_ui(
+        &ctx,
+        &d.id,
+        Some(ai),
+        st.scene.filter(|_| view.sample),
+        &view.log,
+    );
     agent::draw(ui, st, p, &view, ai, &mut pu);
     save_ui(&ctx, &d.id, Some(ai), &pu);
 }
