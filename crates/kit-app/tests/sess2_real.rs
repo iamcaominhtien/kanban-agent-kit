@@ -29,7 +29,14 @@ fn copy_tree(from: &Path, to: &Path) {
         if e.file_type().unwrap().is_dir() {
             copy_tree(&e.path(), &t);
         } else {
-            std::fs::copy(e.path(), t).unwrap();
+            std::fs::copy(e.path(), &t).unwrap();
+            // a copy is fresh on every system (macOS keeps the time on copy, Linux does not)
+            std::fs::File::options()
+                .write(true)
+                .open(&t)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now())
+                .unwrap();
         }
     }
 }

@@ -1168,6 +1168,7 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
                     || (m.finished.is_none()
                         && log.has_main
                         && recently_written(jsonl)
+                        && a.span.is_some_and(|(_, last)| now_ms() - last < 120_000)
                         && !notices.iter().any(|(t, _)| t == id));
                 a.state = if live {
                     AgentState::Running
@@ -1230,6 +1231,13 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
         .collect();
     log.events = events;
     log
+}
+
+/// The time now in ms since the epoch.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// Whether the file was written within the last two minutes.
@@ -1686,10 +1694,20 @@ mod tests {
                 + "\n",
         )
         .unwrap();
+        let f = d.path().join("sess1/subagents/agent-aa11.jsonl");
+        // a just-copied old session has fresh files but old record times: done
+        let log = load(&plain, &mut |_| {});
+        assert_eq!(log.agents[1].state, AgentState::Done);
+        // an agent whose last record is from this minute and whose file was just written is running
+        let now = chrono::Utc::now().to_rfc3339();
+        std::fs::write(
+            &f,
+            format!(r#"{{"type":"user","timestamp":"{now}","message":{{"content":"go"}}}}"#) + "\n",
+        )
+        .unwrap();
         let log = load(&plain, &mut |_| {});
         assert_eq!(log.agents[1].state, AgentState::Running);
-        // an old file is done
-        let f = d.path().join("sess1/subagents/agent-aa11.jsonl");
+        // the same file written an hour ago is done
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         std::fs::File::options()
             .write(true)
@@ -1697,7 +1715,7 @@ mod tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        let log = load(&main, &mut |_| {});
+        let log = load(&plain, &mut |_| {});
         assert_eq!(log.agents[1].state, AgentState::Done);
     }
 
