@@ -174,7 +174,7 @@ fn clicking_an_agent_opens_the_agent_page_and_the_breadcrumb_goes_back() {
     testing::click(&mut h, centre(find(&l, "kk-tester-execute")));
     assert_eq!(h.state().state.route, Route::Agent);
     let l = frame(&mut h);
-    assert!(has(&l, "KK-TESTER-EXECUTE") || has(&l, "kk-tester-execute"), "{:?}", record::texts(&l));
+    assert!(has(&l, "KK-TESTER-EXECUTE") || has(&l, "kk-tester-execute"), "{:?}", record::all_texts(&l));
     assert!(has(&l, "Tool calls") && has(&l, "Activity timeline"));
     // the breadcrumb: the session id goes back to the Session page
     let id = l.iter().find(|e| e.text.as_deref() == Some("bb4592") && e.y < 140.0).expect("the id in the breadcrumb");
@@ -239,8 +239,8 @@ fn the_time_and_token_toggle_changes_the_scale_and_back() {
     let token = l.iter().filter(|e| e.text.as_deref() == Some("Token")).min_by(|a, b| a.y.partial_cmp(&b.y).unwrap()).unwrap().clone();
     testing::click(&mut h, centre(&token));
     let l = frame(&mut h);
-    assert!(has(&l, "Thời lượng"), "{:?}", record::texts(&l));
-    assert!(record::texts(&l).iter().any(|t| t.starts_with("main · ") && t.ends_with("ngoài thang đo")));
+    assert!(has(&l, "Thời lượng"), "{:?}", record::all_texts(&l));
+    assert!(record::all_texts(&l).iter().any(|t| t.starts_with("main · ") && t.ends_with("ngoài thang đo")));
     // twice more: back to Time and to Token again
     let time = l.iter().filter(|e| e.text.as_deref() == Some("Time")).min_by(|a, b| a.y.partial_cmp(&b.y).unwrap()).unwrap().clone();
     testing::click(&mut h, centre(&time));
@@ -268,7 +268,7 @@ fn typing_a_query_filters_rows_a_chip_click_adds_a_term_and_a_bad_query_keeps_th
     let mut h = session();
     type_query(&mut h, "level:warning");
     let l = frame(&mut h);
-    let rows = record::texts(&l);
+    let rows = record::all_texts(&l);
     assert!(rows.iter().any(|t| t.starts_with("Bash exit 1")), "{rows:?}");
     assert!(!rows.iter().any(|t| t.starts_with("Mình đọc session.rs")), "{rows:?}");
     // a chip for the term is shown
@@ -276,13 +276,13 @@ fn typing_a_query_filters_rows_a_chip_click_adds_a_term_and_a_bad_query_keeps_th
     // a malformed query: the message shows, the rows stay as they were
     type_query(&mut h, "level:loud");
     let l = frame(&mut h);
-    let texts = record::texts(&l);
+    let texts = record::all_texts(&l);
     assert!(texts.iter().any(|t| t.contains("level:loud không có")), "{texts:?}");
     assert!(texts.iter().any(|t| t.starts_with("Bash exit 1")), "the previous result is kept");
     // fixing it again works (wrong order: bad first, then good)
     type_query(&mut h, "level:error");
     let l = frame(&mut h);
-    let texts = record::texts(&l);
+    let texts = record::all_texts(&l);
     assert!(texts.iter().any(|t| t.starts_with("Edit: File has not been read")), "{texts:?}");
     assert!(!texts.iter().any(|t| t.starts_with("Bash exit 1")));
     // clicking the x of the chip clears the term
@@ -300,8 +300,8 @@ fn a_click_on_a_tools_used_row_filters_the_log_by_it() {
     let bash = l.iter().find(|e| e.text.as_deref() == Some("Bash") && e.y < 400.0).expect("Bash row").clone();
     testing::click(&mut h, egui::pos2(bash.x + 20.0, bash.y + 12.0));
     let l = frame(&mut h);
-    assert!(has(&l, "tool: Bash"), "{:?}", record::texts(&l));
-    let rows = record::texts(&l);
+    assert!(has(&l, "tool: Bash"), "{:?}", record::all_texts(&l));
+    let rows = record::all_texts(&l);
     assert!(rows.iter().any(|t| t.starts_with("Bash exit 1")));
     assert!(!rows.iter().any(|t| t.starts_with("Mình đọc")));
 }
@@ -317,7 +317,7 @@ fn the_debug_switch_shows_the_debug_rows() {
     let l = frame(&mut h);
     let sw = l.iter().find(|e| e.kind == "switch").unwrap();
     assert_eq!(sw.name.as_deref(), Some("on"));
-    assert!(record::texts(&l).iter().any(|t| t.starts_with("debug ")), "the debug button counts them now");
+    assert!(record::all_texts(&l).iter().any(|t| t.starts_with("debug ")), "the debug button counts them now");
 }
 
 #[test]
@@ -330,12 +330,12 @@ fn a_row_opens_and_closes_with_a_click_and_keys_move_between_rows() {
     assert!(has(&l, "Sao chép"), "the detail of the row is open");
     assert!(has(&l, "Bấm lại hàng để thu gọn · phím ↑ ↓ đổi hàng · Enter mở hoặc thu"));
     // the arrow keys move the opened row: the next row's reason is shown instead
-    assert!(record::texts(&l).iter().any(|t| t.contains("Bash thoát với mã 1")), "{:?}", record::texts(&l));
+    assert!(record::all_texts(&l).iter().any(|t| t.contains("Bash thoát với mã 1")), "{:?}", record::all_texts(&l));
     h.event(egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
     let l2 = frame(&mut h);
     assert!(has(&l2, "Sao chép"), "a row is still open after the arrow key");
-    assert!(record::texts(&l2).iter().any(|t| t.contains("tool_use_error: lệnh bị chặn")), "{:?}", record::texts(&l2));
-    assert!(!record::texts(&l2).iter().any(|t| t.contains("Bash thoát với mã 1")));
+    assert!(record::all_texts(&l2).iter().any(|t| t.contains("tool_use_error: lệnh bị chặn")), "{:?}", record::all_texts(&l2));
+    assert!(!record::all_texts(&l2).iter().any(|t| t.contains("Bash thoát với mã 1")));
     let row = find(&l2, "Bash exit 1: cargo test -p kit-app --lib timeline:: (2 failed, 14 passed)").clone();
     // the first row is closed now; clicking it opens it again, clicking it once more closes it
     testing::click(&mut h, egui::pos2(row.x + 40.0, row.y + 8.0));

@@ -5,9 +5,9 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-const NAMES: [&str; 14] = [
-    "Overview", "Projects", "Sessions", "Session", "Usage", "Loaded", "Context", "Insights",
-    "Live", "Settings", "States", "Palette", "Turnoff", "AiRun",
+const NAMES: [&str; 15] = [
+    "Overview", "Projects", "Sessions", "SessionV2", "Usage", "Loaded", "Context", "Insights",
+    "Live", "Settings", "States", "Palette", "Turnoff", "AiRun", "Agent",
 ];
 
 /// A HOME of its own for every call, so a screen that reads real data never reads or writes the
@@ -113,7 +113,7 @@ fn every_screen_dumps_its_title_the_rail_and_the_placeholder() {
 }
 
 #[test]
-fn an_unknown_screen_exits_2_and_lists_the_14_names() {
+fn an_unknown_screen_exits_2_and_lists_the_15_names() {
     let o = app(&["--screen", "Nope", "--dump-text"]);
     assert_eq!(o.status.code(), Some(2));
     let err = String::from_utf8_lossy(&o.stderr).into_owned();

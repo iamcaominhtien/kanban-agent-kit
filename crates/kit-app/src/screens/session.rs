@@ -820,10 +820,8 @@ mod tests {
                 r.id
             );
             let all = t.join("\n");
-            assert!(
-                !all.contains("$-0.00") && !all.contains("NaN") && !all.contains("inf"),
-                "{all}"
-            );
+            let word_inf = all.split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| w == "inf" || w == "-inf");
+            assert!(!all.contains("$-0.00") && !all.contains("NaN") && !word_inf, "{all}");
             assert!(list.iter().any(|e| e.kind == "card"), "{}", r.id);
         }
     }

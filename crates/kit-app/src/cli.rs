@@ -42,12 +42,13 @@ pub struct UsageError(pub String);
 
 /// The names of all screens and board states, joined with commas, for messages.
 pub fn screen_names() -> String {
-    Route::ALL
-        .iter()
-        .map(|r| r.name())
-        .chain(crate::screens::sess2::Scene::ALL.iter().map(|s| s.name()))
-        .collect::<Vec<_>>()
-        .join(", ")
+    let mut names: Vec<&str> = Route::ALL.iter().map(|r| r.name()).collect();
+    for s in crate::screens::sess2::Scene::ALL {
+        if !names.contains(&s.name()) {
+            names.push(s.name());
+        }
+    }
+    names.join(", ")
 }
 
 /// Read the command-line arguments into a Config, or say what is wrong with them.

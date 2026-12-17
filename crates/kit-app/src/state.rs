@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-/// The 14 screens (the boards). Palette, Turnoff and AiRun are overlays over another screen.
+/// The 15 screens (the boards). Palette, Turnoff and AiRun are overlays over another screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Route {
     /// The Overview screen, the first board.
@@ -294,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn routes_to_all_14_screens_by_name() {
+    fn routes_to_all_15_screens_by_name() {
         let mut s = st();
         let mut seen = std::collections::HashSet::new();
         for r in Route::ALL {
@@ -304,7 +304,7 @@ mod tests {
             assert!(!r.title().is_empty() && r.ticket().starts_with("KAK-"));
             seen.insert(r);
         }
-        assert_eq!(seen.len(), 14);
+        assert_eq!(seen.len(), 15);
         assert_eq!(Route::from_name("Nope"), None);
     }
 
