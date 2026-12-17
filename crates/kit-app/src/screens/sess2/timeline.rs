@@ -245,7 +245,7 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
         (
             "Tokens",
             if lane.known {
-                kit::mil(lane.tokens)
+                amount(lane.tokens, ch.token_max)
             } else {
                 "not recorded".into()
             },
@@ -362,7 +362,11 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
             ui,
             ax1,
             ylab,
-            &format!("{:.1}M", ch.token_max as f64 / 1e6),
+            &if ch.token_max >= 1_000_000 {
+                format!("{:.1}M", ch.token_max as f64 / 1e6)
+            } else {
+                tick_label(ch.token_max, ch.token_max)
+            },
             &M11,
             theme::INK,
         );
@@ -589,6 +593,15 @@ fn no_subagents_box(ui: &Ui, rect: Rect, session: (i64, i64)) {
         &theme::T_BODY_SM,
         theme::INK,
     );
+}
+
+/// A token amount in the unit of the axis: millions with two decimals when the axis reaches 1M, else k.
+fn amount(n: u64, axis_max: u64) -> String {
+    if axis_max >= 1_000_000 || n >= 1_000_000 {
+        kit::mil(n)
+    } else {
+        kit::tok(n)
+    }
 }
 
 /// The label of a Token tick: whole millions as `2M`, half and tenth ones as `0.5M`.
@@ -847,7 +860,10 @@ fn draw_token_bar(ui: &Ui, ch: &Chart, l: &Lane, y: f32, ax0: f32, aw: f32) {
         if record::active() {
             record::push(Element::new("box", r(ax0, y + 13.0, aw, 2.0)).border(2.0));
         }
-        let label = format!("main · {} token · ngoài thang đo", kit::mil(l.tokens));
+        let label = format!(
+            "main · {} token · ngoài thang đo",
+            amount(l.tokens, ch.token_max)
+        );
         let w = tw(ui, &label, &M11) + 14.0;
         let br = r(ax0 + 8.0, y + 4.0, w, 17.0);
         kit::composite(
@@ -879,7 +895,7 @@ fn draw_token_bar(ui: &Ui, ch: &Chart, l: &Lane, y: f32, ax0: f32, aw: f32) {
         hatch(ui, bar.shrink(2.0), theme::INK, 4.0);
     }
     let fig = if l.known {
-        format!("{:.2}M", l.tokens as f64 / 1e6)
+        amount(l.tokens, ch.token_max)
     } else {
         "not recorded".to_string()
     };
@@ -1039,6 +1055,14 @@ pub fn draw_strip(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) {
 #[cfg(test)]
 mod tests {
     use super::tick_label;
+
+    #[test]
+    fn amounts_follow_the_unit_of_the_axis() {
+        assert_eq!(super::amount(270_000, 28_400_000), "0.27M");
+        assert_eq!(super::amount(8_000, 12_100), "8K");
+        assert_eq!(super::amount(12_100, 12_100), "12.1K");
+        assert_eq!(super::amount(2_500_000, 12_100), "2.50M");
+    }
 
     #[test]
     fn token_tick_labels_use_one_unit_and_are_never_zero() {

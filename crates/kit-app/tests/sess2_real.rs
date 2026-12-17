@@ -883,6 +883,22 @@ fn a_running_session_does_not_say_its_lines_are_not_recorded() {
     );
 }
 
+#[test]
+fn token_mode_of_a_small_session_never_prints_zero_millions() {
+    let dir = tempfile::tempdir().unwrap();
+    many_agents(dir.path(), 4);
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let token = l.iter().filter(|e| e.text.as_deref() == Some("Token")).min_by(|a, b| a.y.partial_cmp(&b.y).unwrap()).unwrap().clone();
+    testing::click(&mut h, egui::pos2(token.x + token.w / 2.0, token.y + token.h / 2.0));
+    let (_, l) = run_until(&mut h, Duration::from_secs(5), |l| has_text(l, |t| t == "Thời lượng"));
+    let texts = record::all_texts(&l);
+    assert!(has_text(&l, |t| t == "Thời lượng"), "token mode is on");
+    for bad in ["0.0M", "0.00M", "0.01M", "0M"] {
+        assert!(!texts.iter().any(|t| t == bad), "{bad} in {texts:?}");
+    }
+}
+
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a
 /// sandbox) and prints the read time and the slowest frame. Run: `KAK45_REAL_PROJECTS=DIR cargo test
 /// --release -p kit-app --test sess2_real real_session -- --ignored --nocapture`.
