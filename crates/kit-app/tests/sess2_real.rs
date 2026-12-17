@@ -370,6 +370,13 @@ fn forty_subagents_scroll_in_the_lane_list_and_the_axis_covers_only_their_run() 
         .format("%H:%M")
         .to_string();
     assert!(texts.contains(&first_start), "{first_start} in {texts:?}");
+    // the card header names the period of the axis, not the hours of the session before the first agent
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with(&format!("{first_start} → "))),
+        "{texts:?}"
+    );
     // the wheel over the lanes scrolls them
     let lane = l
         .iter()
@@ -806,6 +813,35 @@ fn a_running_agent_shows_running_on_its_page_and_in_the_pills() {
     let texts = record::all_texts(&l);
     assert!(texts.iter().any(|t| t == "Đang chạy"), "{texts:?}");
     assert!(!texts.iter().any(|t| t == "Xong"));
+}
+
+#[test]
+fn a_200_character_agent_name_keeps_the_agent_page_inside_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = many_agents(dir.path(), 1);
+    let sub = main.with_extension("").join("subagents");
+    let long = "ê".repeat(200);
+    std::fs::write(
+        sub.join(format!("agent-a{:016x}.meta.json", 1)),
+        format!(r#"{{"agentType":"{long}","finished":true}}"#),
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let lane = l
+        .iter()
+        .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("êêê")))
+        .expect("the lane")
+        .clone();
+    testing::click(&mut h, egui::pos2(lane.x + 20.0, lane.y + 10.0));
+    let (_, l) = run_until(&mut h, Duration::from_secs(10), |l| {
+        has_text(l, |t| t == "Activity timeline")
+    });
+    for e in &l {
+        if e.y < 220.0 && e.y > 60.0 {
+            assert!(e.x + e.w <= 1440.0, "{:?} reaches {} px", e.text, e.x + e.w);
+        }
+    }
 }
 
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a

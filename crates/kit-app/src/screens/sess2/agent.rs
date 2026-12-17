@@ -49,7 +49,12 @@ fn tile(ui: &mut Ui, rect: Rect, id: usize, fill: Color32, label: &str, big: &st
 /// Draws the Agent page for agent `ai` of the view, in `content`.
 pub fn draw(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize, pu: &mut PageUi) {
     let a = view.log.agents[ai].clone();
-    let name = a.name.clone();
+    // a very long name (200 characters) must not push the pills off the window
+    let name: String = if a.name.chars().count() > TITLE_CHARS {
+        a.name.chars().take(TITLE_CHARS).collect::<String>() + "…"
+    } else {
+        a.name.clone()
+    };
     // the title and its pills
     crumb(ui, st, p, view, ai);
     let title = header::draw(ui, egui::pos2(p.x0, p.cy + 57.0), &name, None);
@@ -622,6 +627,9 @@ fn used(ui: &mut Ui, card: Rect, view: &View, ai: usize) {
     }
 }
 
+/// Characters of an agent name that the page title shows.
+const TITLE_CHARS: usize = 24;
+
 /// The breadcrumb of the Agent page: `← Lịch sử phiên / bb4592 / kk-advisor`; the first two are links.
 fn crumb(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize) {
     let y = p.cy + 24.0;
@@ -660,6 +668,12 @@ fn crumb(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize) {
     } else {
         a.name.clone()
     };
+    let name = kit::fit(
+        ui,
+        &name,
+        &kit::CRUMB_MONO,
+        (p.x0 + p.w - idr.max.x - 40.0).max(60.0),
+    );
     kit::plain(
         ui,
         egui::pos2(idr.max.x + 18.8, y),

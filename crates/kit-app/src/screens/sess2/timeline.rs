@@ -276,7 +276,8 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
         &kit::H3,
         theme::INK,
     );
-    let (s0, s1) = ch.session;
+    // the header names the period the axis shows (the whole session in "Cả phiên")
+    let (s0, s1) = (ch.axis.start(), ch.axis.end());
     let sub = format!(
         "{} → {} · {}",
         kit::clock_hm(s0),
@@ -903,7 +904,7 @@ pub fn draw_strip(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) {
         &kit::H3,
         theme::INK,
     );
-    let (s0, s1) = ch.session;
+    let (s0, s1) = (ch.axis.start(), ch.axis.end());
     let sub = format!(
         "{} → {} · {} agents",
         kit::clock_hm(s0),
