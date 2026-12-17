@@ -346,9 +346,14 @@ pub fn dur(ms: i64) -> String {
     }
 }
 
-/// A token count: `12.30M`, `0.31M`, `41.2K`, `60K`, `0.9K`.
+/// A token total in millions with two decimals: `0.31M`, `12.30M`.
+pub fn mil(n: u64) -> String {
+    format!("{:.2}M", n as f64 / 1e6)
+}
+
+/// A token count: `12.30M`, `402K`, `41.2K`, `60K`, `0.9K`.
 pub fn tok(n: u64) -> String {
-    if n >= 100_000 {
+    if n >= 1_000_000 {
         format!("{:.2}M", n as f64 / 1e6)
     } else {
         let s = format!("{:.1}", n as f64 / 1e3);

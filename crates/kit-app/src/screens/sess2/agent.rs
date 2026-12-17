@@ -71,14 +71,14 @@ pub fn draw(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize, pu: &
     let cost_sub = if cost.is_none() {
         "chưa có giá cho model này".to_string()
     } else if running {
-        format!("đang tăng, tổng {}", kit::tok(a.total_tokens()))
+        format!("đang tăng, tổng {}", kit::mil(a.total_tokens()))
     } else {
-        format!("tổng {} tokens", kit::tok(a.total_tokens()))
+        format!("tổng {} tokens", kit::mil(a.total_tokens()))
     };
     let data = [
         (theme::BG_SURFACE, "Input", kit::tok(t.input), "token mới gửi lên".to_string()),
         (theme::BG_SURFACE, "Output", kit::tok(t.output), "token model viết".to_string()),
-        (theme::MINT, "Cache read", kit::tok(t.cache_read), "đọc lại từ cache".to_string()),
+        (theme::MINT, "Cache read", kit::mil(t.cache_read), "đọc lại từ cache".to_string()),
         (theme::BLUSH, "Cache write", kit::tok(t.cache_write()), "ghi vào cache".to_string()),
         (theme::BUTTER, "Chi phí ước tính", cost_big, cost_sub),
     ];

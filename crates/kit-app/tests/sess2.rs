@@ -124,7 +124,7 @@ fn session() -> egui_kittest::Harness<'static, kit_app::app::App> {
 }
 
 #[test]
-fn hovering_a_lane_shows_the_266_px_card_at_the_pointer_and_it_flips_at_the_edge() {
+fn hovering_a_lane_shows_the_266_px_card_at_the_pointer() {
     let mut h = session();
     let l = frame(&mut h);
     let lane = find(&l, "kk-tester-execute");
@@ -132,19 +132,39 @@ fn hovering_a_lane_shows_the_266_px_card_at_the_pointer_and_it_flips_at_the_edge
     let p = egui::pos2(lane.x + 500.0, lane.y + 10.0);
     h.event(egui::Event::PointerMoved(p));
     let l = frame(&mut h);
-    let card = l.iter().find(|e| e.kind == "card" && (e.w - 266.0).abs() < 0.5).expect("the hover card");
+    let card = l
+        .iter()
+        .find(|e| e.kind == "card" && (e.w - 266.0).abs() < 0.5)
+        .unwrap_or_else(|| panic!("the hover card; cards: {:?}", l.iter().filter(|e| e.kind == "card").map(|e| (e.x, e.y, e.w, e.h)).collect::<Vec<_>>()));
     assert!((card.x - (p.x + 12.0)).abs() < 1.5 && (card.y - (p.y + 14.0)).abs() < 1.5, "{card:?} for {p:?}");
     assert!(has(&l, "Bắt đầu") && has(&l, "Tool calls"));
-    // near the right edge of the window the card flips to the left of the pointer
-    let q = egui::pos2(1400.0, lane.y + 10.0);
-    h.event(egui::Event::PointerMoved(q));
-    let l = frame(&mut h);
-    let card = l.iter().find(|e| e.kind == "card" && (e.w - 266.0).abs() < 0.5).expect("the hover card");
-    assert!(card.x + card.w <= q.x, "{card:?} for {q:?}");
     // leaving the lanes hides it
     h.event(egui::Event::PointerMoved(egui::pos2(700.0, 700.0)));
     let l = frame(&mut h);
     assert!(!l.iter().any(|e| e.kind == "card" && (e.w - 266.0).abs() < 0.5));
+}
+
+#[test]
+fn the_hover_card_flips_to_the_other_side_of_the_pointer_at_the_window_edges() {
+    testing::with_ui(|ui| {
+        let screen = ui.ctx().content_rect();
+        let flip = kit_app::screens::sess2::timeline::flip;
+        // room on both sides: right and below the pointer
+        let p = egui::pos2(100.0, 100.0);
+        assert_eq!(flip(ui, p), egui::pos2(112.0, 114.0));
+        // at the right edge: left of the pointer
+        let p = egui::pos2(screen.max.x - 50.0, 100.0);
+        let f = flip(ui, p);
+        assert!(f.x + 266.0 <= p.x && f.y > p.y, "{f:?}");
+        // at the bottom edge: above the pointer
+        let p = egui::pos2(100.0, screen.max.y - 30.0);
+        let f = flip(ui, p);
+        assert!(f.y + 106.0 <= p.y && f.x > p.x, "{f:?}");
+        // in the corner: both
+        let p = egui::pos2(screen.max.x - 5.0, screen.max.y - 5.0);
+        let f = flip(ui, p);
+        assert!(f.x + 266.0 <= p.x && f.y + 106.0 <= p.y, "{f:?}");
+    });
 }
 
 #[test]
@@ -232,7 +252,7 @@ fn type_query(h: &mut egui_kittest::Harness<'_, kit_app::app::App>, text: &str) 
     let l = frame(h);
     let q = l
         .iter()
-        .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("ví dụ: agent:")))
+        .find(|e| e.kind == "input" && e.name.as_deref() == Some("query"))
         .expect("the query box")
         .clone();
     testing::click(h, centre(&q));
@@ -309,9 +329,22 @@ fn a_row_opens_and_closes_with_a_click_and_keys_move_between_rows() {
     let l = frame(&mut h);
     assert!(has(&l, "Sao chép"), "the detail of the row is open");
     assert!(has(&l, "Bấm lại hàng để thu gọn · phím ↑ ↓ đổi hàng · Enter mở hoặc thu"));
+    // the arrow keys move the opened row: the next row's reason is shown instead
+    assert!(record::texts(&l).iter().any(|t| t.contains("Bash thoát với mã 1")), "{:?}", record::texts(&l));
+    h.event(egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
+    let l2 = frame(&mut h);
+    assert!(has(&l2, "Sao chép"), "a row is still open after the arrow key");
+    assert!(record::texts(&l2).iter().any(|t| t.contains("tool_use_error: lệnh bị chặn")), "{:?}", record::texts(&l2));
+    assert!(!record::texts(&l2).iter().any(|t| t.contains("Bash thoát với mã 1")));
+    let row = find(&l2, "Bash exit 1: cargo test -p kit-app --lib timeline:: (2 failed, 14 passed)").clone();
+    // the first row is closed now; clicking it opens it again, clicking it once more closes it
     testing::click(&mut h, egui::pos2(row.x + 40.0, row.y + 8.0));
-    let l = frame(&mut h);
-    assert!(!has(&l, "Sao chép"));
+    let l3 = frame(&mut h);
+    assert!(has(&l3, "Sao chép"));
+    let row = find(&l3, "Bash exit 1: cargo test -p kit-app --lib timeline:: (2 failed, 14 passed)").clone();
+    testing::click(&mut h, egui::pos2(row.x + 40.0, row.y + 8.0));
+    let l4 = frame(&mut h);
+    assert!(!has(&l4, "Sao chép"));
 }
 
 /// Prints the match of every board (run with `-- --ignored --nocapture`): a work tool, not a check.

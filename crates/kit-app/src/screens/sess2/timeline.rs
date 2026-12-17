@@ -174,7 +174,7 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
         ("Bắt đầu", start),
         ("Kết thúc", end),
         ("Thời lượng", lane_dur(lane)),
-        ("Tokens", kit::tok(lane.tokens)),
+        ("Tokens", kit::mil(lane.tokens)),
         ("Chi phí (ước)", cost),
         ("Tool calls", tc),
     ];
@@ -546,7 +546,7 @@ fn draw_token_bar(ui: &Ui, ch: &Chart, l: &Lane, y: f32, ax0: f32, aw: f32) {
         if record::active() {
             record::push(Element::new("box", r(ax0, y + 13.0, aw, 2.0)).border(2.0));
         }
-        let label = format!("main · {} token · ngoài thang đo", kit::tok(l.tokens));
+        let label = format!("main · {} token · ngoài thang đo", kit::mil(l.tokens));
         let w = tw(ui, &label, &M11) + 14.0;
         let br = r(ax0 + 8.0, y + 4.0, w, 17.0);
         kit::composite(ui, br, theme::BG_SURFACE, theme::BORDER_THIN, 6.0, 0.0, "box", &label, &M11);

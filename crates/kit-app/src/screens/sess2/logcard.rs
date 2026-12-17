@@ -165,6 +165,9 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg) {
         qright -= 8.0;
     }
     let qbox = r(x, qy, qright - x, 36.0);
+    if record::active() {
+        record::push(Element::new("input", qbox).named("query"));
+    }
     draw_query(ui, qbox, view, pu, cfg, loading);
     // the chips line, the error, or the loading bar
     let mut hdr_y = qbox.max.y + 8.0;
@@ -868,7 +871,7 @@ fn caption_line(ui: &Ui, x: f32, y: f32, w: f32, cap: &str) {
     kit::plain(ui, egui::pos2(x + aw, y + 1.0), q, &M13_20, theme::INK);
     kit::plain(ui, egui::pos2(x + aw + qw, y), b, &S13_20, theme::INK);
     if record::active() {
-        record::push(Element::new("text", r(x, y, w, 21.0)).text(&format!("{}{}", a, b)).font("Be Vietnam Pro", 13.0, 400));
+        record::push(Element::new("text", r(x, y, w, 21.0)).text(&format!("{}{}", a, b).replace("  ", " ")).font("Be Vietnam Pro", 13.0, 400));
         record::push(Element::new("text", r(x + aw, y + 2.0, qw, 17.0)).text(q).font("JetBrains Mono", 13.0, 500));
     }
 }

@@ -425,7 +425,12 @@ fn main_path(l: &sessions::Loaded, st: &State, id: &str) -> Option<std::path::Pa
 /// The view of the session in `d`: the sample's scene, or the transcript read off the UI thread.
 pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
     if st.is_sample() {
-        let scene = st.scene.filter(|s| s.route() == st.route).unwrap_or(if st.route == Route::Agent { Scene::Agent } else { Scene::SessionV2 });
+        // an agent picked on the Session page is one of that page's lanes; with none picked the Agent page shows its board
+        let picked = st.route == Route::Agent && selected_agent(ctx).is_some();
+        let scene = st
+            .scene
+            .filter(|s| s.route() == st.route)
+            .unwrap_or(if st.route == Route::Agent && !picked { Scene::Agent } else { Scene::SessionV2 });
         return Some(crate::sample::sess2::view(scene, d));
     }
     let l = sessions::loaded(ctx, st);

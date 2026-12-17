@@ -301,7 +301,7 @@ pub fn view(scene: Scene, d: &Detail) -> View {
             a.tools.insert("mcp__kanban__ticket".into(), (2, 0));
             let mut v = vec![
                 ev(1, t(2, 12, 8), Level::Info, "hook", "SubagentStart · log.sh · exit 0 · 0,1 s", None, "hook chạy bình thường"),
-                ev(1, t(2, 12, 21), Level::Info, "thinking", "Board cũ có thể 'Sự kiện' ở đây; v2 đưa sự kiện vào log nên phải bỏ thẻ đó, tránh trùng.", None, "suy nghĩ của assistant"),
+                ev(1, t(2, 12, 21), Level::Info, "thinking", "Board cũ có thẻ 'Sự kiện' ở đáy; v2 đưa sự kiện vào log nên phải bỏ thẻ đó, tránh trùng.", None, "suy nghĩ của assistant"),
             ];
             v.extend(advisor_errors().into_iter().map(|mut e| {
                 e.agent = 1;
