@@ -261,7 +261,11 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
             ui,
             cx,
             cy + 12.0,
-            &kit::fit(ui, v, &kit::M12_16, 74.0),
+            &if v == "not recorded" {
+                kit::fit(ui, v, &kit::M12_16, 74.0)
+            } else {
+                v.clone()
+            },
             &kit::M12_16,
             theme::INK,
         );
