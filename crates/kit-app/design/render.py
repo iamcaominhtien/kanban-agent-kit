@@ -1,8 +1,9 @@
-"""Render the 14 boards (static copies made by tools_build.py) to PNG + rects.json. Usage: python3 render.py BOARDS_DIR"""
+"""Render boards (static copies made by build_static.py) to PNG + rects.json.
+Usage: python3 render.py BOARDS_DIR [NAME ...]   (no NAME: the 14 original boards; env BOARD_OUT: output folder)"""
 import sys,os,json
 from playwright.sync_api import sync_playwright
-bd=sys.argv[1]; out=os.path.join(os.path.dirname(os.path.abspath(__file__)),'boards')
-names="Overview Projects Sessions Session Usage Loaded Context Insights Live Settings States Palette Turnoff AiRun".split()
+bd=sys.argv[1]; out=os.environ.get('BOARD_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)),'boards')
+names=sys.argv[2:] or "Overview Projects Sessions Session Usage Loaded Context Insights Live Settings States Palette Turnoff AiRun".split()
 JS=r"""()=>{
 const res=[];const root=document.body;
 const all=root.querySelectorAll('*');
