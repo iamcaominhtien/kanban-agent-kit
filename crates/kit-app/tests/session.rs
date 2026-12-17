@@ -105,6 +105,8 @@ fn session_on_the_fixture_folder_draws_without_an_error() {
         "{t}"
     );
     assert!(!t.contains("Sample data"), "real data is not sample data");
+    // the range the board starts with belongs to the sample only
+    assert!(!t.contains("khoảng 02:30"), "no sample range on real data: {t}");
 }
 
 #[test]

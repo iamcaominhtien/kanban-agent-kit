@@ -106,7 +106,7 @@ fn small(ui: &mut Ui, rect: Rect, g: &Group, scope: &str) -> Option<Pick> {
             picked = Some(it.pick.clone());
         }
         let name_w = rect.width() - 18.0 - 60.0;
-        let name = kit::fit(ui, &it.name, &M11, name_w.max(40.0));
+        let name = if it.name.starts_with("mcp__") { kit::fit_mid(ui, &it.name, &M11, name_w.max(40.0)) } else { kit::fit(ui, &it.name, &M11, name_w.max(40.0)) };
         kit::plain(ui, egui::pos2(rect.min.x + 9.0, y), &name, &M11, theme::INK);
         if record::active() {
             let wide = (rect.width() - 18.0 - 6.0 - 44.0).max(40.0);

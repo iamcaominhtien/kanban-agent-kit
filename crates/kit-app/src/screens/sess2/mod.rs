@@ -371,7 +371,8 @@ use egui::{Rect, Ui};
 
 /// The agents pill, as written: `8 agents · 1 chạy`.
 fn agents_text(log: &SessionLog, d: &Detail) -> String {
-    let n = log.agents.len().max(d.agents.len()).max(1);
+    // the lanes of the page are the log's agents; the list's count stands in until the log is read
+    let n = if log.agents.is_empty() { d.agents.len().max(1) } else { log.agents.len() };
     let running = log
         .agents
         .iter()
@@ -501,7 +502,7 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         right = pill32(ui, right, title.min.y + 3.0, label, *fill) - 12.0;
     }
     let ctx = ui.ctx().clone();
-    let mut pu = page_ui(&ctx, &d.id, None, st.scene, &view.log);
+    let mut pu = page_ui(&ctx, &d.id, None, st.scene.filter(|_| view.sample), &view.log);
     if view.sample && pu.fake_hover && ui.input(|i| i.pointer.hover_pos()).is_some() {
         pu.fake_hover = false;
     }
@@ -574,7 +575,7 @@ pub fn agent_page(ui: &mut Ui, st: &mut State, p: &Page, d: &Detail) {
     if view.log.agents.is_empty() {
         return;
     }
-    let mut pu = page_ui(&ctx, &d.id, Some(ai), st.scene, &view.log);
+    let mut pu = page_ui(&ctx, &d.id, Some(ai), st.scene.filter(|_| view.sample), &view.log);
     agent::draw(ui, st, p, &view, ai, &mut pu);
     save_ui(&ctx, &d.id, Some(ai), &pu);
 }

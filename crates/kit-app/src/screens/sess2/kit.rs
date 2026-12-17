@@ -84,6 +84,26 @@ pub fn put_r(ui: &Ui, right: f32, y: f32, s: &str, st: &TextStyle, c: Color32) -
     text::left(ui, egui::pos2(right - w, y), s, st, c)
 }
 
+/// `s` cut in the middle with `…` so that it fits `max` px, keeping its end (a tool name's tail tells
+/// the tools of one server apart); whole when it fits.
+pub fn fit_mid(ui: &Ui, s: &str, st: &TextStyle, max: f32) -> String {
+    if tw(ui, s, st) <= max {
+        return s.to_string();
+    }
+    let ch: Vec<char> = s.chars().collect();
+    let mut keep = ch.len();
+    while keep > 3 {
+        keep -= 1;
+        let head = keep / 3;
+        let tail = keep - head;
+        let t: String = ch[..head].iter().collect::<String>() + "…" + &ch[ch.len() - tail..].iter().collect::<String>();
+        if tw(ui, &t, st) <= max {
+            return t;
+        }
+    }
+    fit(ui, s, st, max)
+}
+
 /// Width of `s` in a style.
 pub fn tw(ui: &Ui, s: &str, st: &TextStyle) -> f32 {
     text::width(ui, s, st)

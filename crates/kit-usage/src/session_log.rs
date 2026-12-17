@@ -798,12 +798,21 @@ fn read_file(
     };
     let lines: Vec<&str> = text.lines().collect();
     let mut cut = false;
+    // a resumed or compacted session replays records it already wrote, with the same uuid
+    let mut seen_uuid: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (n, line) in lines.iter().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
         match serde_json::from_str::<Value>(line) {
-            Ok(v) => r.record(&v),
+            Ok(v) => {
+                if let Some(u) = v.get("uuid").and_then(Value::as_str) {
+                    if !seen_uuid.insert(u.to_string()) {
+                        continue;
+                    }
+                }
+                r.record(&v)
+            }
             Err(_) => {
                 let last = n + 1 == lines.len();
                 if last && !ends_with_newline {
@@ -934,8 +943,10 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
         progress(Progress { done: 2 + i, total });
     }
     // an agent named in a notification whose file is missing is listed too
-    for (tid, _) in &notices {
-        if !tid.is_empty() && !read.iter().any(|s| &s.id == tid) && !subs.iter().any(|(i, _, _)| i == tid) {
+    for (tid, note) in &notices {
+        // a background command also sends a task notification: it is not an agent
+        let agent_like = is_agent_id(tid) || note.tokens.is_some() || note.tool_uses.is_some();
+        if agent_like && !tid.is_empty() && !read.iter().any(|s| &s.id == tid) && !subs.iter().any(|(i, _, _)| i == tid) {
             let mut a = new_agent("", &format!("agent-{}", clip(tid, 8)), tid, 0);
             a.state = AgentState::Missing;
             read.push(Sub { id: tid.clone(), agent: a, events: Vec::new() });
@@ -962,6 +973,11 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
     events.sort_by_key(|e| e.ts);
     log.events = events;
     log
+}
+
+/// Whether a task id has the shape of a subagent's (`a` and 16 hex digits), not a background command's.
+fn is_agent_id(id: &str) -> bool {
+    id.len() == 17 && id.starts_with('a') && id[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Counts of the page's "Tools used" card, for the whole session or one agent.
@@ -1253,11 +1269,37 @@ mod tests {
     fn a_subagent_file_that_is_missing_is_listed_not_skipped() {
         let d = tempfile::tempdir().unwrap();
         let main = d.path().join("s.jsonl");
-        let note = r#"{"type":"user","timestamp":"2026-12-16T10:09:00Z","message":{"content":"<task-notification>\n<task-id>zz99</task-id>\n<summary>x</summary>\n</task-notification>"}}"#;
+        let note = r#"{"type":"user","timestamp":"2026-12-16T10:09:00Z","message":{"content":"<task-notification>\n<task-id>a0123456789abcdef</task-id>\n<summary>x</summary>\n</task-notification>"}}"#;
         put(&main, &[note]);
         let log = load(&main, &mut |_| {});
         assert_eq!(log.agents.len(), 2);
         assert_eq!(log.agents[1].state, AgentState::Missing);
+    }
+
+    #[test]
+    fn a_record_replayed_with_the_same_uuid_is_listed_once() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("s.jsonl");
+        let a = r#"{"type":"user","uuid":"u1","timestamp":"2026-12-16T10:09:00Z","message":{"content":"làm đi"}}"#;
+        let b = r#"{"type":"user","uuid":"u2","timestamp":"2026-12-16T10:09:05Z","message":{"content":"và cái này"}}"#;
+        put(&main, &[a, b, a]);
+        let log = load(&main, &mut |_| {});
+        let users: Vec<&str> = log.events.iter().filter(|e| e.kind == "user").map(|e| e.summary.as_str()).collect();
+        assert_eq!(users, ["làm đi", "và cái này"]);
+    }
+
+    #[test]
+    fn a_background_command_notification_is_not_an_agent() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("s.jsonl");
+        let bg = r#"{"type":"user","timestamp":"2026-12-16T10:09:00Z","message":{"content":"<task-notification>\n<task-id>b8pqvrc56</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n<status>completed</status>\n<summary>Background command \"cargo test\" completed (exit code 0)</summary>\n</task-notification>"}}"#;
+        let sub = r#"{"type":"user","timestamp":"2026-12-16T10:10:00Z","message":{"content":"<task-notification>\n<task-id>x77</task-id>\n<summary>done</summary>\n<usage><subagent_tokens>99</subagent_tokens><tool_uses>1</tool_uses><duration_ms>5000</duration_ms></usage>\n</task-notification>"}}"#;
+        put(&main, &[bg, sub]);
+        let log = load(&main, &mut |_| {});
+        // main, and the one agent that reports usage; the background command is only a row of the log
+        assert_eq!(log.agents.len(), 2, "{:?}", log.agents.iter().map(|a| &a.name).collect::<Vec<_>>());
+        assert_eq!(log.agents[1].notified.tokens, Some(99));
+        assert_eq!(log.events.iter().filter(|e| e.kind == "notification").count(), 2);
     }
 
     #[test]

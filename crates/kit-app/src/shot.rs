@@ -56,6 +56,13 @@ pub fn draw(cfg: &Config, route: Route, pixels: bool) -> Result<Rendered, String
     );
     // an animation that never ends must not stop the picture: draw what is on screen after the steps
     h.run_ok();
+    // a transcript is read on a thread: wait for it (at most two minutes), then draw what it gave
+    let t0 = std::time::Instant::now();
+    while crate::screens::sess2::load::reading() && t0.elapsed() < std::time::Duration::from_secs(120) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.step();
+    }
+    h.run_ok();
     let image = if pixels { Some(h.render()?) } else { None };
     drop(h);
     Ok(Rendered {
