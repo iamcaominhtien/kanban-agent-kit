@@ -44,8 +44,10 @@ INK_TILE = 8
 INK_MARGIN = 12
 
 SCREENS = [
-    "Overview", "Projects", "Sessions", "Session", "Usage", "Loaded", "Context",
+    "Overview", "Projects", "Sessions", "SessionV2", "Usage", "Loaded", "Context",
     "Insights", "Live", "Settings", "States", "Palette", "Turnoff", "AiRun",
+    "SessionV2Token", "Agent", "AgentIdle", "SessionNone", "LogFiltered", "LogExpanded",
+    "LogEmpty", "LogDebug", "LogLoading",
 ]
 # `--region` exists only for the shell check of T02: the top bar and the rail of Overview.
 ALLOWED_REGIONS = [(0, 0, 1440, 100), (0, 0, 240, 810)]

@@ -98,8 +98,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Write `NAME.png`, `NAME.layout.json` and `NAME.elements.json` into `dir` (created if needed).
-pub fn write(dir: &Path, route: Route, r: &Rendered) -> Result<(), String> {
-    let name = route.name();
+pub fn write(dir: &Path, name: &str, r: &Rendered) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let image = r.image.as_ref().ok_or("no picture was drawn")?;
     let mut png = Vec::new();

@@ -10,6 +10,7 @@ pub mod overview;
 pub mod palette;
 pub mod placeholder;
 pub mod projects;
+pub mod sess2;
 pub mod session;
 pub mod sessions;
 pub mod settings;
@@ -37,5 +38,6 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         Route::Palette => palette::show(ui, st, content),
         Route::Turnoff => turnoff::show(ui, st, content),
         Route::AiRun => airun::show(ui, st, content),
+        Route::Agent => session::show_agent(ui, st, content),
     }
 }

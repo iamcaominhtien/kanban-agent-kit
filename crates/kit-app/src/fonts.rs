@@ -34,6 +34,13 @@ pub fn definitions() -> FontDefinitions {
             .insert(key.clone(), Arc::new(FontData::from_static(bytes(face))));
         // the face first, then egui's default fonts for glyphs the file lacks (arrows, ✦)
         let mut list = vec![key];
+        // Vietnamese letters the mono subset lacks come from Be Vietnam Pro; arrows from Space Grotesk
+        if face == Face::Mono500 {
+            list.push(Face::Sans500.family_name().to_string());
+        }
+        if face != Face::Display500 {
+            list.push(Face::Display500.family_name().to_string());
+        }
         list.extend(fallback.iter().cloned());
         fonts.families.insert(face.family(), list);
     }

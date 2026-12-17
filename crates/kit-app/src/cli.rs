@@ -24,6 +24,8 @@ pub struct Config {
     pub sample: bool,
     /// The screen given by --screen, if any.
     pub screen: Option<Route>,
+    /// The board state given by --screen (SessionV2, LogDebug, ...), if it names one.
+    pub scene: Option<crate::screens::sess2::Scene>,
     /// The folder given by --shot, if any: the screens are drawn into it.
     pub shot: Option<PathBuf>,
     /// True when --dump-text is given: print the text of the screen.
@@ -38,11 +40,12 @@ pub struct Config {
 #[derive(Debug, PartialEq)]
 pub struct UsageError(pub String);
 
-/// The names of all 14 screens, joined with commas, for messages.
+/// The names of all screens and board states, joined with commas, for messages.
 pub fn screen_names() -> String {
     Route::ALL
         .iter()
         .map(|r| r.name())
+        .chain(crate::screens::sess2::Scene::ALL.iter().map(|s| s.name()))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -64,12 +67,17 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Config, UsageErr
             "--sample" => cfg.sample = true,
             "--screen" => {
                 let n = value(&mut it, "--screen")?;
-                cfg.screen = Some(Route::from_name(&n).ok_or_else(|| {
-                    UsageError(format!(
-                        "unknown screen `{n}`; the 14 names are: {}",
-                        screen_names()
-                    ))
-                })?);
+                if let Some(sc) = crate::screens::sess2::Scene::from_name(&n) {
+                    cfg.scene = Some(sc);
+                    cfg.screen = Some(sc.route());
+                } else {
+                    cfg.screen = Some(Route::from_name(&n).ok_or_else(|| {
+                        UsageError(format!(
+                            "unknown screen `{n}`; the names are: {}",
+                            screen_names()
+                        ))
+                    })?);
+                }
             }
             "--shot" => cfg.shot = Some(value(&mut it, "--shot")?.into()),
             "--dump-text" => cfg.dump_text = true,

@@ -9,6 +9,7 @@ pub mod loaded;
 pub mod overview;
 pub mod palette;
 pub mod projects;
+pub mod sess2;
 pub mod session;
 pub mod sessions;
 pub mod settings;

@@ -25,7 +25,7 @@ pub enum Level {
     Warning,
     /// An ordinary event the user sees.
     Info,
-    /// An internal record of Claude Code.
+    /// An bản ghi nội bộ của Claude Code.
     Debug,
 }
 
@@ -374,7 +374,7 @@ impl Reader<'_> {
             "attachment" => self.attachment(v, ts),
             other => {
                 let sub = compact_json(v);
-                self.push(ts, Level::Debug, other, &sub, Some(debug_summary(other, v)), "internal record of Claude Code");
+                self.push(ts, Level::Debug, other, &sub, Some(debug_summary(other, v)), "bản ghi nội bộ của Claude Code");
             }
         }
     }
@@ -418,11 +418,11 @@ impl Reader<'_> {
             };
             self.notices.push((id, n));
             let summary = tag(s, "summary").unwrap_or_else(|| first_line(s));
-            self.push(ts, Level::Info, "notification", s, Some(clip(&summary, SUMMARY_CAP)), "a task notification");
+            self.push(ts, Level::Info, "notification", s, Some(clip(&summary, SUMMARY_CAP)), "thông báo của một task");
         } else if s.trim_start().starts_with("<system-reminder>") {
-            self.push(ts, Level::Debug, "reminder", s, None, "a reminder Claude Code adds to the prompt");
+            self.push(ts, Level::Debug, "reminder", s, None, "nhắc nhở Claude Code tự thêm vào prompt");
         } else if !s.trim().is_empty() {
-            self.push(ts, Level::Info, "user", s, None, "what the user wrote");
+            self.push(ts, Level::Info, "user", s, None, "lời của người dùng");
         }
     }
 
@@ -434,19 +434,19 @@ impl Reader<'_> {
         let is_error = b.get("is_error").and_then(Value::as_bool) == Some(true);
         let tname = tool.clone().unwrap_or_else(|| "tool".into());
         let (level, kind, reason): (Level, &str, String) = if text.contains("<tool_use_error>") {
-            (Level::Error, "tool_use_error", "tool_use_error: the call was blocked or its input invalid".into())
+            (Level::Error, "tool_use_error", "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ".into())
         } else if is_rejected(&text) {
-            (Level::Warning, "permission", "the user rejected the permission".into())
+            (Level::Warning, "permission", "người dùng từ chối cấp quyền".into())
         } else if is_error && tname == "Bash" {
             match exit_code(&text) {
-                Some(n) if n != 0 => (Level::Warning, "tool_result", format!("Bash exit code {n} (not 0)")),
-                Some(_) => (Level::Info, "tool_result", "Bash exit code 0".into()),
-                None => (Level::Error, "tool_result", "is_error of Bash without an exit code".into()),
+                Some(n) if n != 0 => (Level::Warning, "tool_result", format!("Bash thoát với mã {n} (khác 0)")),
+                Some(_) => (Level::Info, "tool_result", "Bash thoát với mã 0".into()),
+                None => (Level::Error, "tool_result", "is_error của Bash không có mã thoát".into()),
             }
         } else if is_error {
-            (Level::Error, "tool_result", format!("is_error of {tname}, which is not Bash"))
+            (Level::Error, "tool_result", "is_error của tool không phải Bash".to_string())
         } else {
-            (Level::Info, "tool_result", "a tool result".into())
+            (Level::Info, "tool_result", "kết quả của một tool".into())
         };
         let summary = match kind {
             "permission" => clip(&format!("Permission rejected: {tname}"), SUMMARY_CAP),
@@ -526,18 +526,18 @@ impl Reader<'_> {
                 Some("text") => {
                     let t = b.get("text").and_then(Value::as_str).unwrap_or("");
                     if api_error || t.starts_with("API Error") {
-                        self.push(ts, Level::Error, "api_error", t, None, "isApiErrorMessage: the API call failed");
+                        self.push(ts, Level::Error, "api_error", t, None, "isApiErrorMessage: lệnh gọi API thất bại");
                         self.agent.errors += 1;
                     } else if !t.trim().is_empty() {
-                        self.push(ts, Level::Info, "assistant", t, None, "what the assistant wrote");
+                        self.push(ts, Level::Info, "assistant", t, None, "lời của assistant");
                     }
                 }
                 Some("thinking") => {
                     let t = b.get("thinking").and_then(Value::as_str).unwrap_or("");
                     if t.trim().is_empty() {
-                        self.push(ts, Level::Info, "thinking", THINKING_DROPPED, Some(THINKING_DROPPED.into()), "thinking is not in the transcript");
+                        self.push(ts, Level::Info, "thinking", THINKING_DROPPED, Some(THINKING_DROPPED.into()), "transcript không có phần thinking");
                     } else {
-                        self.push(ts, Level::Info, "thinking", t, None, "the assistant's thinking");
+                        self.push(ts, Level::Info, "thinking", t, None, "suy nghĩ của assistant");
                     }
                 }
                 Some("tool_use") => self.tool_use(b, ts),
@@ -545,7 +545,7 @@ impl Reader<'_> {
             }
         }
         if api_error && blocks.is_empty() {
-            self.push(ts, Level::Error, "api_error", "API error", None, "isApiErrorMessage: the API call failed");
+            self.push(ts, Level::Error, "api_error", "API error", None, "isApiErrorMessage: lệnh gọi API thất bại");
             self.agent.errors += 1;
         }
     }
@@ -575,7 +575,7 @@ impl Reader<'_> {
             *self.agent.spawned.entry(t.to_string()).or_default() += 1;
         }
         let full = serde_json::to_string_pretty(&input).unwrap_or_default();
-        let i = self.push(ts, Level::Info, "tool_use", &full, Some(clip(&tool_summary(&name, &input), SUMMARY_CAP)), "a tool call");
+        let i = self.push(ts, Level::Info, "tool_use", &full, Some(clip(&tool_summary(&name, &input), SUMMARY_CAP)), "một lệnh gọi tool");
         let e = &mut self.events[i];
         e.tool = Some(name);
         e.mcp = mcp;
@@ -589,15 +589,15 @@ impl Reader<'_> {
         match sub {
             "compact_boundary" => {
                 let t = v.get("content").and_then(Value::as_str).unwrap_or("Conversation compacted");
-                self.push(ts, Level::Warning, "compact", t, None, "compact_boundary: the conversation was compacted");
+                self.push(ts, Level::Warning, "compact", t, None, "compact_boundary: cuộc trò chuyện đã được nén");
             }
             "stop_hook_summary" => self.hook_summary(v, ts),
             "subagent_file_changes" => {
-                self.push(ts, Level::Debug, sub, &compact_json(v), Some(sub.into()), "internal record of Claude Code");
+                self.push(ts, Level::Debug, sub, &compact_json(v), Some(sub.into()), "bản ghi nội bộ của Claude Code");
             }
             _ => {
                 let t = v.get("content").and_then(Value::as_str).unwrap_or(sub);
-                self.push(ts, Level::Info, "system", t, None, "a system notice");
+                self.push(ts, Level::Info, "system", t, None, "thông báo hệ thống");
             }
         }
     }
@@ -622,11 +622,11 @@ impl Reader<'_> {
             .map(|c| clip(c.rsplit('/').next().unwrap_or(c), 40))
             .unwrap_or_default();
         let (level, tail, reason) = if prevented {
-            (Level::Error, "dừng lượt".to_string(), "preventedContinuation: the hook stopped the turn")
+            (Level::Error, "dừng lượt".to_string(), "preventedContinuation: hook đã dừng lượt")
         } else if !errors.is_empty() {
-            (Level::Warning, format!("{} lỗi, không dừng lượt", errors.len()), "the hook wrote to stderr or exited non-zero and did not stop the turn")
+            (Level::Warning, format!("{} lỗi, không dừng lượt", errors.len()), "hook ghi ra stderr hoặc thoát khác 0 và không dừng lượt")
         } else {
-            (Level::Info, "không chặn".to_string(), "a hook that ran without a problem")
+            (Level::Info, "không chặn".to_string(), "hook chạy bình thường")
         };
         let summary = format!("{event} · {first} · {} hook · {:.1} s ({tail})", infos.len(), ms as f64 / 1000.0);
         let mut full = summary.clone();
@@ -664,11 +664,11 @@ impl Reader<'_> {
             let stderr = a.get("stderr").and_then(Value::as_str).unwrap_or("");
             let blocking = rest.contains("blocking") && !rest.contains("non_blocking");
             let (level, reason) = if blocking {
-                (Level::Error, "the hook blocked the call")
+                (Level::Error, "hook đã chặn lệnh gọi")
             } else if rest.contains("error") || !stderr.is_empty() || exit.is_some_and(|c| c != 0) {
-                (Level::Warning, "the hook wrote to stderr or exited non-zero and did not stop the turn")
+                (Level::Warning, "hook ghi ra stderr hoặc thoát khác 0 và không dừng lượt")
             } else {
-                (Level::Info, "a hook that ran without a problem")
+                (Level::Info, "hook chạy bình thường")
             };
             let cmd = a.get("command").and_then(Value::as_str).unwrap_or("");
             let ms = a.get("durationMs").and_then(Value::as_u64).unwrap_or(0);
@@ -693,7 +693,7 @@ impl Reader<'_> {
                 self.agent.errors += 1;
             }
         } else {
-            self.push(ts, Level::Debug, "attachment", &compact_json(v), Some(format!("attachment {ty}")), "internal record of Claude Code");
+            self.push(ts, Level::Debug, "attachment", &compact_json(v), Some(format!("attachment {ty}")), "bản ghi nội bộ của Claude Code");
         }
     }
 }
@@ -817,7 +817,7 @@ fn read_file(
                     "corrupt",
                     &clip(line, 500),
                     Some(format!("line {} is not JSON{}", n + 1, if cut && last { " (cut off)" } else { "" })),
-                    "a line that could not be read; reading goes on",
+                    "dòng không đọc được; việc đọc vẫn tiếp tục",
                 );
             }
         }
@@ -1051,9 +1051,10 @@ impl SessionLog {
 
     /// First and last event time of the whole session in ms.
     pub fn span(&self) -> Option<(i64, i64)> {
-        let a = self.events.iter().map(|e| e.ts).filter(|t| *t > 0).min()?;
-        let b = self.events.iter().map(|e| e.ts).max()?;
-        Some((a, b))
+        let evs = self.events.iter().map(|e| e.ts).filter(|t| *t > 0);
+        let spans = self.agents.iter().filter_map(|a| a.span).flat_map(|(a, b)| [a, b]);
+        let all: Vec<i64> = evs.chain(spans).collect();
+        Some((*all.iter().min()?, *all.iter().max()?))
     }
 
     /// Tokens of all agents.

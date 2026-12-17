@@ -73,7 +73,8 @@ fn run_shot(cfg: &cli::Config, dir: &std::path::Path) -> ExitCode {
                 ))
             }
         };
-        if let Err(e) = shot::write(dir, route, &r) {
+        let name = cfg.scene.map(|s| s.name()).unwrap_or(route.name());
+        if let Err(e) = shot::write(dir, name, &r) {
             return fail(e);
         }
     }

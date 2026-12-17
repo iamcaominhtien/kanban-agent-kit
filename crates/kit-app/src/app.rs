@@ -72,6 +72,7 @@ impl App {
             .clone()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let mut state = State::new(route, data, dir);
+        state.scene = cfg.scene;
         state.home = home;
         if load {
             state.load_settings();

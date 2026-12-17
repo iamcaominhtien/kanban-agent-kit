@@ -387,7 +387,7 @@ pub fn whole_axis(span: (i64, i64)) -> Axis {
 }
 
 /// The axis of the subagent focus: it covers only the time subagents ran; an idle gap longer than
-/// both `min_gap_ms` and a tenth of the covered span becomes a break of fixed width.
+/// both `min_gap_ms` and a fifth of the covered span becomes a break of fixed width.
 /// None when there are no intervals.
 pub fn focus_axis(intervals: &[(i64, i64)], min_gap_ms: i64) -> Option<Axis> {
     let mut v: Vec<(i64, i64)> = intervals.iter().map(|&(a, b)| (a, b.max(a))).collect();
@@ -397,7 +397,7 @@ pub fn focus_axis(intervals: &[(i64, i64)], min_gap_ms: i64) -> Option<Axis> {
     v.sort();
     let lo = v[0].0;
     let hi = v.iter().map(|x| x.1).max().unwrap_or(lo);
-    let gap_limit = min_gap_ms.max((hi - lo) / 10);
+    let gap_limit = min_gap_ms.max((hi - lo) / 5);
     // merge intervals into runs; a gap above the limit separates two runs
     let mut runs: Vec<(i64, i64)> = Vec::new();
     for (a, b) in v {
