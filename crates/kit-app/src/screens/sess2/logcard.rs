@@ -3,10 +3,10 @@
 //! states and the caption line.
 
 use super::kit::{self, boxed, chip, dashed_rect, put, put_r, r, tw, M11_16, M12_18, M12_20, M13_20, M13_24, S11_16_600, S12_16_600, S12_20, S13_20};
-use super::{counts, hits, PageUi, View};
+use super::{counts, hits, Fixed, PageUi, View};
 use crate::screens::sessions::style;
 use crate::theme::{self, Face};
-use crate::widgets::button::{self, Tint};
+
 use crate::widgets::card::Card;
 use crate::widgets::record::{self, Element};
 use crate::widgets::{icon, switch, text};
@@ -20,6 +20,8 @@ pub const ROW_H: f32 = 30.0;
 pub const OPEN_H: f32 = 188.0;
 /// Rows drawn beyond the visible ones, above and below (virtual scrolling).
 pub const OVERSCAN: usize = 2;
+/// Rows built at most in one frame, however long the log is.
+pub const VIRTUAL_ROWS: usize = 40;
 
 /// How the card is set up.
 pub struct Cfg {
@@ -54,14 +56,14 @@ fn lvbtn(ui: &mut Ui, id: &str, right: f32, y: f32, level: Level, label: &str, s
     let rect = r(right - w, y, w, 28.0);
     let resp = ui.interact(rect, Id::unique(("lvbtn", id)), Sense::click());
     let fill = if solid { theme::BG_SURFACE } else { theme::BG_CANVAS };
-    boxed(ui, rect, fill, 2.0, 9999.0, if solid { 2.0 } else { 0.0 }, "button");
+    kit::composite(ui, rect, fill, 2.0, 9999.0, if solid { 2.0 } else { 0.0 }, "button", label, &S12_16_600);
     if !solid {
         dashed_rect(ui, rect, 14.0, theme::INK, 2.0, 5.0, 4.0);
     }
     let (strong, _) = kit::level_colors(level);
     kit::dot(ui, egui::pos2(rect.min.x + 17.0, rect.center().y), 10.0, strong);
     let col = if solid { theme::INK } else { theme::INK_SECONDARY };
-    put(ui, rect.min.x + 12.0 + 10.0 + 6.0 + 2.0, rect.min.y + 6.0, label, &S12_16_600, col);
+    kit::plain(ui, egui::pos2(rect.min.x + 12.0 + 10.0 + 6.0 + 2.0, rect.min.y + 6.0), label, &S12_16_600, col);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -136,7 +138,7 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg) {
     }
     // the query line
     let qy = card.min.y + 56.0;
-    let btn_w: Vec<f32> = MENUS.iter().map(|m| tw(ui, m, &kit::S12_16_500) + 37.0).collect();
+    let btn_w: Vec<f32> = MENUS.iter().map(|m| tw(ui, m, &kit::S12_16_500) + 30.0).collect();
     let locked = cfg.lock.is_some();
     let mut bx = card.max.x - 22.0;
     let mut menu_pos: [f32; 3] = [0.0; 3];
@@ -183,25 +185,35 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg) {
     // the table
     let cap_h = if cfg.caption.is_some() { 44.0 } else { 16.0 };
     let table = r(x, hdr_y, card.width() - 44.0, card.max.y - cap_h - hdr_y);
-    header_row(ui, table, locked);
     let rows = r(table.min.x, table.min.y + 24.0, table.width(), table.height() - 24.0);
+    if !loading && hit_list.is_empty() {
+        // the empty state takes the place of the table, header included
+        empty_state(ui, table, view, pu, &c);
+    } else {
+        header_row(ui, table, locked);
+    }
     if loading {
+        let old = ui.clip_rect();
+        ui.set_clip_rect(rows.intersect(old));
         skeleton(ui, rows);
+        ui.set_clip_rect(old);
     } else if hit_list.is_empty() {
-        empty_state(ui, rows, view, pu, &c);
     } else {
         let tb = Table { ev: &view.log.events, hits: &hit_list };
-        rows_view(ui, rows, view, pu, &tb, locked);
+        rows_view(ui, rows, view, pu, &tb, locked, c.result);
+        if let Some(a) = cfg.lock.filter(|a| view.log.agents[*a].state == kit_usage::session_log::AgentState::Running) {
+            live_tail(ui, rows, pu, hit_list.len(), a);
+        }
     }
     if let Some(cap) = &cfg.caption {
-        put(ui, x, card.max.y - 38.0, cap, &S13_20, theme::INK);
+        caption_line(ui, x, card.max.y - 38.0, card.width() - 44.0, cap);
     }
 }
 
 /// The query box: tokens coloured at rest, a text edit when it has the keyboard.
 fn draw_query(ui: &mut Ui, qbox: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg, loading: bool) {
     let locked = cfg.lock.is_some();
-    let fill = if loading || locked { theme::BG_MUTED } else { theme::BG_SURFACE };
+    let fill = if locked { theme::BG_MUTED } else { theme::BG_SURFACE };
     let shadow = if locked { 0.0 } else { 2.0 };
     let border = if pu.error.is_some() { theme::CORAL } else { theme::INK };
     boxed(ui, qbox, fill, 2.0, 8.0, shadow, "input");
@@ -363,7 +375,10 @@ fn loading_bar(ui: &mut Ui, card: Rect, view: &View, y: f32) {
     let fw = (track.width() - 4.0) * (pct as f32 / 100.0);
     if fw > 0.0 {
         let f = r(track.min.x + 2.0, track.min.y + 2.0, fw, 10.0);
-        ui.painter().rect_filled(f, 5.0, theme::LAVENDER);
+        ui.painter().rect_filled(f, 0.0, theme::LAVENDER);
+        if record::active() {
+            record::push(Element::new("box", f).fill(theme::LAVENDER));
+        }
     }
     put_r(ui, bar.max.x - 14.0, y + 12.0, "log hiện dần khi đọc xong từng agent", &S12_20, theme::INK);
 }
@@ -383,10 +398,10 @@ fn header_row(ui: &Ui, table: Rect, locked: bool) {
     }
 }
 
-/// Skeleton rows while the transcript is read.
+/// Skeleton rows while the transcript is read: they fill the table and are clipped at its edge.
 fn skeleton(ui: &Ui, rows: Rect) {
-    let widths = [370.0, 286.0, 423.0, 238.0, 393.0, 311.0, 440.0, 262.0, 336.0, 301.0, 383.0, 250.0];
-    let n = ((rows.height() / ROW_H).floor() as usize).min(12);
+    let widths = [369.52, 286.08, 423.16, 238.39, 393.36, 327.8, 441.03, 262.23, 357.59, 309.91, 411.23];
+    let n = (rows.height() / ROW_H).ceil() as usize + 1;
     for i in 0..n {
         let y = rows.min.y + 7.0 + i as f32 * ROW_H;
         let sk = |dx: f32, w: f32, rad: f32| {
@@ -406,15 +421,18 @@ fn skeleton(ui: &Ui, rows: Rect) {
 }
 
 /// What to say when no event matches.
-fn empty_state(ui: &mut Ui, rows: Rect, view: &View, pu: &mut PageUi, c: &super::Counts) {
-    let b = rows.shrink2(egui::vec2(0.0, 0.0));
+fn empty_state(ui: &mut Ui, table: Rect, view: &View, pu: &mut PageUi, c: &super::Counts) {
+    let b = table;
     dashed_rect(ui, b, 12.0, theme::INK_SECONDARY, 2.0, 7.0, 5.0);
+    if record::active() {
+        record::push(Element::new("box", b).border(2.0).radius(12.0));
+    }
     let cx = b.center().x;
-    let top = b.min.y + 69.0;
-    icon::draw(ui, r(cx - 28.0, top, 56.0, 56.0), "flower");
+    let top = b.min.y;
+    icon::draw(ui, r(cx - 28.0, top + 69.0, 56.0, 56.0), "flower");
     let title = "Không có sự kiện nào khớp";
     let tw_ = tw(ui, title, &kit::H2);
-    put(ui, cx - tw_ / 2.0, top + 64.0, title, &kit::H2, theme::INK);
+    put(ui, cx - tw_ / 2.0, top + 133.0, title, &kit::H2, theme::INK);
     let get = |k: Key| pu.query.terms.iter().rev().find(|(kk, _)| *kk == k).map(|(_, v)| v.clone());
     let who = get(Key::Agent).map(|a| format!("agent {a}")).unwrap_or_else(|| "Phiên".into());
     let lvl = get(Key::Level).map(|l| format!("{l} ")).unwrap_or_default();
@@ -423,43 +441,57 @@ fn empty_state(ui: &mut Ui, rows: Rect, view: &View, pu: &mut PageUi, c: &super:
     let lines = wrap(ui, &msg, &theme::T_BODY_SM, 520.0);
     for (i, l) in lines.iter().enumerate() {
         let w = tw(ui, l, &theme::T_BODY_SM);
-        put(ui, cx - w / 2.0, top + 102.0 + 20.0 * i as f32, l, &theme::T_BODY_SM, theme::INK);
+        kit::plain(ui, egui::pos2(cx - w / 2.0, top + 171.0 + 20.0 * i as f32), l, &theme::T_BODY_SM, theme::INK);
     }
-    let by = top + 102.0 + 20.0 * lines.len() as f32 + 14.0;
+    if record::active() {
+        record::push(Element::new("text", r(cx - 260.0, top + 171.0, 520.0, 20.0 * lines.len() as f32)).text(&msg).font("Be Vietnam Pro", 13.0, 400));
+    }
+    let by = top + 225.0;
     let last = pu.query.terms.last().map(|(k, v)| format!("{}:{v}", k.name()));
-    let bw1 = last.as_ref().map(|l| button::width(ui, &format!("Bỏ {l}"))).unwrap_or(0.0);
-    let bw2 = button::width(ui, "Xoá toàn bộ lọc");
+    let bw1 = last.as_ref().map(|l| tw(ui, &format!("Bỏ {l}"), &theme::T_BTN) + 36.0).unwrap_or(0.0);
+    let bw2 = tw(ui, "Xoá toàn bộ lọc", &theme::T_BTN) + 36.0;
     let total = bw1 + bw2 + if last.is_some() { 12.0 } else { 0.0 };
     let mut bx = cx - total / 2.0;
     if let Some(l) = last {
-        let resp = button::draw(ui, ("drop-last", l.clone()), egui::pos2(bx, by), &format!("Bỏ {l}"), Tint::Secondary, true);
-        if resp.clicked() {
+        let label = format!("Bỏ {l}");
+        if btn36(ui, ("drop-last", l.clone()), r(bx, by, bw1, 36.0), &label, theme::BG_SURFACE) {
             let q = pu.query.without_term(pu.query.terms.len() - 1);
             pu.set_query(q);
         }
         bx += bw1 + 12.0;
     }
-    let resp = button::draw(ui, "clear-all", egui::pos2(bx, by), "Xoá toàn bộ lọc", Tint::Butter, true);
-    if resp.clicked() {
+    if btn36(ui, "clear-all", r(bx, by, bw2, 36.0), "Xoá toàn bộ lọc", theme::BUTTER) {
         pu.set_query(session_view::Query::default());
         pu.range = None;
     }
     if !pu.show_debug && c.debug_all > 0 {
-        let a = format!("Debug đang ẩn: {} sự kiện debug không được tính. ", kit::num(c.debug_all as u64));
+        let a = format!("Debug đang ẩn: {} sự kiện debug không được tính.", kit::num(c.debug_all as u64));
         let bold = "Bật debug để tìm cả chúng.";
         let wa = tw(ui, &a, &S12_20);
         let wb = tw(ui, bold, &kit::S12_20_600);
-        let sx = cx - (wa + wb) / 2.0;
-        let ny = by + 50.0;
-        put(ui, sx, ny, &a, &S12_20, theme::INK);
-        put(ui, sx + wa, ny, bold, &kit::S12_20_600, theme::INK);
-        let hit = r(sx + wa, ny, wb, 20.0);
+        let sx = cx - (wa + 4.0 + wb) / 2.0;
+        let ny = top + 275.0;
+        kit::in_box(ui, r(sx, ny, wa + 4.0 + wb, 20.0), egui::pos2(sx, ny), &a, &S12_20, theme::INK);
+        kit::in_box(ui, r(sx + wa + 4.0, ny + 2.0, wb, 15.0), egui::pos2(sx + wa + 4.0, ny), bold, &kit::S12_20_600, theme::INK);
+        let hit = r(sx + wa + 4.0, ny, wb, 20.0);
         if ui.interact(hit, Id::unique("enable-debug"), Sense::click()).clicked() {
             pu.show_debug = true;
             pu.pristine = false;
         }
     }
     let _ = view;
+}
+
+/// A 36 px button (`.btn` of the empty state): returns whether it was clicked.
+fn btn36(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, rect: Rect, label: &str, fill: Color32) -> bool {
+    let resp = ui.interact(rect, Id::unique(("btn36", id)), Sense::click());
+    kit::composite(ui, rect, fill, 2.0, 12.0, 4.0, "button", label, &theme::T_BTN);
+    let w = tw(ui, label, &theme::T_BTN);
+    kit::plain(ui, egui::pos2(rect.center().x - w / 2.0, rect.min.y + 8.0), label, &theme::T_BTN, theme::INK);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
 }
 
 /// Breaks `s` into lines of at most `max` px.
@@ -482,10 +514,11 @@ fn wrap(ui: &Ui, s: &str, st: &crate::theme::TextStyle, max: f32) -> Vec<String>
 }
 
 /// The rows: virtual (only the visible ones are drawn), one of them opened.
-fn rows_view(ui: &mut Ui, rows: Rect, view: &View, pu: &mut PageUi, tb: &Table, locked: bool) {
+fn rows_view(ui: &mut Ui, rows: Rect, view: &View, pu: &mut PageUi, tb: &Table, locked: bool, listed: usize) {
     let n = tb.hits.len();
     let open_pos = pu.open.and_then(|e| tb.hits.iter().position(|h| *h == e));
-    let total_h = offset_of(n, open_pos);
+    // a sample prints a bigger count than the few rows it holds: the bar is sized by the count
+    let total_h = offset_of(n.max(if pu.pristine { listed } else { 0 }), open_pos);
     let max_scroll = (total_h - rows.height()).max(0.0);
     let hov = ui.input(|i| i.pointer.hover_pos());
     let over = hov.is_some_and(|p| rows.contains(p));
@@ -527,13 +560,14 @@ fn rows_view(ui: &mut Ui, rows: Rect, view: &View, pu: &mut PageUi, tb: &Table, 
     let open_pos = pu.open.and_then(|e| tb.hits.iter().position(|h| *h == e));
     // the first row in view: find it by walking offsets (the opened row makes one row taller)
     let first = ((pu.scroll / ROW_H) as usize).saturating_sub(OVERSCAN + 1).min(n);
-    let clip = rows;
-    let painter = ui.painter().with_clip_rect(clip);
-    let _ = painter;
+    // rows are drawn a little past the edge and clipped to the table: the rows below the last
+    // visible one exist (virtual scrolling) but show nothing
+    let old_clip = ui.clip_rect();
+    ui.set_clip_rect(rows.intersect(old_clip));
     let mut drawn = 0usize;
     let mut y = rows.min.y + offset_of(first, open_pos) - pu.scroll;
     for pos in first..n {
-        if y > rows.max.y {
+        if drawn >= VIRTUAL_ROWS || y > rows.max.y + 12.0 * ROW_H {
             break;
         }
         let ei = tb.hits[pos];
@@ -547,14 +581,25 @@ fn rows_view(ui: &mut Ui, rows: Rect, view: &View, pu: &mut PageUi, tb: &Table, 
         y += h;
     }
     let _ = drawn;
+    ui.set_clip_rect(old_clip);
     // the scroll bar
     if max_scroll > 0.0 {
         let tr = r(rows.max.x - 12.0, rows.min.y, 10.0, rows.height());
         boxed(ui, tr, theme::BG_MUTED, theme::BORDER_THIN, 9999.0, 0.0, "box");
-        let th = (rows.height() * rows.height() / total_h).clamp(24.0, rows.height());
+        let th = (rows.height() * rows.height() / total_h).clamp(10.0, rows.height());
         let ty = tr.min.y + (tr.height() - th) * (pu.scroll / max_scroll);
         boxed(ui, r(tr.min.x - 0.5, ty, 11.0, th), theme::BUTTER, theme::BORDER_THIN, 9999.0, 0.0, "box");
     }
+}
+
+/// The line after the last row of a log that is still being written (the table follows it).
+fn live_tail(ui: &mut Ui, rows: Rect, pu: &PageUi, n: usize, _agent: usize) {
+    let y = rows.min.y + n as f32 * ROW_H - pu.scroll;
+    let old = ui.clip_rect();
+    ui.set_clip_rect(rows.intersect(old));
+    kit::dot(ui, egui::pos2(rows.min.x + 13.0, y + 15.0), 10.0, theme::LAVENDER);
+    kit::in_box(ui, r(rows.min.x + 26.0, y + 5.0, 251.8, 20.0), egui::pos2(rows.min.x + 26.0, y + 5.0), "đang chạy · log tự cuộn theo hàng mới nhất", &S12_20, theme::INK);
+    ui.set_clip_rect(old);
 }
 
 /// The text of a time column: `HH:MM:SS`.
@@ -566,10 +611,10 @@ fn time_text(ms: i64) -> String {
 #[allow(clippy::too_many_arguments)]
 fn row(ui: &mut Ui, rows: Rect, y: f32, ei: usize, e: &Event, view: &View, pu: &mut PageUi, is_open: bool, locked: bool) {
     let x = rows.min.x;
-    let w = rows.width() - if rows.height() > 0.0 { 14.0 } else { 0.0 };
+    let w = rows.width();
     let rr = r(x, y, w, ROW_H);
     // only what is inside the table is drawn
-    if rr.max.y < rows.min.y || rr.min.y > rows.max.y {
+    if rr.max.y < rows.min.y || rr.min.y > rows.max.y + 12.0 * ROW_H {
         return;
     }
     let ui_clip = rows;
@@ -602,32 +647,34 @@ fn row(ui: &mut Ui, rows: Rect, y: f32, ei: usize, e: &Event, view: &View, pu: &
     }
     let off = if is_open { 2.0 } else { 0.0 };
     let ink = if e.level == Level::Debug { theme::INK_SECONDARY } else { theme::INK };
-    kit::tri(ui, if is_open { '▾' } else { '▸' }, egui::pos2(x + 15.0 + off, y + 15.0), 7.0, theme::INK);
+    kit::tri(ui, if is_open { '▾' } else { '▸' }, egui::pos2(x + 15.0 + off, y + 15.0), 7.0, theme::INK, Some(r(x + 8.0 + off, y + 5.0, 20.0, 20.0)), ("JetBrains Mono", 12.0, 500));
     put(ui, x + 36.0 + off, y + 5.0, &time_text(e.ts), &M12_20, theme::INK);
     let mut cx = x + 128.0 + off;
     if !locked {
         kit::dot(ui, egui::pos2(cx + 4.0, y + 15.0), 8.0, agent_dot(e.agent));
-        let name = kit::fit(ui, &view.log.agents[e.agent].key.split('#').next().unwrap_or("").to_string(), &M12_20, 122.0);
-        put(ui, cx + 14.0, y + 5.0, &name, &M12_20, ink);
+        let full = view.log.agents[e.agent].key.split('#').next().unwrap_or("").to_string();
+        let name = kit::fit(ui, &full, &M12_20, 122.0);
+        kit::plain(ui, egui::pos2(cx + 14.0, y + 5.0), &name, &M12_20, ink);
+        if record::active() {
+            record::push(Element::new("text", r(cx + 14.0, y + 5.0, tw(ui, &name, &M12_20), 20.0)).text(&full).font("JetBrains Mono", 12.0, 500));
+        }
         cx = x + 272.0 + off;
     }
     // the level pill
     let lp = r(cx, y + 5.0, 70.0, 20.0);
     let pill_fill = if e.level == Level::Debug { theme::BG_MUTED } else if e.level == Level::Info { theme::LAVENDER_SOFT } else { strong };
-    boxed(ui, lp, pill_fill, theme::BORDER_THIN, 9999.0, 0.0, "pill");
+    kit::pill_text(ui, lp, pill_fill, theme::BORDER_THIN, &S11_16_600, e.level.name(), ink, 0.0);
     if e.level == Level::Debug {
         dashed_rect(ui, lp, 10.0, theme::INK, 1.5, 4.0, 3.0);
     }
-    let lw = tw(ui, e.level.name(), &S11_16_600);
-    put(ui, lp.center().x - lw / 2.0, lp.min.y + 2.0, e.level.name(), &S11_16_600, ink);
     // the kind tag
     let kx = cx + 78.0;
     let kmax = 150.0;
     let kind = kit::fit(ui, &e.kind, &M11_16, kmax - 14.0);
     let kw = (tw(ui, &kind, &M11_16) + 14.0).min(kmax);
-    let kr = r(kx, y + 2.0 + 3.0 - 3.0, kw, 20.0);
-    boxed(ui, r(kr.min.x, y + 5.0, kw, 20.0), theme::BG_SURFACE, theme::BORDER_THIN, 6.0, 0.0, "pill");
-    put(ui, kr.min.x + 7.0, y + 7.0, &kind, &M11_16, ink);
+    let kr = r(kx, y + 2.0, kw, 20.0);
+    kit::composite(ui, kr, theme::BG_SURFACE, theme::BORDER_THIN, 6.0, 0.0, "pill", &e.kind, &M11_16);
+    kit::plain(ui, egui::pos2(kr.min.x + 7.0, kr.min.y + 2.0), &kind, &M11_16, ink);
     let sx = kx + kmax + 8.0;
     let sw = (x + w - 8.0 - sx).max(40.0);
     let sum = kit::fit(ui, &e.summary, &S13_20, sw);
@@ -666,16 +713,29 @@ fn detail(ui: &mut Ui, row: Rect, e: &Event, view: &View, pu: &mut PageUi) {
         };
         facts.push(("tool_use_id", short));
     }
+    let lab_st = style(Face::Sans400, 12.0, 18.0);
     for (l, v) in &facts {
-        let lw = put(ui, x, y, l, &style(Face::Sans400, 12.0, 18.0), theme::INK).width();
-        let vw = put(ui, x + lw + 6.0, y + 1.0, v, &M12_18, theme::INK).width();
-        x += lw + 6.0 + vw + 16.0;
+        let lw = tw(ui, l, &lab_st);
+        let vw = tw(ui, v, &M12_18);
+        kit::put_wt(ui, x, y, l, &lab_st, theme::INK, 400, Some(lw + 3.5 + vw));
+        if record::active() {
+            record::push(Element::new("text", r(x + lw + 3.5, y + 1.0, vw, 16.0)).text(v).font("JetBrains Mono", 12.0, 500));
+        }
+        kit::plain(ui, egui::pos2(x + lw + 3.5, y), v, &M12_18, theme::INK);
+        x += lw + 3.5 + vw + 16.0;
     }
-    let lw = put(ui, x, y, "Lý do level", &style(Face::Sans400, 12.0, 18.0), theme::INK).width();
-    put(ui, x + lw + 6.0, y, &format!("{}: {}", e.level.name(), e.reason), &style(Face::Sans700, 12.0, 18.0), theme::INK);
+    let why = format!("{}: {}", e.level.name(), e.reason);
+    let wst = style(Face::Sans700, 12.0, 18.0);
+    let lw = tw(ui, "Lý do level", &lab_st);
+    let ww = tw(ui, &why, &wst);
+    kit::put_wt(ui, x, y, "Lý do level", &lab_st, theme::INK, 400, Some(lw + 3.5 + ww));
+    kit::plain(ui, egui::pos2(x + lw + 3.5, y), &why, &wst, theme::INK);
+    if record::active() {
+        record::push(Element::new("text", r(x + lw + 3.5, y + 1.0, ww, 15.0)).text(&why).font("Be Vietnam Pro", 12.0, 700));
+    }
     // the copy button
     let cw = tw(ui, "Sao chép", &kit::S12_16_500) + 23.0;
-    let (_, copy, _) = chip(ui, "copy", d.max.x - 14.0 - cw - 1.0, d.min.y + 10.0, "Sao chép", theme::BG_MUTED, false, false, 0.0);
+    let (_, copy, _) = kit::chip_h(ui, "copy", d.max.x - 14.0 - cw - 1.0, d.min.y + 10.0, "Sao chép", theme::BG_MUTED, false, false, 0.0, 22.0);
     if copy {
         ui.ctx().copy_text(e.detail.clone());
     }
@@ -693,20 +753,23 @@ fn detail(ui: &mut Ui, row: Rect, e: &Event, view: &View, pu: &mut PageUi) {
         }
     }
     let first = pu.open_scroll.round() as usize;
-    let p = ui.painter().with_clip_rect(bx.shrink(1.0));
-    let _ = p;
-    for (k, l) in lines.iter().skip(first).take(visible + 1).enumerate() {
-        let ly = bx.min.y + 9.0 + 18.0 * k as f32;
-        if ly + 18.0 > bx.max.y {
-            break;
+    // every line is drawn (the box clips them): the text box is a scroll area, not a cut copy
+    let old_clip = ui.clip_rect();
+    ui.set_clip_rect(bx.shrink(1.0).intersect(old_clip));
+    for (k, l) in lines.iter().enumerate().take(400) {
+        let ly = bx.min.y + 9.0 + 18.0 * (k as f32 - pu.open_scroll.floor());
+        let cell = r(bx.min.x + 11.0, ly, bx.width() - 34.0, 18.0);
+        let shown = kit::fit(ui, l, &M12_18, cell.width());
+        kit::plain(ui, cell.min, &shown, &M12_18, theme::INK);
+        if record::active() {
+            record::push(Element::new("text", cell).text(l.trim_start()).font("JetBrains Mono", 12.0, 500));
         }
-        let shown = kit::fit(ui, l, &M12_18, bx.width() - 38.0);
-        put(ui, bx.min.x + 11.0, ly, &shown, &M12_18, theme::INK);
     }
+    ui.set_clip_rect(old_clip);
     if max_scroll > 0.0 {
         let tr = r(bx.max.x - 14.0, bx.min.y + 7.0, 10.0, bx.height() - 14.0);
         boxed(ui, tr, theme::BG_MUTED, theme::BORDER_THIN, 9999.0, 0.0, "box");
-        let th = (tr.height() * visible as f32 / total as f32).clamp(14.0, tr.height());
+        let th = (tr.height() * visible as f32 / total as f32).clamp(6.0, tr.height());
         let ty = tr.min.y + (tr.height() - th) * (pu.open_scroll / max_scroll);
         boxed(ui, r(tr.min.x - 0.5, ty, 11.0, th), theme::BUTTER, theme::BORDER_THIN, 9999.0, 0.0, "box");
     }
@@ -790,6 +853,26 @@ fn dropdown(ui: &mut Ui, which: u8, x: f32, y: f32, view: &View, pu: &mut PageUi
     }
 }
 
+/// Draws the caption line. A part between backticks is the query, set in mono; the board holds the
+/// sentence and the query as two elements.
+fn caption_line(ui: &Ui, x: f32, y: f32, w: f32, cap: &str) {
+    let parts: Vec<&str> = cap.split('`').collect();
+    if parts.len() != 3 {
+        kit::in_box(ui, r(x, y, w, 21.0), egui::pos2(x, y), cap, &S13_20, theme::INK);
+        return;
+    }
+    let (a, q, b) = (parts[0], parts[1], parts[2]);
+    let aw = tw(ui, a, &S13_20);
+    let qw = tw(ui, q, &M13_20);
+    kit::plain(ui, egui::pos2(x, y), a, &S13_20, theme::INK);
+    kit::plain(ui, egui::pos2(x + aw, y + 1.0), q, &M13_20, theme::INK);
+    kit::plain(ui, egui::pos2(x + aw + qw, y), b, &S13_20, theme::INK);
+    if record::active() {
+        record::push(Element::new("text", r(x, y, w, 21.0)).text(&format!("{}{}", a, b)).font("Be Vietnam Pro", 13.0, 400));
+        record::push(Element::new("text", r(x + aw, y + 2.0, qw, 17.0)).text(q).font("JetBrains Mono", 13.0, 500));
+    }
+}
+
 /// The caption under the table (None: the board shows none).
 pub fn caption(view: &View, pu: &PageUi, hits: &[usize], c: &super::Counts, agent_page: Option<&str>, no_subagents: bool) -> Option<String> {
     if view.loading.is_some() {
@@ -825,7 +908,7 @@ pub fn caption(view: &View, pu: &PageUi, hits: &[usize], c: &super::Counts, agen
     }
     if !pu.query.terms.is_empty() || !pu.query.words.is_empty() {
         return Some(format!(
-            "{} sự kiện khớp {} · sắp xếp theo thời gian · hàng error tô coral",
+            "{} sự kiện khớp `{}` · sắp xếp theo thời gian · hàng error tô coral",
             kit::num(c.result as u64),
             pu.query.to_text()
         ));

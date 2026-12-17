@@ -321,7 +321,9 @@ pub struct Axis {
 }
 
 /// Width of one break as a share of the axis.
-pub const BREAK_W: f32 = 0.045;
+pub const BREAK_W: f32 = 0.0707;
+/// Width of a break in px on the page; the share of an axis `w` px wide is `BREAK_PX / w`.
+pub const BREAK_PX: f32 = 28.0;
 /// Shortest stretch of the axis (a share), so a very short run stays visible.
 pub const MIN_SEG_W: f32 = 0.02;
 
@@ -390,6 +392,11 @@ pub fn whole_axis(span: (i64, i64)) -> Axis {
 /// both `min_gap_ms` and a fifth of the covered span becomes a break of fixed width.
 /// None when there are no intervals.
 pub fn focus_axis(intervals: &[(i64, i64)], min_gap_ms: i64) -> Option<Axis> {
+    focus_axis_w(intervals, min_gap_ms, BREAK_W)
+}
+
+/// `focus_axis` with the width of a break (a share of the axis): a page that is `w` px wide passes `BREAK_PX / w`.
+pub fn focus_axis_w(intervals: &[(i64, i64)], min_gap_ms: i64, break_w: f32) -> Option<Axis> {
     let mut v: Vec<(i64, i64)> = intervals.iter().map(|&(a, b)| (a, b.max(a))).collect();
     if v.is_empty() {
         return None;
@@ -407,7 +414,7 @@ pub fn focus_axis(intervals: &[(i64, i64)], min_gap_ms: i64) -> Option<Axis> {
         }
     }
     let n_breaks = runs.len() - 1;
-    let linear = 1.0 - n_breaks as f32 * BREAK_W;
+    let linear = 1.0 - n_breaks as f32 * break_w;
     // each run gets its share of the linear width, but not less than MIN_SEG_W: the short ones are
     // fixed at the minimum and the rest share what is left
     let dur: Vec<f64> = runs.iter().map(|r| (r.1 - r.0).max(1) as f64).collect();
@@ -440,8 +447,8 @@ pub fn focus_axis(intervals: &[(i64, i64)], min_gap_ms: i64) -> Option<Axis> {
         segs.push(Seg { t0: r.0, t1: r.1.max(r.0 + 1), x0: x, x1: x + w });
         x += w;
         if let Some(next) = runs.get(i + 1) {
-            breaks.push(Break { x0: x, x1: x + BREAK_W, from: r.1, to: next.0 });
-            x += BREAK_W;
+            breaks.push(Break { x0: x, x1: x + break_w, from: r.1, to: next.0 });
+            x += break_w;
         }
     }
     if let Some(l) = segs.last_mut() {

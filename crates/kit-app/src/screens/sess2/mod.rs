@@ -452,8 +452,7 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
 fn pill32(ui: &Ui, right: f32, y: f32, label: &str, fill: egui::Color32) -> f32 {
     let w = kit::tw(ui, label, &kit::S14_16_600) + 24.0;
     let rect = kit::r(right - w, y, w, 32.0);
-    kit::boxed(ui, rect, fill, theme::BORDER_THIN, 9999.0, 0.0, "pill");
-    kit::put(ui, rect.min.x + 12.0, rect.min.y + 8.0, label, &kit::S14_16_600, theme::INK);
+    kit::pill_text(ui, rect, fill, theme::BORDER_THIN, &kit::S14_16_600, label, theme::INK, 0.0);
     rect.min.x
 }
 
@@ -515,7 +514,7 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         open = out.open;
         pick = tools::draw(ui, tc, &view);
         if pu.token {
-            let ch = timeline::chart(&view, &pu);
+            let ch = timeline::chart(&view, &pu, tl.width() - 272.0);
             let note = format!("Thang chỉ subagent 0–{:.1}M · main ngoài thang · bar không hẹp hơn 12px, số thật kề bên · không break mark", ch.token_max as f64 / 1e6);
             kit::put(ui, tl.min.x + 22.0, tl.max.y - 26.0, &note, &kit::style_note(), theme::INK);
         }

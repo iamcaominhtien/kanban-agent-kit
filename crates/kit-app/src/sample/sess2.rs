@@ -79,8 +79,8 @@ fn lanes8() -> Vec<Agent> {
         agent("general-purpose", 1, "9b1d2c3e4f5a", done, Some((t(2, 10, 0), t(2, 30, 39))), 28_400_000, 0),
         agent("kk-advisor", 2, "a3f1c2e90000", done, Some((t(2, 12, 8), t(2, 19, 41))), 4_770_000, 0),
         agent("web-fetch", 3, "c4d5e6f70000", done, Some((t(2, 33, 2), t(2, 34, 11))), 270_000, 0),
-        agent("kk-tester-writer", 4, "d1e2f3a40000", done, Some((t(2, 49, 45), t(3, 7, 10))), 16_200_000, 0),
-        agent("plugin-dev:agent-creator-helper", 5, "e7f8a9b00000", done, Some((t(2, 45, 26), t(2, 53, 56))), 9_340_000, 0),
+        agent("kk-tester-writer", 4, "d1e2f3a40000", done, Some((t(2, 41, 15), t(2, 58, 40))), 16_200_000, 0),
+        agent("plugin-dev:agent-creator-helper", 5, "e7f8a9b00000", done, Some((t(2, 44, 0), t(3, 7, 10))), 9_340_000, 0),
         agent("kk-tester-execute", 6, "f2a3b4c50000", done, Some((t(3, 52, 10), t(4, 7, 55))), 12_300_000, 11),
         agent("kk-advisor", 7, "7d20b4c10000", run, Some((t(4, 34, 2), t(4, 35, 0))), 380_000, 0),
     ]
@@ -95,7 +95,7 @@ fn costs8() -> Vec<Option<f64>> {
 fn advisor_errors() -> Vec<Event> {
     vec![
         ev(2, t(2, 14, 52), Level::Error, "tool_use_error", "Edit: File has not been read yet. Read it first before writing to it.", Some("Edit"), "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ"),
-        ev(2, t(2, 15, 33), Level::Error, "tool_result", "WebFetch: is_error · 404 Not Found https://docs.rs/egui/0.40/egui/struct.Stroke.html", Some("WebFetch"), "is_error của tool không phải Bash"),
+        ev(2, t(2, 15, 33), Level::Error, "tool_result", "WebFetch: is_error · 404 Not Found https://docs.rs/egui/0.40/egui/struct.Strokee.html", Some("WebFetch"), "is_error của tool không phải Bash"),
         ev(2, t(2, 17, 48), Level::Error, "api_error", "API error 529 overloaded_error · thử lại lần 2/3 sau 8s", None, "isApiErrorMessage: lệnh gọi API thất bại"),
         ev(2, t(2, 18, 30), Level::Error, "hook", "Stop hook rust_lint.py exit 2: dừng lượt (clippy: unused variable `sel`)", None, "preventedContinuation: hook đã dừng lượt"),
     ]
@@ -136,7 +136,7 @@ fn tools_of_session(a: &mut Agent) {
     a.hooks.insert("UserPromptSubmit".into(), (1, 0));
     t(a, "mcp__kanban__ticket", 12, 0);
     t(a, "mcp__claude-in-chrome__navigate", 7, 0);
-    t(a, "mcp__plugin_engineering_atlassian__search", 4, 1);
+    t(a, "mcp__plugin_engineering_atlassian__getJiraIssue", 4, 1);
     t(a, "mcp__a__b", 2, 0);
     t(a, "mcp__a__c", 1, 0);
     for (n, c) in [("kk-advisor", 2), ("kk-tester-writer", 1), ("kk-tester-execute", 1), ("web-search", 1), ("test-runner", 1), ("plan", 1)] {
@@ -196,7 +196,8 @@ pub fn detail(scene: Scene) -> Detail {
 /// The agent the Agent page shows for a scene (an index into its log's agents).
 pub fn agent_of(scene: Option<Scene>) -> Option<usize> {
     match scene {
-        Some(Scene::Agent) | Some(Scene::AgentIdle) => Some(1),
+        Some(Scene::Agent) => Some(1),
+        Some(Scene::AgentIdle) => Some(2),
         _ => None,
     }
 }
@@ -224,6 +225,7 @@ pub fn view(scene: Scene, d: &Detail) -> View {
     match scene {
         Scene::SessionV2 | Scene::SessionV2Token => {
             tools_of_session(&mut agents[0]);
+            agents[6].tools.insert("Bash".into(), (104, 11));
             events = session_rows();
             fixed = big;
             hover = Some((6, 672.0, if scene == Scene::SessionV2Token { 353.0 } else { 289.0 }));
@@ -268,7 +270,12 @@ pub fn view(scene: Scene, d: &Detail) -> View {
                 ev(4, t(2, 41, 15), info, "thinking", kit_usage::session_log::THINKING_DROPPED, None, "transcript không có phần thinking"),
                 ev(4, t(2, 41, 16), dbg, "api-request", "POST /v1/messages · claude-sonnet-5-5 · in 22 007 · out 311 · 2.6s", None, "bản ghi nội bộ của Claude Code"),
                 ev(4, t(2, 44, 52), Level::Warning, "tool_result", "Bash exit 1: cargo test -p kit-app --lib timeline:: (2 failed, 14 passed)", Some("Bash"), "Bash thoát với mã 1 (khác 0)"),
-                ev(4, t(2, 44, 53), dbg, "data-flow-records", "4 records: tool_use_summary, usage", None, "bản ghi nội bộ của Claude Code"),
+                ev(4, t(2, 44, 52), dbg, "data-flow-records", "4 records: tool_result, usage, stop_reason, cost", None, "bản ghi nội bộ của Claude Code"),
+                ev(5, t(2, 46, 3), Level::Error, "tool_use_error", "Edit: File has not been read yet. Read it first before writing to it.", Some("Edit"), "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ"),
+                ev(5, t(2, 46, 3), dbg, "api-request", "POST /v1/messages · claude-sonnet-5-5 · in 9 774 · out 54 · 0.9s", None, "bản ghi nội bộ của Claude Code"),
+                ev(0, t(2, 47, 30), Level::Warning, "permission", "Permission rejected: Bash rm -rf target (người dùng từ chối)", Some("Bash"), "người dùng từ chối cấp quyền"),
+                ev(4, t(2, 51, 10), dbg, "file-history-snapshot", "snapshot 5 files, 41.7 KB", None, "bản ghi nội bộ của Claude Code"),
+                ev(0, t(2, 55, 48), Level::Warning, "compact", "Context compacted: 168k → 24k tokens", None, "compact_boundary: cuộc trò chuyện đã được nén"),
             ];
             fixed = Some(Fixed { result: 50551, total: 50551, levels: [7, 31, 1246, 2341], debug_all: 2341, rows: Some((1204, 1220)) });
         }
@@ -299,12 +306,12 @@ pub fn view(scene: Scene, d: &Detail) -> View {
                 e.agent = 1;
                 e
             }));
-            for (i, m) in [(0, 12), (0, 13), (0, 14), (0, 16), (0, 16), (0, 17), (0, 18)].iter().enumerate() {
-                let _ = i;
-                v.push(ev(1, t(2, m.1, 30 + i as u32), Level::Info, "tool_use", "Read crates/kit-app/src/screens/session.rs", Some("Read"), "một lệnh gọi tool"));
+            // the ticks of the activity strip: events of the agent that the log does not list (internal records)
+            for s in [9u32, 91, 280, 407, 443] {
+                v.push(ev(1, t(2, 12, 8) + s as i64 * 1000, Level::Debug, "thinking", "internal", None, "bản ghi nội bộ của Claude Code"));
             }
-            for k in [13, 15, 17, 19] {
-                v.push(ev(1, t(2, k, 5), Level::Info, "thinking", "Đang cân nhắc cột và thứ tự thẻ.", None, "suy nghĩ của assistant"));
+            for s in [23u32, 41, 63, 109, 136, 154, 185, 226, 253, 299, 317, 366] {
+                v.push(ev(1, t(2, 12, 8) + s as i64 * 1000, Level::Debug, "tool_use", "internal", None, "bản ghi nội bộ của Claude Code"));
             }
             v.sort_by_key(|e| e.ts);
             events = v;
@@ -314,22 +321,25 @@ pub fn view(scene: Scene, d: &Detail) -> View {
         Scene::AgentIdle => {
             agents = vec![
                 agent("main", 0, "", AgentState::Running, Some((t(4, 0, 0), t(4, 35, 0))), 0, 0),
+                agent("kk-advisor", 7, "a3f1c2e90000", AgentState::Done, Some((t(4, 10, 0), t(4, 20, 0))), 0, 0),
                 agent("kk-advisor", 12, "7d20b4c10000", AgentState::Running, Some((t(4, 34, 2), t(4, 35, 0))), 0, 0),
             ];
-            let a = &mut agents[1];
+            let a = &mut agents[2];
             a.tokens.clear();
             a.tokens.insert(
                 "claude-opus-5-5".into(),
                 ModelTotals { input: 12_400, output: 900, cache_read: 310_000, cache_write_unsplit: 60_000, ..Default::default() },
             );
             events = vec![
-                ev(1, t(4, 34, 2), Level::Info, "user", "Đánh giá board Agent v2: tên cột, thứ tự thẻ, và trạng thái rỗng có đủ không?", None, "lời của người dùng"),
-                ev(1, t(4, 34, 3), Level::Info, "hook", "SubagentStart · log.sh · exit 0 · 0,1 s", None, "hook chạy bình thường"),
-                ev(1, t(4, 34, 9), Level::Info, "thinking", kit_usage::session_log::THINKING_DROPPED, None, "transcript không có phần thinking"),
-                ev(1, t(4, 34, 41), Level::Info, "assistant", "Mình thấy ba chỗ cần xem: thẻ Tool calls khi rỗng, khoảng cách giữa các thẻ token, và …", None, "lời của assistant"),
+                ev(2, t(4, 34, 2) + 2000, Level::Debug, "thinking", "internal", None, "bản ghi nội bộ của Claude Code"),
+                ev(2, t(4, 34, 2) + 17000, Level::Debug, "thinking", "internal", None, "bản ghi nội bộ của Claude Code"),
+                ev(2, t(4, 34, 2), Level::Info, "user", "Đánh giá board Agent v2: tên cột, thứ tự thẻ, và trạng thái rỗng có đủ không?", None, "lời của người dùng"),
+                ev(2, t(4, 34, 3), Level::Info, "hook", "SubagentStart · log.sh · exit 0 · 0,1 s", None, "hook chạy bình thường"),
+                ev(2, t(4, 34, 9), Level::Info, "thinking", kit_usage::session_log::THINKING_DROPPED, None, "transcript không có phần thinking"),
+                ev(2, t(4, 34, 41) + 900, Level::Info, "assistant", "Mình thấy ba chỗ cần xem: thẻ Tool calls khi rỗng, khoảng cách giữa các thẻ token, và …", None, "lời của assistant"),
             ];
             fixed = Some(Fixed { result: 4, total: 4, levels: [0, 0, 4, 0], debug_all: 9, rows: None });
-            costs = vec![None, Some(0.41)];
+            costs = vec![None, None, Some(0.41)];
         }
         Scene::SessionNone => {
             let mut m = agent("main", 0, "", AgentState::Done, Some((t(9, 12, 3), t(10, 4, 13))), 1_200_000, 0);

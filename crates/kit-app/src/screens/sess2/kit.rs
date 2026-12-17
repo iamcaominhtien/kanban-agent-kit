@@ -185,25 +185,11 @@ pub fn hatch(ui: &Ui, rect: Rect, color: Color32, gap: f32) {
 /// The segmented toggle (`.seg`): two or more labels, the active one butter. Returns the label
 /// that was clicked. `dim` draws it faded and not clickable.
 pub fn seg(ui: &mut Ui, id: &str, x: f32, y: f32, labels: &[&str], active: usize, dim: bool) -> Option<usize> {
-    let widths: Vec<f32> = labels
-        .iter()
-        .map(|l| tw(ui, l, &theme::T_SEG) + 28.0)
-        .collect();
+    let widths: Vec<f32> = labels.iter().map(|l| tw(ui, l, &theme::T_SEG) + 28.0).collect();
     let total: f32 = widths.iter().sum::<f32>() + 2.0 * (labels.len() as f32 - 1.0) + 4.0;
     let outer = r(x, y, total, 36.0);
     let fade = |c: Color32| if dim { c.gamma_multiply(0.5) } else { c };
-    paint_box(ui, outer, fade(theme::BG_SURFACE), 2.0, 12.0, 0.0);
-    if !dim {
-        // the hard shadow of the board's `.seg`
-    }
-    if record::active() {
-        record::push(
-            Element::new("tab", outer)
-                .fill(theme::BG_SURFACE)
-                .border(2.0)
-                .radius(12.0),
-        );
-    }
+    boxed(ui, outer, fade(theme::BG_SURFACE), 2.0, 12.0, 2.0, "tab");
     let mut clicked = None;
     let mut cx = x + 2.0;
     for (i, l) in labels.iter().enumerate() {
@@ -222,8 +208,7 @@ pub fn seg(ui: &mut Ui, id: &str, x: f32, y: f32, labels: &[&str], active: usize
             ui.painter().rect_filled(cell, rr, fade(theme::BUTTER));
         }
         if i + 1 < labels.len() {
-            let sx = cell.max.x;
-            ui.painter().rect_filled(r(sx, y + 2.0, 2.0, 32.0), 0.0, fade(theme::INK));
+            ui.painter().rect_filled(r(cell.max.x, y + 2.0, 2.0, 32.0), 0.0, fade(theme::INK));
         }
         let resp = ui.interact(cell, Id::unique(("seg", id, i)), if dim { Sense::hover() } else { Sense::click() });
         if resp.clicked() {
@@ -233,14 +218,12 @@ pub fn seg(ui: &mut Ui, id: &str, x: f32, y: f32, labels: &[&str], active: usize
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         let c = fade(theme::INK);
-        let lw = tw(ui, l, &theme::T_SEG);
-        text::left(ui, egui::pos2(cell.min.x + (widths[i] - lw) / 2.0, y + 9.0), l, &theme::T_SEG, c);
-        if record::active() {
-            record::push(
-                Element::new("tab", cell)
-                    .text(l)
-                    .fill(if i == active { theme::BUTTER } else { theme::BG_SURFACE }),
-            );
+        if i == active {
+            composite(ui, cell, fade(theme::BUTTER), 0.0, 0.0, 0.0, "tab", l, &theme::T_SEG);
+            let lw = tw(ui, l, &theme::T_SEG);
+            plain(ui, egui::pos2(cell.center().x - lw / 2.0, cell.min.y + 7.0), l, &theme::T_SEG, c);
+        } else {
+            in_cell(ui, cell, l, &theme::T_SEG, c, Align::Mid);
         }
         cx += widths[i] + 2.0;
     }
@@ -260,30 +243,38 @@ pub fn chip(
     close: bool,
     min_w: f32,
 ) -> (Rect, bool, bool) {
-    let lw = tw(ui, label.strip_suffix(" ▾").unwrap_or(label), &S12_16_500) + if label.ends_with(" ▾") { 14.0 } else { 0.0 };
+    chip_h(ui, id, x, y, label, fill, dashed, close, min_w, 28.0)
+}
+
+/// `chip` with its own height (the small "Sao chép" button is 22 px).
+#[allow(clippy::too_many_arguments)]
+pub fn chip_h(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    x: f32,
+    y: f32,
+    label: &str,
+    fill: Color32,
+    dashed: bool,
+    close: bool,
+    min_w: f32,
+    h: f32,
+) -> (Rect, bool, bool) {
+    let lw = tw(ui, label.strip_suffix(" ▾").unwrap_or(label), &S12_16_500) + if label.ends_with(" ▾") { 7.0 } else { 0.0 };
     let xw = if close { 6.0 + 7.0 } else { 0.0 };
     let w = (2.0 * (1.5 + 10.0) + lw + xw).max(min_w);
-    let rect = r(x, y, w, 28.0);
+    let rect = r(x, y, w, h);
     let resp = ui.interact(rect, Id::unique(("chip", id)), Sense::click());
-    paint_box(ui, rect, fill, theme::BORDER_THIN, 8.0, 0.0);
+    composite(ui, rect, fill, theme::BORDER_THIN, 8.0, 0.0, "chip", label, &S12_16_500);
     if dashed {
         dashed_rect(ui, rect, 8.0, theme::INK, 1.5, 4.0, 3.0);
     }
-    if record::active() {
-        record::push(
-            Element::new("chip", rect)
-                .text(label)
-                .fill(fill)
-                .border(theme::BORDER_THIN)
-                .radius(8.0),
-        );
-    }
     if let Some(base) = label.strip_suffix(" ▾") {
         let bw = tw(ui, base, &S12_16_500);
-        text::left(ui, egui::pos2(rect.min.x + 11.5, y + 6.0), base, &S12_16_500, theme::INK);
-        tri(ui, '▾', egui::pos2(rect.min.x + 11.5 + bw + 9.0, y + 14.0), 7.0, theme::INK);
+        plain(ui, egui::pos2(rect.min.x + 11.5, y + (h - 16.0) / 2.0), base, &S12_16_500, theme::INK);
+        tri(ui, '▾', egui::pos2(rect.min.x + 11.5 + bw + 9.0, y + 14.0), 7.0, theme::INK, None, ("Be Vietnam Pro", 12.0, 500));
     } else {
-        text::left(ui, egui::pos2(rect.min.x + 11.5, y + 6.0), label, &S12_16_500, theme::INK);
+        plain(ui, egui::pos2(rect.min.x + 11.5, y + (h - 16.0) / 2.0), label, &S12_16_500, theme::INK);
     }
     let mut close_clicked = false;
     if close {
@@ -302,32 +293,19 @@ pub fn chip(
 pub fn count_pill(ui: &Ui, right: f32, y: f32, label: &str, fill: Color32, h: f32) -> Rect {
     let w = tw(ui, label, &S10_16_600) + 14.0;
     let rect = r(right - w, y, w, h);
-    boxed(ui, rect, fill, theme::BORDER_THIN, 9999.0, 0.0, "pill");
-    let lw = tw(ui, label, &S10_16_600);
-    text::left(
-        ui,
-        egui::pos2(rect.center().x - lw / 2.0, rect.min.y + (h - 16.0) / 2.0),
-        label,
-        &S10_16_600,
-        theme::INK,
-    );
+    pill_text(ui, rect, fill, theme::BORDER_THIN, &S10_16_600, label, theme::INK, 0.0);
     rect
 }
 
 /// A danger pill `⚠N` (coral) at (x, y), 16 px high; returns its rectangle.
 pub fn warn_pill(ui: &Ui, x: f32, y: f32, label: &str) -> Rect {
     let st = style(Face::Sans600, 10.0, 12.0);
-    let w = tw(ui, label, &st) + 14.0;
+    let w = crate::widgets::glyph::width(ui, label, &st) + 14.0;
     let rect = r(x, y, w, 16.0);
-    boxed(ui, rect, theme::CORAL, theme::BORDER_THIN, 9999.0, 0.0, "pill");
-    let lw = tw(ui, label, &st);
-    crate::widgets::glyph::label(
-        ui,
-        egui::pos2(rect.center().x - lw / 2.0, rect.min.y + 2.0),
-        label,
-        &st,
-        theme::INK,
-    );
+    composite(ui, rect, theme::CORAL, theme::BORDER_THIN, 9999.0, 0.0, "pill", label, &st);
+    crate::screens::sessions::silent(|| {
+        crate::widgets::glyph::label(ui, egui::pos2(rect.min.x + 7.0, rect.min.y + 2.0), label, &st, theme::INK);
+    });
     rect
 }
 
@@ -368,14 +346,13 @@ pub fn dur(ms: i64) -> String {
     }
 }
 
-/// A token count: `12.30M`, `41.2K`, `640`.
+/// A token count: `12.30M`, `0.31M`, `41.2K`, `60K`, `0.9K`.
 pub fn tok(n: u64) -> String {
-    if n >= 1_000_000 {
+    if n >= 100_000 {
         format!("{:.2}M", n as f64 / 1e6)
-    } else if n >= 1_000 {
-        format!("{:.1}K", n as f64 / 1e3)
     } else {
-        n.to_string()
+        let s = format!("{:.1}", n as f64 / 1e3);
+        format!("{}K", s.strip_suffix(".0").unwrap_or(&s))
     }
 }
 
@@ -404,7 +381,7 @@ pub fn query_key_color() -> Color32 {
 
 /// A small solid triangle in place of `▸` (right), `◂` (left) or `▾` (down), centred on `c`; the
 /// fonts have no such glyph. Recorded as the text it stands for.
-pub fn tri(ui: &Ui, which: char, c: Pos2, size: f32, color: Color32) {
+pub fn tri(ui: &Ui, which: char, c: Pos2, size: f32, color: Color32, cell: Option<Rect>, font: (&str, f32, u16)) {
     let s = size / 2.0;
     let pts = match which {
         '▸' => vec![egui::pos2(c.x - s * 0.6, c.y - s), egui::pos2(c.x + s * 0.8, c.y), egui::pos2(c.x - s * 0.6, c.y + s)],
@@ -413,7 +390,100 @@ pub fn tri(ui: &Ui, which: char, c: Pos2, size: f32, color: Color32) {
     };
     ui.painter().add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
     if record::active() {
-        let rect = Rect::from_center_size(c, egui::vec2(size, size));
-        record::push(Element::new("text", rect).text(&which.to_string()));
+        let rect = cell.unwrap_or_else(|| Rect::from_center_size(c, egui::vec2(size, size)));
+        record::push(Element::new("text", rect).text(&which.to_string()).font(font.0, font.1, font.2));
+    }
+}
+
+/// Draws a box and records ONE element that carries its text and font (a pill, a chip, a button,
+/// a segment): the board holds such a box as a single element. The text itself is drawn by the
+/// caller, without a record of its own (`plain`).
+#[allow(clippy::too_many_arguments)]
+pub fn composite(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32, shadow: f32, kind: &str, label: &str, st: &TextStyle) {
+    paint_box(ui, rect, fill, border, radius, shadow);
+    if record::active() {
+        record::push(
+            Element::new(kind, rect)
+                .fill(fill)
+                .border(border)
+                .radius(radius)
+                .shadow(shadow)
+                .text(label)
+                .font(st.face.css_family(), st.size, st.face.weight()),
+        );
+    }
+}
+
+/// Draws `s` without recording it.
+pub fn plain(ui: &Ui, pos: Pos2, s: &str, st: &TextStyle, c: Color32) -> Rect {
+    crate::screens::sessions::silent(|| text::left(ui, pos, s, st, c))
+}
+
+/// How a text sits in its cell.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Align {
+    /// At the left edge.
+    Left,
+    /// In the middle.
+    Mid,
+    /// At the right edge.
+    Right,
+}
+
+/// Draws `s` aligned inside `cell` and records the whole cell as the text's box, as the board's
+/// span is a box of its own width.
+pub fn in_cell(ui: &Ui, cell: Rect, s: &str, st: &TextStyle, c: Color32, a: Align) {
+    let w = tw(ui, s, st);
+    let x = match a {
+        Align::Left => cell.min.x,
+        Align::Mid => cell.center().x - w / 2.0,
+        Align::Right => cell.max.x - w,
+    };
+    plain(ui, egui::pos2(x, cell.min.y + (cell.height() - st.line) / 2.0), s, st, c);
+    if record::active() {
+        record::push(Element::new("text", cell).text(s).font(st.face.css_family(), st.size, st.face.weight()));
+    }
+}
+
+/// Draws a pill (box with its label centred) as one element.
+#[allow(clippy::too_many_arguments)]
+pub fn pill_text(ui: &Ui, rect: Rect, fill: Color32, border: f32, st: &TextStyle, label: &str, color: Color32, shadow: f32) {
+    composite(ui, rect, fill, border, 9999.0, shadow, "pill", label, st);
+    let w = tw(ui, label, st);
+    plain(ui, egui::pos2(rect.center().x - w / 2.0, rect.min.y + (rect.height() - st.line) / 2.0), label, st, color);
+}
+
+/// Draws `s` and records it with the weight the board gives it (the fonts have one mono weight).
+pub fn put_wt(ui: &Ui, x: f32, y: f32, s: &str, st: &TextStyle, c: Color32, weight: u16, w: Option<f32>) -> Rect {
+    let rc = plain(ui, egui::pos2(x, y), s, st, c);
+    if record::active() {
+        let rect = w.map(|w| r(x, y, w, st.line)).unwrap_or(rc);
+        record::push(Element::new("text", rect).text(s).font(st.face.css_family(), st.size, weight));
+    }
+    rc
+}
+
+/// Draws `s` at `pos` and records it with the box `cell` (the board's span is wider than its text).
+pub fn in_box(ui: &Ui, cell: Rect, pos: Pos2, s: &str, st: &TextStyle, c: Color32) {
+    plain(ui, pos, s, st, c);
+    if record::active() {
+        record::push(Element::new("text", cell).text(s).font(st.face.css_family(), st.size, st.face.weight()));
+    }
+}
+
+/// `composite` with a weight the font set has no file for (the record says what the board says).
+#[allow(clippy::too_many_arguments)]
+pub fn composite_wt(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32, shadow: f32, kind: &str, label: &str, st: &TextStyle, weight: u16) {
+    paint_box(ui, rect, fill, border, radius, shadow);
+    if record::active() {
+        record::push(
+            Element::new(kind, rect)
+                .fill(fill)
+                .border(border)
+                .radius(radius)
+                .shadow(shadow)
+                .text(label)
+                .font(st.face.css_family(), st.size, weight),
+        );
     }
 }

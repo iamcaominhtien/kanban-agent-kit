@@ -8,7 +8,8 @@ use crate::screens::sessions::{self, style, Page};
 use crate::state::State;
 use crate::theme::{self, Face};
 use crate::widgets::card::Card;
-use crate::widgets::{header, icon, record};
+use crate::widgets::record::{self, Element};
+use crate::widgets::{header, icon};
 use egui::{Color32, Id, Rect, Sense, Ui};
 use kit_usage::session_log::{AgentState, Level};
 use kit_usage::session_view::Key;
@@ -16,9 +17,10 @@ use kit_usage::session_view::Key;
 /// One stat tile: label, big number, small line, fill.
 fn tile(ui: &mut Ui, rect: Rect, id: usize, fill: Color32, label: &str, big: &str, sub: &str) {
     Card::default().fill(fill).show(ui, ("agent-tile", id), rect);
-    put(ui, rect.min.x + 18.0, rect.min.y + 14.0, label, &theme::T_BODY_SM, theme::INK);
-    put(ui, rect.min.x + 18.0, rect.min.y + 34.0, big, &kit::NUM26, theme::INK);
-    put(ui, rect.min.x + 18.0, rect.min.y + 64.0, sub, &S11_14, theme::INK);
+    let w = rect.width() - 36.0;
+    kit::in_cell(ui, r(rect.min.x + 18.0, rect.min.y + 14.0, w, 20.0), label, &kit::S13_20_600, theme::INK, kit::Align::Left);
+    kit::in_cell(ui, r(rect.min.x + 18.0, rect.min.y + 34.0, w, 30.0), big, &kit::NUM26, theme::INK, kit::Align::Left);
+    kit::in_cell(ui, r(rect.min.x + 18.0, rect.min.y + 64.0, w, 14.0), sub, &S11_14, theme::INK, kit::Align::Left);
 }
 
 /// Draws the Agent page for agent `ai` of the view, in `content`.
@@ -26,6 +28,7 @@ pub fn draw(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize, pu: &
     let a = view.log.agents[ai].clone();
     let name = a.name.clone();
     // the title and its pills
+    crumb(ui, st, p, &view, ai);
     let title = header::draw(ui, egui::pos2(p.x0, p.cy + 57.0), &name, None);
     let (label, soft, dotc) = match a.state {
         AgentState::Running => ("Đang chạy", theme::LAVENDER_SOFT, theme::LAVENDER),
@@ -37,8 +40,11 @@ pub fn draw(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize, pu: &
     let sr = sp.draw(ui, egui::pos2(title.max.x + 12.0, title.min.y + 4.0));
     let id8: String = a.id.chars().take(8).collect();
     let tagtxt = if a.seq == 0 { "main".to_string() } else { format!("#{:02} · {id8}", a.seq) };
-    let t2 = crate::widgets::tag::Tag::new(&tagtxt, theme::BG_MUTED).size(30.0, 12.0, style(Face::Mono500, 12.0, 16.0));
-    let tr2 = t2.draw(ui, egui::pos2(sr.max.x + 12.0, title.min.y + 4.0));
+    let mst = style(Face::Mono500, 12.0, 16.0);
+    let t2w = kit::tw(ui, &tagtxt, &mst) + 28.0;
+    let tr2 = r(sr.max.x + 12.0, title.min.y + 4.0, t2w, 30.0);
+    kit::composite_wt(ui, tr2, theme::BG_MUTED, theme::BORDER_THIN, 9999.0, 0.0, "pill", &tagtxt, &mst, 600);
+    kit::plain(ui, egui::pos2(tr2.min.x + 14.0, tr2.min.y + 7.0), &tagtxt, &mst, theme::INK);
     if let Some(m) = &a.model {
         crate::widgets::tag::Tag::new(m, theme::BG_MUTED)
             .size(30.0, 12.0, theme::T_PILL)
@@ -107,24 +113,23 @@ fn tool_calls(ui: &mut Ui, card: Rect, view: &View, ai: usize) -> Option<String>
     Card::default().show(ui, "agent-toolcalls", card);
     let a = &view.log.agents[ai];
     let u = view.log.used(Some(ai));
-    let all: Vec<(String, u64, u64)> = u
-        .tools
-        .iter()
-        .cloned()
-        .chain(u.mcp.iter().cloned())
-        .chain(a.tools.iter().filter(|(k, _)| *k == "Skill" || *k == "Agent").map(|(k, (c, e))| (k.clone(), *c, *e)))
-        .collect();
+    let _ = a;
+    let all: Vec<(String, u64, u64)> = u.tools.clone();
     let calls: u64 = all.iter().map(|x| x.1).sum();
     let errs: u64 = all.iter().map(|x| x.2).sum();
     let t = put(ui, card.min.x + 22.0, card.min.y + 18.0, "Tool calls", &kit::H3, theme::INK);
     let sub = if calls == 0 { "0 lần".to_string() } else { format!("{calls} lần · {errs} lỗi · bấm để lọc log") };
     put(ui, t.max.x + 8.0, card.min.y + 22.0, &sub, &S12_20, theme::INK);
     if all.is_empty() {
-        let b = r(card.min.x + 22.0, card.min.y + 48.0, card.width() - 44.0, 124.0);
+        let b = r(card.min.x + 22.0, card.min.y + 48.0, card.width() - 44.3, 124.0);
         dashed_rect(ui, b, 12.0, theme::INK_SECONDARY, 2.0, 7.0, 5.0);
-        icon::draw(ui, r(b.min.x + 56.0, b.min.y + 36.0, 40.0, 40.0), "flower");
-        put(ui, b.min.x + 106.0, b.min.y + 36.0, "Chưa gọi tool nào", &style(Face::Display600, 15.0, 22.0), theme::INK);
-        put(ui, b.min.x + 106.0, b.min.y + 58.0, "Agent mới chỉ suy nghĩ và viết.", &style(Face::Sans400, 12.0, 20.0), theme::INK);
+        if record::active() {
+            record::push(Element::new("box", b).border(2.0).radius(12.0));
+        }
+        icon::draw(ui, r(b.min.x + 52.2, b.min.y + 42.0, 40.0, 40.0), "flower");
+        let title = style(Face::Display600, 16.0, 24.0);
+        kit::in_box(ui, r(b.min.x + 102.2, b.min.y + 40.0, 176.2, 24.0), egui::pos2(b.min.x + 102.2, b.min.y + 40.0), "Chưa gọi tool nào", &title, theme::INK);
+        kit::in_box(ui, r(b.min.x + 102.2, b.min.y + 64.0, 176.2, 20.0), egui::pos2(b.min.x + 102.2, b.min.y + 64.0), "Agent mới chỉ suy nghĩ và viết.", &style(Face::Sans400, 12.0, 20.0), theme::INK);
         return None;
     }
     let max = all.iter().map(|x| x.1).max().unwrap_or(1).max(1) as f32;
@@ -141,18 +146,25 @@ fn tool_calls(ui: &mut Ui, card: Rect, view: &View, ai: usize) -> Option<String>
             picked = Some(n.clone());
         }
         let nm = kit::fit(ui, n, &M12, 74.0);
-        put(ui, card.min.x + 22.0, y - 6.0, &nm, &M12, theme::INK);
+        kit::plain(ui, egui::pos2(card.min.x + 22.0, y - 6.0), &nm, &M12, theme::INK);
+        if record::active() {
+            record::push(Element::new("text", r(card.min.x + 22.0, y - 6.0, 70.0, 24.0)).text(n).font("JetBrains Mono", 12.0, 500));
+        }
         let tr = r(card.min.x + 100.0, y, card.width() - 194.0, 12.0);
         boxed(ui, tr, theme::BG_SURFACE, theme::BORDER_THIN, 9999.0, 0.0, "box");
         let fw = (tr.width() - 2.0) * (*c as f32 / max);
-        ui.painter().rect_filled(r(tr.min.x + 1.0, tr.min.y + 1.0, fw.max(4.0), 10.0), 5.0, theme::MINT);
-        put(ui, card.min.x + 289.0 * card.width() / 375.0, y - 6.0, &c.to_string(), &M12, theme::INK);
+        let fr = r(tr.min.x + 1.0, tr.min.y + 1.0, fw.max(4.0), 10.0);
+        ui.painter().rect_filled(fr, 5.0, theme::MINT);
+        if record::active() {
+            record::push(Element::new("box", fr).fill(theme::MINT));
+        }
+        kit::in_cell(ui, r(card.min.x + 289.0 * card.width() / 375.0, y - 6.0, 26.0, 24.0), &c.to_string(), &M12, theme::INK, kit::Align::Left);
         if *e > 0 {
             let lab = format!("⚠{e}");
-            let w = tw(ui, &lab, &kit::S10_16_600) + 14.0;
-            let pr = r(card.max.x - 22.0 - w, y - 3.0, w, 18.0);
-            boxed(ui, pr, theme::CORAL, theme::BORDER_THIN, 9999.0, 0.0, "pill");
-            crate::widgets::glyph::label(ui, egui::pos2(pr.min.x + 7.0, pr.min.y + 1.0), &lab, &kit::S10_16_600, theme::INK);
+            let w = crate::widgets::glyph::width(ui, &lab, &kit::S10_16_600) + 14.0;
+            let pr = r(card.max.x - 22.0 - w - 4.0, y - 3.0, w, 18.0);
+            kit::composite(ui, pr, theme::CORAL, theme::BORDER_THIN, 9999.0, 0.0, "pill", &lab, &kit::S10_16_600);
+            crate::screens::sessions::silent(|| crate::widgets::glyph::label(ui, egui::pos2(pr.min.x + 7.0, pr.min.y + 1.0), &lab, &kit::S10_16_600, theme::INK));
         }
     }
     picked
@@ -167,8 +179,8 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
     let hint = if running { "đang chạy: vạch mới thêm vào bên phải" } else { "mỗi vạch là một sự kiện · kéo để chọn khoảng" };
     put(ui, t.max.x + 8.0, card.min.y + 22.0, hint, &S12_20, theme::INK);
     let labels = ["Suy nghĩ · text", "Tool", "Lỗi"];
-    let x0 = card.min.x + 106.0;
-    let x1 = card.max.x - 37.0;
+    let x0 = card.min.x + 105.1;
+    let x1 = card.max.x - 44.7;
     let w = x1 - x0;
     let (s, e) = a.span.unwrap_or((0, 1));
     let e = if running { e.max(view.now_ms) } else { e };
@@ -183,7 +195,8 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
             x += 6.0;
         }
     }
-    for ev in view.log.events.iter().filter(|ev| view.log.events.is_empty() || ev.agent == ai) {
+    // every event of the agent counts here, the internal ones too: the strip shows what happened
+    for ev in view.log.events.iter().filter(|ev| ev.agent == ai) {
         let row = match (ev.level, ev.kind.as_str()) {
             (Level::Error, _) => 2,
             (_, "thinking") | (_, "assistant") => 0,
@@ -192,19 +205,21 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
         };
         let col = [theme::LAVENDER, theme::MINT, theme::CORAL][row];
         let x = x0 + w * ((ev.ts - s) as f32 / span).clamp(0.0, 1.0);
-        let y = card.min.y + 51.0 + 26.0 * row as f32 + 3.0;
-        boxed(ui, r(x - 2.0, y, 4.0, 14.0), col, theme::BORDER_THIN, 2.0, 0.0, "box");
+        let y = card.min.y + 51.0 + 26.0 * row as f32 + 2.0;
+        boxed(ui, r(x - 2.5, y, 5.0, 16.0), col, 1.0, 3.0, 0.0, "box");
     }
     if running {
-        kit::dot(ui, egui::pos2(x1, card.min.y + 51.0 + 12.0), 10.0, theme::LAVENDER);
+        kit::dot(ui, egui::pos2(x1 + 1.0, card.min.y + 55.0), 10.0, theme::LAVENDER);
     }
     // time labels
     let ly = card.min.y + 130.0;
-    put(ui, x0, ly, &kit::clock(s), &M11, theme::INK);
-    let mid = kit::clock(s + (e - s) / 2);
-    put(ui, x0 + w / 2.0 - tw(ui, &mid, &M11) / 2.0, ly, &mid, &M11, theme::INK);
+    kit::in_box(ui, r(x0 - 0.4, ly, 52.8, 24.0), egui::pos2(x0, ly), &kit::clock(s), &M11, theme::INK);
+    let mid_t = s + (e - s) / 2;
+    let mid = kit::clock(if e - s >= 300_000 { (mid_t + 30_000) / 60_000 * 60_000 } else { mid_t });
+    kit::in_box(ui, r(x0 + w / 2.0 - 26.4, ly, 52.8, 24.0), egui::pos2(x0 + w / 2.0 - tw(ui, &mid, &M11) / 2.0, ly), &mid, &M11, theme::INK);
     let endl = if running { format!("nay {}", kit::clock(e)) } else { kit::clock(e) };
-    put_r(ui, x1 + 0.0, ly, &endl, &M11, theme::INK);
+    let ew = if running { 79.2 } else { 52.8 };
+    kit::in_box(ui, r(x1 - ew, ly, ew, 24.0), egui::pos2(x1 - tw(ui, &endl, &M11), ly), &endl, &M11, theme::INK);
     // drag to select a range
     let area = r(x0, card.min.y + 48.0, w, 80.0);
     let resp = ui.interact(area, Id::unique("agent-drag"), Sense::click_and_drag());
@@ -243,12 +258,15 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
 /// The "Đã dùng" card: skills, MCP servers and subagents with their counts.
 fn used(ui: &mut Ui, card: Rect, view: &View, ai: usize) {
     Card::default().show(ui, "agent-used", card);
-    let t = put(ui, card.min.x + 22.0, card.min.y + 18.0, "Đã dùng", &kit::H3, theme::INK);
-    if view.log.agents[ai].tool_calls() > 0 {
-        put(ui, t.max.x + 6.0, card.min.y + 24.0, "· số = lượt gọi", &S12_20, theme::INK);
+    let w = card.width() - 44.0;
+    let t = kit::tw(ui, "Đã dùng", &kit::H3);
+    let calls = view.log.agents[ai].tool_calls() > 0;
+    kit::in_box(ui, r(card.min.x + 22.0, card.min.y + 18.0, w, 30.0), egui::pos2(card.min.x + 22.0, card.min.y + 18.0), "Đã dùng", &kit::H3, theme::INK);
+    if calls {
+        kit::in_box(ui, r(card.min.x + 22.0 + t + 6.0, card.min.y + 24.0, 78.4, 15.0), egui::pos2(card.min.x + 22.0 + t + 6.0, card.min.y + 24.0), "· số = lượt gọi", &S12_20, theme::INK);
     }
     let gs = tools::groups(view, Some(ai));
-    let mut y = card.min.y + 48.0;
+    let mut y = card.min.y + if calls { 48.0 } else { 54.0 };
     for (title, icn, idx, none) in [
         ("Skills", "kind-skill", 1usize, "Chưa dùng skill nào"),
         ("MCP servers", "kind-mcp", 3, "Chưa dùng MCP server nào"),
@@ -256,22 +274,61 @@ fn used(ui: &mut Ui, card: Rect, view: &View, ai: usize) {
     ] {
         let g = &gs[idx];
         icon::draw(ui, r(card.min.x + 22.0, y, 18.0, 18.0), icn);
-        put(ui, card.min.x + 46.0, y + 1.0, title, &kit::S12_16_600, theme::INK);
+        kit::in_cell(ui, r(card.min.x + 46.0, y + 1.0, w - 24.0 - 26.0, 16.0), title, &kit::S12_16_600, theme::INK, kit::Align::Left);
         let total: u64 = g.items.iter().map(|i| i.calls).sum();
         kit::count_pill(ui, card.max.x - 22.0, y, &total.to_string(), theme::BG_MUTED, 18.0);
         let mut ry = y + 17.0;
         if g.items.is_empty() {
-            let msg = if idx == 4 && view.log.agents[ai].tool_calls() > 0 { "Không gọi subagent nào" } else { none };
-            put(ui, card.min.x + 22.0, ry + 2.0, msg, &S12_20, theme::INK);
-            ry += 20.0;
+            let msg = if idx == 4 && calls { "Không gọi subagent nào" } else { none };
+            kit::in_box(ui, r(card.min.x + 22.0, y + 18.0, w, 20.0), egui::pos2(card.min.x + 22.0, y + 18.0), msg, &S12_20, theme::INK);
+            ry += 17.0;
         }
         for it in g.items.iter().take(2) {
-            let nm = kit::fit(ui, &it.name, &M11, card.width() - 70.0);
-            put(ui, card.min.x + 22.0, ry, &nm, &M11, theme::INK);
+            let nm = kit::fit(ui, &it.name, &M11, w - 20.0);
+            kit::plain(ui, egui::pos2(card.min.x + 22.0, ry), &nm, &M11, theme::INK);
+            if record::active() {
+                record::push(Element::new("text", r(card.min.x + 22.0, ry, kit::tw(ui, &nm, &M11), 24.0)).text(&it.name).font("JetBrains Mono", 11.0, 500));
+            }
             put_r(ui, card.max.x - 22.0, ry, &it.calls.to_string(), &M12, theme::INK);
-            ry += 20.0;
+            ry += 17.0;
         }
-        y = (ry + 10.0).max(y + 44.0);
+        y += 27.0 + 17.0 * g.items.len().max(1) as f32;
     }
-    let _ = record::active();
+}
+
+/// The breadcrumb of the Agent page: `← Lịch sử phiên / bb4592 / kk-advisor`; the first two are links.
+fn crumb(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize) {
+    let y = p.cy + 24.0;
+    let w = crate::widgets::glyph::width(ui, "← Lịch sử phiên", &kit::S13_20_600);
+    let link = r(p.x0, y + 2.0, w, 16.0);
+    let back = ui.interact(link, Id::unique("agent-crumb-back"), Sense::click());
+    crate::widgets::glyph::label(ui, egui::pos2(p.x0, y), "← Lịch sử phiên", &kit::S13_20_600, theme::INK);
+    let idt = view.head.id.clone();
+    let ix = p.x0 + w + 18.83;
+    let idr = kit::plain(ui, egui::pos2(ix, y), &idt, &kit::CRUMB_MONO, theme::INK);
+    let id_link = ui.interact(idr, Id::unique("agent-crumb-session"), Sense::click());
+    kit::plain(ui, egui::pos2(p.x0 + w + 7.0, y), "/", &kit::S13_20_600, theme::INK);
+    kit::plain(ui, egui::pos2(idr.max.x + 7.0, y), "/", &kit::S13_20_600, theme::INK);
+    let a = &view.log.agents[ai];
+    let dup = view.log.agents.iter().filter(|o| o.name == a.name).count() > 1;
+    let name = if dup && a.seq > 0 { format!("{} #{}", a.name, a.seq) } else { a.name.clone() };
+    kit::plain(ui, egui::pos2(idr.max.x + 18.8, y), &name, &kit::CRUMB_MONO, theme::INK);
+    if record::active() {
+        record::push(Element::new("text", r(p.x0, y, p.w, 21.0)).text("/ /").font("Be Vietnam Pro", 13.0, 600));
+        record::push(Element::new("text", idr).text(&idt).font("JetBrains Mono", 13.0, 500));
+        record::push(Element::new("text", r(idr.max.x + 18.8, y, kit::tw(ui, &name, &kit::CRUMB_MONO), 17.0)).text(&name).font("JetBrains Mono", 13.0, 500));
+        record::push(Element::new("link", idr));
+    }
+    if back.hovered() || id_link.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if back.clicked() {
+        if st.back.last() == Some(&crate::state::Route::Sessions) {
+            st.go_back();
+        } else {
+            st.go(crate::state::Route::Sessions);
+        }
+    } else if id_link.clicked() {
+        st.go(crate::state::Route::Session);
+    }
 }

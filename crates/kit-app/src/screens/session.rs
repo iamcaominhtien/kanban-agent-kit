@@ -547,7 +547,9 @@ pub fn show_outcome(ui: &mut Ui, st: &mut State, content: Rect, o: &Outcome) {
         Outcome::Missing(id) => sessions::short_id(id),
         Outcome::Empty => String::new(),
     };
-    back_link(ui, st, &p, &id_text);
+    if !(st.route == Route::Agent && matches!(o, Outcome::Found(_))) {
+        back_link(ui, st, &p, &id_text);
+    }
     let title = format!("Phiên {id_text}");
     let tr = if st.route == Route::Agent && matches!(o, Outcome::Found(_)) {
         egui::Rect::NOTHING

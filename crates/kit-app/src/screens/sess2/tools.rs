@@ -6,6 +6,7 @@ use super::View;
 use crate::theme;
 use crate::widgets::card::Card;
 use crate::widgets::icon;
+use crate::widgets::record::{self, Element};
 use egui::{Id, Rect, Sense, Ui};
 use kit_usage::session_view::Key;
 
@@ -104,16 +105,22 @@ fn small(ui: &mut Ui, rect: Rect, g: &Group, scope: &str) -> Option<Pick> {
         if resp.clicked() {
             picked = Some(it.pick.clone());
         }
-        let name_w = rect.width() - 18.0 - 6.0 - 44.0;
+        let name_w = rect.width() - 18.0 - 60.0;
         let name = kit::fit(ui, &it.name, &M11, name_w.max(40.0));
-        put(ui, rect.min.x + 9.0, y - 4.0, &name, &M11, theme::INK);
+        kit::plain(ui, egui::pos2(rect.min.x + 9.0, y), &name, &M11, theme::INK);
+        if record::active() {
+            let wide = (rect.width() - 18.0 - 6.0 - 44.0).max(40.0);
+            let _ = wide;
+            record::push(Element::new("text", r(rect.min.x + 9.0, y, kit::tw(ui, &name, &M11), 24.0)).text(&it.name).font("JetBrains Mono", 11.0, 500));
+        }
         let right_edge = rect.max.x - 9.0 - pill_zone;
         if it.errors > 0 {
-            let w = kit::tw(ui, &format!("⚠{}", it.errors), &kit::S10_12_600) + 14.0;
-            warn_pill(ui, rect.max.x - 9.0 - w, y + 1.0, &format!("⚠{}", it.errors));
-            kit::put_r(ui, rect.max.x - 9.0 - w - 6.0, y - 4.0, &it.calls.to_string(), &M12, theme::INK);
+            let lab = format!("⚠{}", it.errors);
+            let w = crate::widgets::glyph::width(ui, &lab, &kit::S10_12_600) + 14.0;
+            warn_pill(ui, rect.max.x - 9.0 - w, y + 4.0, &lab);
+            kit::in_cell(ui, r(rect.max.x - 9.0 - w - 6.0 - 24.0, y, 24.0, 24.0), &it.calls.to_string(), &M12, theme::INK, kit::Align::Right);
         } else {
-            kit::put_r(ui, right_edge + 4.0, y - 4.0, &it.calls.to_string(), &M12, theme::INK);
+            kit::in_cell(ui, r(right_edge - 24.0, y, 24.0, 24.0), &it.calls.to_string(), &M12, theme::INK, kit::Align::Right);
         }
     }
     if g.items.len() > 3 {
