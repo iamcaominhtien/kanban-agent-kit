@@ -408,6 +408,89 @@ fn typing_a_query_filters_rows_a_chip_click_adds_a_term_and_a_bad_query_keeps_th
 }
 
 #[test]
+fn a_query_with_no_result_shows_the_empty_state_and_its_buttons_clear_the_filter() {
+    let mut h = session();
+    type_query(&mut h, "zzzqqq");
+    let l = frame(&mut h);
+    assert!(
+        has(&l, "Không có sự kiện nào khớp"),
+        "{:?}",
+        record::all_texts(&l)
+    );
+    assert!(has(&l, "Xoá bộ lọc") && has(&l, "Xoá toàn bộ lọc"));
+    // "Xoá toàn bộ lọc" clears the query and the range: the rows are back
+    let all = find(&l, "Xoá toàn bộ lọc").clone();
+    testing::click(&mut h, centre(&all));
+    let l = frame(&mut h);
+    assert!(!has(&l, "Không có sự kiện nào khớp"));
+    assert!(
+        record::all_texts(&l)
+            .iter()
+            .any(|t| t.starts_with("Bash exit 1"))
+            || record::all_texts(&l)
+                .iter()
+                .any(|t| t.starts_with("Mình đọc"))
+    );
+    assert!(
+        !record::all_texts(&l)
+            .iter()
+            .any(|t| t.starts_with("khoảng ")),
+        "the range is cleared too"
+    );
+}
+
+#[test]
+fn a_zero_width_drag_selects_nothing_and_a_drag_past_the_axis_end_is_clamped() {
+    let mut h = session();
+    let l = frame(&mut h);
+    let y = find(&l, "general-purpose").y + 10.0;
+    let has_range = |l: &[Element]| {
+        l.iter()
+            .any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("khoảng ")))
+    };
+    let ev = |p: egui::Pos2, pressed| egui::Event::PointerButton {
+        pos: p,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    // a drag from inside the axis to far beyond its right end (the board starts with a range: it is replaced)
+    let (a, b) = (egui::pos2(560.0, y), egui::pos2(1000.0, y));
+    h.event(egui::Event::PointerMoved(a));
+    h.run();
+    h.event(ev(a, true));
+    h.run();
+    h.event(egui::Event::PointerMoved(egui::pos2((a.x + b.x) / 2.0, y)));
+    h.run();
+    h.event(egui::Event::PointerMoved(b));
+    h.run();
+    h.event(ev(b, false));
+    let l = frame(&mut h);
+    let chip = l
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .find(|t| t.starts_with("khoảng "))
+        .expect("a range chip");
+    // the range ends at the end of the axis (04:35), never past it
+    assert!(chip.contains("→ 04:35"), "{chip}");
+    // reset, then a press and a release at one point select nothing
+    reset_range_by_double_click(&mut h, y);
+    let l = frame(&mut h);
+    assert!(!has_range(&l));
+    let p = egui::pos2(700.0, y);
+    h.event(egui::Event::PointerMoved(p));
+    h.run();
+    h.event(ev(p, true));
+    h.run();
+    h.event(ev(p, false));
+    let l = frame(&mut h);
+    assert!(
+        !has_range(&l),
+        "a press and release at one point is no range"
+    );
+}
+
+#[test]
 fn a_click_on_a_tools_used_row_filters_the_log_by_it() {
     let mut h = session();
     let l = frame(&mut h);
