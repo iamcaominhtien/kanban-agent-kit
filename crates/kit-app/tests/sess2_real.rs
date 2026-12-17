@@ -889,9 +889,19 @@ fn token_mode_of_a_small_session_never_prints_zero_millions() {
     many_agents(dir.path(), 4);
     let (mut h, _) = app_on(dir.path(), Route::Session);
     let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
-    let token = l.iter().filter(|e| e.text.as_deref() == Some("Token")).min_by(|a, b| a.y.partial_cmp(&b.y).unwrap()).unwrap().clone();
-    testing::click(&mut h, egui::pos2(token.x + token.w / 2.0, token.y + token.h / 2.0));
-    let (_, l) = run_until(&mut h, Duration::from_secs(5), |l| has_text(l, |t| t == "Thời lượng"));
+    let token = l
+        .iter()
+        .filter(|e| e.text.as_deref() == Some("Token"))
+        .min_by(|a, b| a.y.partial_cmp(&b.y).unwrap())
+        .unwrap()
+        .clone();
+    testing::click(
+        &mut h,
+        egui::pos2(token.x + token.w / 2.0, token.y + token.h / 2.0),
+    );
+    let (_, l) = run_until(&mut h, Duration::from_secs(5), |l| {
+        has_text(l, |t| t == "Thời lượng")
+    });
     let texts = record::all_texts(&l);
     assert!(has_text(&l, |t| t == "Thời lượng"), "token mode is on");
     for bad in ["0.0M", "0.00M", "0.01M", "0M"] {
