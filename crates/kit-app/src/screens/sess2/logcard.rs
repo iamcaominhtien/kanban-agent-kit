@@ -268,7 +268,7 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg) {
     }
     let mut qright = bx;
     if let (Some(a), true) = (cfg.lock, locked) {
-        let name = &view.log.agents[a].key;
+        let name = short_key(&view.log.agents[a].key);
         let label = format!("agent: {name} · khoá");
         let w = tw(ui, &label, &kit::S12_16_500) + 23.0;
         qright -= w;
@@ -402,8 +402,8 @@ fn draw_query(ui: &mut Ui, qbox: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg, 
     let id = Id::unique(("sess2-query", cfg.scope));
     if let (Some(a), true) = (cfg.lock, locked) {
         put(ui, tx, ty, "agent:", &M13_20, kit::query_key_color());
-        let nm = &view.log.agents[a].key;
-        let w = put(ui, tx + 47.0, ty, nm, &M13_20, theme::INK).width();
+        let nm = short_key(&view.log.agents[a].key);
+        let w = put(ui, tx + 47.0, ty, &nm, &M13_20, theme::INK).width();
         put(
             ui,
             tx + 47.0 + w + 8.0,
@@ -1594,6 +1594,15 @@ fn caption_base(
         return Some("Phiên không có subagent: chỉ có agent main".into());
     }
     None
+}
+
+/// An agent key as the lock chip and the query box show it: 28 characters at most, then `…`.
+fn short_key(key: &str) -> String {
+    if key.chars().count() > 28 {
+        key.chars().take(28).collect::<String>() + "…"
+    } else {
+        key.to_string()
+    }
 }
 
 /// The example the empty query box shows: it names `main` when the session has no subagent.

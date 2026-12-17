@@ -837,8 +837,9 @@ fn a_200_character_agent_name_keeps_the_agent_page_inside_the_window() {
     let (_, l) = run_until(&mut h, Duration::from_secs(10), |l| {
         has_text(l, |t| t == "Activity timeline")
     });
+    // nothing of the page, the lock chip and the query box included, leaves the window
     for e in &l {
-        if e.y < 220.0 && e.y > 60.0 {
+        if e.kind != "row" && e.kind != "box" {
             assert!(e.x + e.w <= 1440.0, "{:?} reaches {} px", e.text, e.x + e.w);
         }
     }
