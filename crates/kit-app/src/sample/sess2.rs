@@ -76,11 +76,11 @@ fn lanes8() -> Vec<Agent> {
     let done = AgentState::Done;
     vec![
         agent("main", 0, "", run, Some((t(2, 10, 0), t(4, 35, 0))), 111_020_000, 0),
-        agent("general-purpose", 1, "9b1d2c3e4f5a", done, Some((t(2, 10, 0), t(2, 30, 39))), 28_400_000, 0),
+        agent("general-purpose", 1, "9b1d2c3e4f5a", done, Some((t(2, 10, 41), t(2, 31, 20))), 28_400_000, 0),
         agent("kk-advisor", 2, "a3f1c2e90000", done, Some((t(2, 12, 8), t(2, 19, 41))), 4_770_000, 0),
         agent("web-fetch", 3, "c4d5e6f70000", done, Some((t(2, 33, 2), t(2, 34, 11))), 270_000, 0),
         agent("kk-tester-writer", 4, "d1e2f3a40000", done, Some((t(2, 41, 15), t(2, 58, 40))), 16_200_000, 0),
-        agent("plugin-dev:agent-creator-helper", 5, "e7f8a9b00000", done, Some((t(2, 44, 0), t(3, 7, 10))), 9_340_000, 0),
+        agent("plugin-dev:agent-creator-helper", 5, "e7f8a9b00000", done, Some((t(2, 44, 0), t(2, 52, 30))), 9_340_000, 0),
         agent("kk-tester-execute", 6, "f2a3b4c50000", done, Some((t(3, 52, 10), t(4, 7, 55))), 12_300_000, 11),
         agent("kk-advisor", 7, "7d20b4c10000", run, Some((t(4, 34, 2), t(4, 35, 0))), 380_000, 0),
     ]
@@ -139,7 +139,7 @@ fn tools_of_session(a: &mut Agent) {
     t(a, "mcp__plugin_engineering_atlassian__getJiraIssue", 4, 1);
     t(a, "mcp__a__b", 2, 0);
     t(a, "mcp__a__c", 1, 0);
-    for (n, c) in [("kk-advisor", 2), ("kk-tester-writer", 1), ("kk-tester-execute", 1), ("web-search", 1), ("test-runner", 1), ("plan", 1)] {
+    for (n, c) in [("kk-advisor", 2), ("kk-tester-writer", 1), ("kk-tester-execute", 1), ("general-purpose", 1), ("Plan", 1), ("Explore", 1)] {
         a.spawned.insert(n.into(), c);
     }
 }
@@ -220,13 +220,14 @@ pub fn view(scene: Scene, d: &Detail) -> View {
     let mut fixed: Option<Fixed> = None;
     let mut loading = None;
     let mut costs = costs8();
+    let mut calls: Vec<Option<(u64, u64)>> = Vec::new();
     let mut hover = None;
     let big = Some(Fixed { result: 1284, total: 48210, levels: [7, 31, 1246, 0], debug_all: 2341, rows: None });
     match scene {
         Scene::SessionV2 | Scene::SessionV2Token => {
             tools_of_session(&mut agents[0]);
-            agents[6].tools.insert("Bash".into(), (104, 11));
             events = session_rows();
+            calls = vec![None, None, None, None, None, None, Some((104, 11))];
             fixed = big;
             hover = Some((6, 672.0, if scene == Scene::SessionV2Token { 353.0 } else { 289.0 }));
         }
@@ -346,7 +347,6 @@ pub fn view(scene: Scene, d: &Detail) -> View {
             for (n, c, e) in [("Bash", 62, 4), ("Read", 48, 0), ("Edit", 21, 0), ("Grep", 3, 0), ("Glob", 2, 0), ("Write", 1, 0), ("WebFetch", 1, 0), ("TodoWrite", 1, 0), ("LS", 1, 0)] {
                 m.tools.insert(n.into(), (c, e));
             }
-            m.tools.insert("Fetch".into(), (0, 0));
             m.skills.insert("kk-verify".into(), 1);
             m.hooks.insert("PostToolUse".into(), (6, 1));
             m.hooks.insert("PreToolUse".into(), (6, 0));
@@ -359,7 +359,8 @@ pub fn view(scene: Scene, d: &Detail) -> View {
                 ev(0, t(9, 12, 5), Level::Info, "hook", "UserPromptSubmit · context.sh · exit 0 · 0,2 s", None, "hook chạy bình thường"),
                 ev(0, t(9, 12, 10), Level::Info, "thinking", "Chỉ cần sửa văn bản và chạy lint, không cần subagent.", None, "suy nghĩ của assistant"),
                 ev(0, t(9, 12, 31), Level::Info, "tool_use", "Read docs/install.md", Some("Read"), "một lệnh gọi tool"),
-                ev(0, t(9, 13, 2), Level::Warning, "tool_result", "Bash exit 1: npm run lint (3 lỗi)", Some("Bash"), "Bash thoát với mã 1 (khác 0)"),
+                ev(0, t(9, 13, 2), Level::Warning, "tool_result", "Bash exit 1: npx linkcheck docs/ (2 liên kết hỏng)", Some("Bash"), "Bash thoát với mã 1 (khác 0)"),
+                ev(0, t(9, 14, 20), Level::Info, "assistant", "Đã sửa 2 liên kết và 5 lỗi chính tả, chạy lại linkcheck: sạch.", None, "lời của assistant"),
             ];
             fixed = Some(Fixed { result: 212, total: 212, levels: [0, 5, 207, 96], debug_all: 96, rows: None });
             costs = vec![None];
@@ -387,6 +388,7 @@ pub fn view(scene: Scene, d: &Detail) -> View {
         now_ms: t(4, 35, 0),
         fake_hover: hover,
         costs,
+        calls,
     }
 }
 

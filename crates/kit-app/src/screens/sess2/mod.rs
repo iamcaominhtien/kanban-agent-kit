@@ -141,9 +141,19 @@ pub struct View {
     pub fake_hover: Option<(usize, f32, f32)>,
     /// Costs the sample fixes per agent (the board's figures), by agent index.
     pub costs: Vec<Option<f64>>,
+    /// Tool calls and errors the sample fixes per agent (the board's figures), by agent index.
+    pub calls: Vec<Option<(u64, u64)>>,
 }
 
 impl View {
+    /// The tool calls and failed ones of agent `i`: the sample's figure, else the counted ones.
+    pub fn calls(&self, i: usize) -> (u64, u64) {
+        match self.calls.get(i) {
+            Some(Some(c)) => *c,
+            _ => self.log.agents.get(i).map_or((0, 0), |a| (a.tool_calls(), a.tools.values().map(|t| t.1).sum())),
+        }
+    }
+
     /// The estimated cost of agent `i`: the sample's figure, else the price table's.
     pub fn cost(&self, i: usize) -> Option<f64> {
         match self.costs.get(i) {
@@ -431,6 +441,7 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
             now_ms: chrono::Utc::now().timestamp_millis(),
             fake_hover: None,
             costs: Vec::new(),
+            calls: Vec::new(),
         },
         load::Slot::Loading(p) => {
             let log = Arc::new(SessionLog::default());
@@ -443,6 +454,7 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
                 now_ms: 0,
                 fake_hover: None,
                 costs: Vec::new(),
+            calls: Vec::new(),
             }
         }
     })
@@ -450,7 +462,7 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
 
 /// A pill of the header: 32 px, 14 px text.
 fn pill32(ui: &Ui, right: f32, y: f32, label: &str, fill: egui::Color32) -> f32 {
-    let w = kit::tw(ui, label, &kit::S14_16_600) + 24.0;
+    let w = kit::tw(ui, label, &kit::S14_16_600) + 30.0;
     let rect = kit::r(right - w, y, w, 32.0);
     kit::pill_text(ui, rect, fill, theme::BORDER_THIN, &kit::S14_16_600, label, theme::INK, 0.0);
     rect.min.x

@@ -164,7 +164,7 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
         .span
         .map(|(s, e)| (kit::clock(s), if lane.running { "đang chạy".into() } else { kit::clock(e) }))
         .unwrap_or(("–".into(), "–".into()));
-    let calls = a.tool_calls();
+    let calls = view.calls(lane.agent).0;
     let tc = if errs > 0 {
         format!("{calls} ({errs} lỗi)")
     } else {
@@ -312,7 +312,7 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
                 record::push(Element::new("row", lane_rect).fill(theme::LAVENDER_SOFT).radius(6.0));
             }
         }
-        draw_lane(ui, &ch, l, x, y, ax0, aw, ax1, pu.token, pu.range);
+        draw_lane(ui, &ch, l, ch.no_subagents, x, y, ax0, aw, ax1, pu.token, pu.range);
         let label = r(x, y, 160.0, LANE_H);
         if record::active() {
             record::push(Element::new("link", label));
@@ -324,6 +324,9 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
         if lr.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+    }
+    if ch.no_subagents {
+        no_subagents_box(ui, r(x, rows_y + 31.0, card.width() - 44.0, 162.0), ch.session);
     }
     // the break marks and the range band
     let band_top = rows_y + 1.0;
@@ -369,6 +372,18 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
             });
     }
     out
+}
+
+/// The empty state under the lone `main` lane: a dashed box that says there is no subagent.
+fn no_subagents_box(ui: &Ui, rect: Rect, session: (i64, i64)) {
+    dashed_rect(ui, rect, 12.0, theme::INK_SECONDARY, 2.0, 6.0, 4.0);
+    if record::active() {
+        record::push(Element::new("box", rect).border(2.0).radius(12.0));
+    }
+    icon::draw(ui, r(rect.min.x + 108.63, rect.min.y + 61.0, 40.0, 40.0), "flower");
+    put(ui, rect.min.x + 160.63, rect.min.y + 59.0, "Phiên này không có subagent", &theme::T_H3, theme::INK);
+    let sub = format!("Chỉ có main chạy. Timeline hiện cả phiên, {} → {}.", kit::clock_hm(session.0), kit::clock_hm(session.1));
+    put(ui, rect.min.x + 160.63, rect.min.y + 83.0, &sub, &theme::T_BODY_SM, theme::INK);
 }
 
 /// Where the hover card goes for a pointer at `p`: right and below it, flipped at the window edges.
@@ -465,7 +480,7 @@ fn band(ui: &Ui, xa: f32, xb: f32, top: f32, h: f32, ms: i64, _area: f32) {
 
 /// One lane: icon, dot, name, the bar (or line for main) and the duration.
 #[allow(clippy::too_many_arguments)]
-fn draw_lane(ui: &Ui, ch: &Chart, l: &Lane, x: f32, y: f32, ax0: f32, aw: f32, ax1: f32, token: bool, range: Option<(i64, i64)>) {
+fn draw_lane(ui: &Ui, ch: &Chart, l: &Lane, alone: bool, x: f32, y: f32, ax0: f32, aw: f32, ax1: f32, token: bool, range: Option<(i64, i64)>) {
     icon::draw(ui, r(x, y + 3.0, 18.0, 18.0), l.icon);
     let dot_col = if l.failed {
         theme::CORAL
@@ -474,12 +489,17 @@ fn draw_lane(ui: &Ui, ch: &Chart, l: &Lane, x: f32, y: f32, ax0: f32, aw: f32, a
     } else {
         theme::MINT
     };
-    kit::dot(ui, egui::pos2(x + 28.0, y + 12.0), 8.0, dot_col);
+    let nx = if alone {
+        x + 24.0
+    } else {
+        kit::dot(ui, egui::pos2(x + 28.0, y + 12.0), 8.0, dot_col);
+        x + 38.0
+    };
     let name = kit::fit(ui, &l.name, &M12, 122.0);
-    kit::plain(ui, egui::pos2(x + 38.0, y), &name, &M12, theme::INK);
+    kit::plain(ui, egui::pos2(nx, y), &name, &M12, theme::INK);
     if record::active() {
         let wide = tw(ui, &name, &M12).max(tw(ui, &l.name, &M12).min(122.0));
-        record::push(Element::new("text", r(x + 38.0, y, wide, 24.0)).text(&l.name).font("JetBrains Mono", 12.0, 500));
+        record::push(Element::new("text", r(nx, y, wide, 24.0)).text(&l.name).font("JetBrains Mono", 12.0, 500));
     }
     kit::in_cell(ui, r(ax1, y, 68.0, 24.0), &lane_dur(l), &M12, theme::INK, kit::Align::Left);
     let faded = |c: Color32, inside: bool| if inside { c } else { c.gamma_multiply(0.35) };
@@ -514,7 +534,7 @@ fn draw_lane(ui: &Ui, ch: &Chart, l: &Lane, x: f32, y: f32, ax0: f32, aw: f32, a
 fn draw_token_bar(ui: &Ui, ch: &Chart, l: &Lane, y: f32, ax0: f32, aw: f32) {
     if l.main {
         // outside the scale: a dashed line with its label
-        let ly = y + 12.0;
+        let ly = y + 14.0;
         let mut x = ax0;
         while x < ax0 + aw {
             ui.painter().line_segment(
@@ -523,27 +543,30 @@ fn draw_token_bar(ui: &Ui, ch: &Chart, l: &Lane, y: f32, ax0: f32, aw: f32) {
             );
             x += 10.0;
         }
+        if record::active() {
+            record::push(Element::new("box", r(ax0, y + 13.0, aw, 2.0)).border(2.0));
+        }
         let label = format!("main · {} token · ngoài thang đo", kit::tok(l.tokens));
-        let w = tw(ui, &label, &M11) + 20.0;
-        let br = r(ax0 + aw / 2.0 - w / 2.0, y + 3.0, w, 18.0);
-        boxed(ui, br, theme::BG_SURFACE, theme::BORDER_THIN, 9999.0, 0.0, "pill");
-        put(ui, br.min.x + 10.0, br.min.y - 3.0, &label, &M11, theme::INK);
+        let w = tw(ui, &label, &M11) + 14.0;
+        let br = r(ax0 + 8.0, y + 4.0, w, 17.0);
+        kit::composite(ui, br, theme::BG_SURFACE, theme::BORDER_THIN, 6.0, 0.0, "box", &label, &M11);
+        kit::plain(ui, egui::pos2(br.min.x + 7.0, br.min.y - 3.5), &label, &M11, theme::INK);
         return;
     }
     let max = ch.token_max.max(1) as f32;
     let raw = aw * (l.tokens as f32 / max);
     let w = raw.max(MIN_BAR);
-    let bar = r(ax0, y + 4.0, w, 16.0);
+    let bar = r(ax0, y + 4.0, w, 18.0);
     boxed(ui, bar, bar_color(l), 2.0, 6.0, 0.0, "box");
     if raw < MIN_BAR {
         hatch(ui, bar.shrink(2.0), theme::INK, 4.0);
     }
     let fig = format!("{:.2}M", l.tokens as f64 / 1e6);
     let fw = tw(ui, &fig, &M11);
-    if bar.width() > fw + 18.0 {
-        put(ui, bar.max.x - fw - 8.0, y, &fig, &M11, theme::INK);
-    } else {
-        put(ui, bar.max.x + 6.0, y, &fig, &M11, theme::INK);
+    let fx = if bar.width() >= 2.0 * fw + 24.0 { bar.max.x - fw - 8.0 } else { bar.max.x + 8.0 };
+    kit::plain(ui, egui::pos2(fx, y + 1.0), &fig, &M11, theme::INK);
+    if record::active() {
+        record::push(Element::new("text", r(fx, y + 5.0, fw, 16.0)).text(&fig).font("JetBrains Mono", 11.0, 700));
     }
 }
 
@@ -598,14 +621,14 @@ pub fn draw_strip(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) {
     // subagents in three rows, one after the other (lane 1 in row 0, lane 2 in row 1, ...)
     for (k, l) in ch.lanes.iter().skip(1).enumerate() {
         let Some((a, b)) = l.span else { continue };
-        let (bx0, bw) = (ax0 + 5.0, aw - 5.0);
+        let (bx0, bw) = (ax0, aw);
         let (xa, xb) = (bx0 + bw * ch.axis.x(a), bx0 + bw * ch.axis.x(b));
         let xb = xb.max(xa + 6.0);
         let bar = r(xa, top + 4.0 + 8.0 * (k % 3) as f32, xb - xa, 6.0);
         boxed(ui, bar, bar_color(l), 1.0, 3.0, 0.0, "box");
     }
     for b in &ch.axis.breaks {
-        let br = r(ax0 + 5.0 + (aw - 5.0) * b.x0, top, (aw - 5.0) * (b.x1 - b.x0), 30.0);
+        let br = r(ax0 + aw * b.x0, top, aw * (b.x1 - b.x0), 30.0);
         if record::active() {
             record::push(Element::new("box", br));
         }
@@ -614,7 +637,7 @@ pub fn draw_strip(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) {
     }
     let live = pu.drag.map(|(s, e)| (ch.axis.t(s.min(e)), ch.axis.t(s.max(e))));
     if let Some((ra, rb)) = live.or(pu.range) {
-        let (xa, xb) = (ax0 + 5.0 + (aw - 5.0) * ch.axis.x(ra), ax0 + 5.0 + (aw - 5.0) * ch.axis.x(rb));
+        let (xa, xb) = (ax0 + aw * ch.axis.x(ra), ax0 + aw * ch.axis.x(rb));
         let br = r(xa, top, (xb - xa).max(2.0), 30.0);
         ui.painter().rect_filled(br, 0.0, Color32::from_rgba_unmultiplied(0x8B, 0x72, 0xFF, 0x26));
         if record::active() {

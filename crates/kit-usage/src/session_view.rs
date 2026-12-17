@@ -388,6 +388,22 @@ pub fn whole_axis(span: (i64, i64)) -> Axis {
     }
 }
 
+/// Context kept on each side of a break, in ms.
+const BREAK_PAD_MS: i64 = 2 * 60_000;
+
+/// Grid a break starts and ends on, in ms.
+const BREAK_SNAP_MS: i64 = 5 * 60_000;
+
+/// `t` rounded up to a multiple of `m`.
+fn ceil_to(t: i64, m: i64) -> i64 {
+    (t + m - 1).div_euclid(m) * m
+}
+
+/// `t` rounded down to a multiple of `m`.
+fn floor_to(t: i64, m: i64) -> i64 {
+    t.div_euclid(m) * m
+}
+
 /// The axis of the subagent focus: it covers only the time subagents ran; an idle gap longer than
 /// both `min_gap_ms` and a fifth of the covered span becomes a break of fixed width.
 /// None when there are no intervals.
@@ -411,6 +427,15 @@ pub fn focus_axis_w(intervals: &[(i64, i64)], min_gap_ms: i64, break_w: f32) -> 
         match runs.last_mut() {
             Some(last) if a - last.1 <= gap_limit => last.1 = last.1.max(b),
             _ => runs.push((a, b)),
+        }
+    }
+    // a break keeps two minutes of context on each side and starts and ends on a five-minute mark
+    for i in 1..runs.len() {
+        let from = ceil_to(runs[i - 1].1 + BREAK_PAD_MS, BREAK_SNAP_MS);
+        let to = floor_to(runs[i].0 - BREAK_PAD_MS, BREAK_SNAP_MS);
+        if from < to {
+            runs[i - 1].1 = from;
+            runs[i].0 = to;
         }
     }
     let n_breaks = runs.len() - 1;
@@ -623,12 +648,26 @@ mod tests {
     }
 
     #[test]
-    fn a_long_idle_gap_becomes_a_break_with_its_real_length() {
+    fn a_break_between_odd_times_still_lies_inside_the_idle_gap() {
+        let min = 60_000i64;
+        // the Session board: a run ends 2:58:40 and the next starts 3:52:10 (as minutes from 2:00)
+        let end = 58 * min + 40_000;
+        let start = 112 * min + 10_000;
+        let ivs = vec![(10 * min, end), (start, start + 15 * min), (0, 5 * min)];
+        let ax = focus_axis(&ivs, 10 * min).unwrap();
+        let b = &ax.breaks[0];
+        assert_eq!((b.from, b.to), (65 * min, 110 * min));
+        assert!(b.from >= end && b.to <= start);
+    }
+
+    #[test]
+    fn a_long_idle_gap_becomes_a_break_on_five_minute_marks() {
         let min = 60_000i64;
         let ivs = vec![(0, 20 * min), (65 * min, 85 * min)];
         let ax = focus_axis(&ivs, 10 * min).unwrap();
         assert_eq!(ax.breaks.len(), 1);
-        assert_eq!(ax.breaks[0].to - ax.breaks[0].from, 45 * min);
+        // two minutes of context on each side, edges on a five-minute mark: 25 to 60
+        assert_eq!((ax.breaks[0].from, ax.breaks[0].to), (25 * min, 60 * min));
         assert!((ax.breaks[0].x1 - ax.breaks[0].x0 - BREAK_W).abs() < 1e-5);
         assert_eq!(ax.x(ax.end()), 1.0);
         assert_eq!(ax.x(ax.start()), 0.0);

@@ -3,7 +3,7 @@
 //! states and the caption line.
 
 use super::kit::{self, boxed, chip, dashed_rect, put, put_r, r, tw, M11_16, M12_18, M12_20, M13_20, M13_24, S11_16_600, S12_16_600, S12_20, S13_20};
-use super::{counts, hits, Fixed, PageUi, View};
+use super::{counts, hits, PageUi, View};
 use crate::screens::sessions::style;
 use crate::theme::{self, Face};
 
@@ -237,7 +237,7 @@ fn draw_query(ui: &mut Ui, qbox: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg, 
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let show_edit = focused || (!pu.text.is_empty() && locked);
     if loading {
-        put(ui, tx, ty, "ví dụ: agent:kk-advisor level:error tool:Bash …", &M13_20, theme::INK_SECONDARY);
+        put(ui, tx, ty, &example(view), &M13_20, theme::INK_SECONDARY);
         return;
     }
     let click = ui.interact(qbox, id.with("click"), Sense::click());
@@ -258,7 +258,7 @@ fn draw_query(ui: &mut Ui, qbox: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg, 
                 .frame(egui::Frame::NONE)
                 .font(theme::T_MONO.font_id())
                 .desired_width(area.width())
-                .hint_text(egui::RichText::new("ví dụ: agent:kk-advisor level:error tool:Bash …").color(theme::INK_SECONDARY)),
+                .hint_text(egui::RichText::new(example(view)).color(theme::INK_SECONDARY)),
         );
         if resp.changed() {
             pu.set_text(&buf);
@@ -272,7 +272,7 @@ fn draw_query(ui: &mut Ui, qbox: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg, 
         return;
     }
     if pu.text.is_empty() {
-        put(ui, tx, ty, "ví dụ: agent:kk-advisor level:error tool:Bash …", &M13_20, theme::INK_SECONDARY);
+        put(ui, tx, ty, &example(view), &M13_20, theme::INK_SECONDARY);
     } else {
         // coloured tokens: the key in dark lavender, the value in ink, 8 px apart
         let mut cx = tx;
@@ -917,4 +917,13 @@ pub fn caption(view: &View, pu: &PageUi, hits: &[usize], c: &super::Counts, agen
         return Some("Phiên không có subagent: chỉ có agent main".into());
     }
     None
+}
+
+/// The example the empty query box shows: it names `main` when the session has no subagent.
+fn example(view: &View) -> String {
+    if view.log.agents.len() <= 1 {
+        "ví dụ: agent:main level:warning tool:Bash …".to_string()
+    } else {
+        "ví dụ: agent:kk-advisor level:error tool:Bash …".to_string()
+    }
 }

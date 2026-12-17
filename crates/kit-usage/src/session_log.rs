@@ -982,7 +982,7 @@ pub struct Used {
 /// Sorts a (name, a, b) list: most first, then by name.
 fn sorted3(m: &BTreeMap<String, (u64, u64)>) -> Vec<(String, u64, u64)> {
     let mut v: Vec<_> = m.iter().map(|(k, (a, b))| (k.clone(), *a, *b)).collect();
-    v.sort_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(&y.0)));
+    v.sort_by(|x, y| y.1.cmp(&x.1).then(y.0.cmp(&x.0)));
     v
 }
 
