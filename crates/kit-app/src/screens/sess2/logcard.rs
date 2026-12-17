@@ -1598,11 +1598,17 @@ fn caption_base(
 
 /// An agent key as the lock chip and the query box show it: 28 characters at most, then `…`.
 fn short_key(key: &str) -> String {
-    if key.chars().count() > 28 {
-        key.chars().take(28).collect::<String>() + "…"
-    } else {
-        key.to_string()
+    // a CJK letter is about two narrow ones wide
+    let mut used = 0usize;
+    let mut out = String::new();
+    for c in key.chars() {
+        used += if (c as u32) < 0x2E80 { 1 } else { 2 };
+        if used > 28 {
+            return out + "…";
+        }
+        out.push(c);
     }
+    out
 }
 
 /// The example the empty query box shows: it names `main` when the session has no subagent.

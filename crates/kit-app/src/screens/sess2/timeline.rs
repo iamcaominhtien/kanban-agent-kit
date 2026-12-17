@@ -354,7 +354,7 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
         put(ui, ax0, ylab, "0", &M11, theme::INK);
         for t in &ticks {
             let tx = ax0 + aw * (*t as f32 / ch.token_max.max(1) as f32);
-            let lab = tick_label(*t);
+            let lab = tick_label(*t, ch.token_max);
             let w = tw(ui, &lab, &M11);
             put(ui, tx - w / 2.0, ylab, &lab, &M11, theme::INK);
         }
@@ -592,13 +592,16 @@ fn no_subagents_box(ui: &Ui, rect: Rect, session: (i64, i64)) {
 }
 
 /// The label of a Token tick: whole millions as `2M`, half and tenth ones as `0.5M`.
-pub fn tick_label(t: u64) -> String {
-    if t >= 1_000_000 && t.is_multiple_of(1_000_000) {
-        format!("{}M", t / 1_000_000)
-    } else if t >= 100_000 {
-        let s = format!("{:.2}", t as f64 / 1e6);
-        format!("{}M", s.trim_end_matches('0').trim_end_matches('.'))
-    } else if t >= 1_000 {
+pub fn tick_label(t: u64, max: u64) -> String {
+    // one unit for the whole axis, chosen by its end
+    if max >= 1_000_000 {
+        if t.is_multiple_of(1_000_000) {
+            format!("{}M", t / 1_000_000)
+        } else {
+            let s = format!("{:.2}", t as f64 / 1e6);
+            format!("{}M", s.trim_end_matches('0').trim_end_matches('.'))
+        }
+    } else if max >= 1_000 {
         let s = format!("{:.1}", t as f64 / 1e3);
         format!("{}k", s.trim_end_matches('0').trim_end_matches('.'))
     } else {
@@ -1038,21 +1041,25 @@ mod tests {
     use super::tick_label;
 
     #[test]
-    fn token_tick_labels_are_never_zero_for_a_small_scale() {
-        assert_eq!(tick_label(500_000), "0.5M");
-        assert_eq!(tick_label(1_000_000), "1M");
-        assert_eq!(tick_label(250_000), "0.25M");
-        assert_eq!(tick_label(20_000_000), "20M");
-        assert_eq!(tick_label(5_000), "5k");
-        assert_eq!(tick_label(1_500), "1.5k");
+    fn token_tick_labels_use_one_unit_and_are_never_zero() {
+        assert_eq!(tick_label(500_000, 1_200_000), "0.5M");
+        assert_eq!(tick_label(1_000_000, 1_200_000), "1M");
+        assert_eq!(tick_label(20_000_000, 40_000_000), "20M");
+        assert_eq!(tick_label(5_000, 9_000), "5k");
+        assert_eq!(tick_label(1_500, 3_000), "1.5k");
+        // 120 000 tokens: every tick in k, none "0.1M" beside "50k"
+        let labels: Vec<String> = kit_usage::session_view::token_ticks(120_000)
+            .iter()
+            .map(|t| tick_label(*t, 120_000))
+            .collect();
+        assert!(labels.iter().all(|l| l.ends_with('k')), "{labels:?}");
         for max in [3_000u64, 9_000, 850_000, 1_200_000, 2_000_000, 7_500_000] {
             for t in kit_usage::session_view::token_ticks(max) {
+                let l = tick_label(t, max);
                 assert!(
-                    !tick_label(t).starts_with('0') || tick_label(t).starts_with("0."),
-                    "max {max} tick {t}"
+                    l != "0M" && l != "0k" && l != "0.01M",
+                    "max {max} tick {t}: {l}"
                 );
-                assert_ne!(tick_label(t), "0M", "max {max} tick {t}");
-                assert_ne!(tick_label(t), "0.01M", "max {max} tick {t}");
             }
         }
     }

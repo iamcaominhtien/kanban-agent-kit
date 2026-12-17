@@ -76,12 +76,12 @@ fn stamp_of(main: &Path) -> Stamp {
     (len, newest)
 }
 
-/// Whether a stamp is of files written in the last two minutes (a session that is still going).
+/// Whether a stamp is of files written in the last 30 minutes (a session that may still go on).
 fn is_live(stamp: &Stamp) -> bool {
     stamp
         .1
         .and_then(|t| t.elapsed().ok())
-        .is_some_and(|d| d < Duration::from_secs(120))
+        .is_some_and(|d| d < Duration::from_secs(30 * 60))
 }
 
 /// Starts a read of `path` on a thread; the result lands in `cell`.
@@ -177,7 +177,8 @@ pub fn request(ctx: &Context, main: &Path, delay_ms: u64) -> Slot {
     if matches!(g.slot, Slot::Loading(_)) || g.busy {
         ctx.request_repaint_after(Duration::from_millis(50));
     } else if live {
-        // no input may come while the user reads a session that is still being written
+        // no input may come while the user reads a session that is still being written (a long
+        // command can keep it quiet for minutes): look again every second
         ctx.request_repaint_after(Duration::from_secs(1));
     }
     g.slot.clone()
@@ -203,7 +204,7 @@ mod tests {
         std::fs::write(sub.join("agent-a1.jsonl"), "{}\n{}\n").unwrap();
         assert_ne!(stamp_of(&main), before, "a grown subagent file is a change");
         // files written an hour ago are not live
-        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let old = std::time::SystemTime::now() - Duration::from_secs(3 * 3600);
         for f in [main.clone(), sub.join("agent-a1.jsonl")] {
             std::fs::File::options()
                 .write(true)

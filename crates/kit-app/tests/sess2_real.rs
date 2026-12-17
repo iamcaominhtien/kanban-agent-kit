@@ -852,6 +852,37 @@ fn a_200_character_agent_name_keeps_the_agent_page_inside_the_window() {
     }
 }
 
+#[test]
+fn a_running_session_does_not_say_its_lines_are_not_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("-now");
+    std::fs::create_dir_all(&proj).unwrap();
+    let now = chrono::Utc::now().to_rfc3339();
+    let line = format!(
+        r#"{{"type":"user","uuid":"u1","timestamp":"{now}","message":{{"role":"user","content":"đang làm"}}}}"#
+    );
+    std::fs::write(
+        proj.join("5b1c0de0-0000-4000-8000-0000000000a1.jsonl"),
+        line + "\n",
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let texts = record::all_texts(&l);
+    // a finished session without line counts says "not recorded"; a running one is still counting
+    let running = l.iter().any(|e| e.text.as_deref() == Some("Đang chạy"));
+    assert_eq!(
+        texts.iter().any(|t| t == "lines: đang tính"),
+        running,
+        "{texts:?}"
+    );
+    assert_eq!(
+        texts.iter().any(|t| t == "lines: not recorded"),
+        !running,
+        "{texts:?}"
+    );
+}
+
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a
 /// sandbox) and prints the read time and the slowest frame. Run: `KAK45_REAL_PROJECTS=DIR cargo test
 /// --release -p kit-app --test sess2_real real_session -- --ignored --nocapture`.
