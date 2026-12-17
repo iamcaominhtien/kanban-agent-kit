@@ -261,12 +261,13 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
             ui,
             cx,
             cy + 12.0,
-            &if v == "not recorded" {
-                kit::fit(ui, v, &kit::M12_16, 74.0)
+            v,
+            // "not recorded" is wider than a cell at 12 px: the same words at 10 px
+            if v == "not recorded" {
+                &M10
             } else {
-                v.clone()
+                &kit::M12_16
             },
-            &kit::M12_16,
             theme::INK,
         );
     }
