@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.27.0] - 2026-12-17
+
+### Added
+
+- **app:** Session page v2, Agent page and event log ([#39](https://github.com/iamcaominhtien/kanban-agent-kit/pull/39))
+
+  The usage app has a new Session page: an agent timeline (idle gaps compressed, Time and Token scales, drag to select a range), a Tools used card, and a searchable event log with error, warning, info and debug levels. Click an agent to open its own page. A 30 MB session with 26 subagents opens in about 0.4 s and the window never freezes while it reads.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added
