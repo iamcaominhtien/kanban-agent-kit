@@ -232,8 +232,9 @@ fn a_held_read_shows_the_loading_state_for_every_frame_until_it_ends() {
     let dir = tempfile::tempdir().unwrap();
     copy_tree(&fixture_subagents(), &dir.path().join("-fixture-subagents"));
     // the thread waits 600 ms before it reads: the frames in between are the loading state
-    std::env::set_var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS", "600");
     let (mut h, _) = app_on(dir.path(), Route::Session);
+    h.ctx
+        .data_mut(|d| d.insert_temp(egui::Id::unique("sess2-test-delay"), 600u64));
     let (times, first) = {
         h.step();
         let f = record::take();
@@ -247,7 +248,6 @@ fn a_held_read_shows_the_loading_state_for_every_frame_until_it_ends() {
         "no counts while it loads"
     );
     let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
-    std::env::remove_var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS");
     assert!(has_text(&l, |t| t == "289 / 289"));
 }
 
@@ -404,6 +404,294 @@ fn forty_subagents_scroll_in_the_lane_list_and_the_axis_covers_only_their_run() 
         !after.is_empty() && after[0] != "worker-00",
         "the lanes moved: {after:?}"
     );
+}
+
+#[test]
+fn an_agent_whose_file_is_missing_shows_not_recorded_never_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("-gone");
+    std::fs::create_dir_all(&proj).unwrap();
+    let note = r#"{"type":"user","uuid":"n1","timestamp":"2026-10-01T08:05:00.000Z","message":{"content":"<task-notification>\n<task-id>a0123456789abcdef</task-id>\n<summary>Agent finished</summary>\n<usage><subagent_tokens>1234</subagent_tokens><tool_uses>7</tool_uses><duration_ms>60000</duration_ms></usage>\n</task-notification>"}}"#;
+    let first = r#"{"type":"user","uuid":"m0","timestamp":"2026-10-01T08:00:00.000Z","message":{"role":"user","content":"đi"}}"#;
+    std::fs::write(
+        proj.join("5b1c0de0-0000-4000-8000-0000000000bb.jsonl"),
+        format!("{first}\n{note}\n"),
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let lane = l
+        .iter()
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("agent-a012345"))
+        })
+        .unwrap_or_else(|| panic!("the missing agent is listed: {:?}", record::all_texts(&l)))
+        .clone();
+    // hovering the lane: its numbers are not recorded
+    h.event(egui::Event::PointerMoved(egui::pos2(
+        lane.x + 100.0,
+        lane.y + 10.0,
+    )));
+    let (_, l) = run_until(&mut h, Duration::from_secs(5), |l| {
+        has_text(l, |t| t == "Tool calls")
+    });
+    let texts = record::all_texts(&l);
+    assert!(
+        texts.iter().filter(|t| *t == "not recorded").count() >= 2,
+        "{texts:?}"
+    );
+    // its page: every count says so, and the parent's own figures are in the caption
+    testing::click(&mut h, egui::pos2(lane.x + 20.0, lane.y + 10.0));
+    let (_, l) = run_until(&mut h, Duration::from_secs(10), |l| {
+        has_text(l, |t| t == "Activity timeline")
+    });
+    let texts = record::all_texts(&l);
+    assert!(
+        texts.iter().filter(|t| *t == "not recorded").count() >= 4,
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("parent báo: 1 234 token")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn opening_a_row_with_one_20000_character_line_does_not_freeze_a_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("-long");
+    std::fs::create_dir_all(&proj).unwrap();
+    let long_line = "minified-json:{\\\"k\\\":[1,2,3],\\\"v\\\":\\\"abc\\\"},".repeat(700);
+    let many_lines = (0..1000)
+        .map(|i| format!("dòng {i}"))
+        .collect::<Vec<_>>()
+        .join("\\n");
+    let rec = |n: u32, text: &str| {
+        format!(
+            r#"{{"type":"assistant","uuid":"a{n}","timestamp":"2026-10-01T08:00:{n:02}.000Z","message":{{"role":"assistant","id":"m{n}","model":"claude-sonnet-5-5","content":[{{"type":"text","text":"{text}"}}],"usage":{{"input_tokens":1,"output_tokens":1}}}}}}"#
+        )
+    };
+    std::fs::write(
+        proj.join("5b1c0de0-0000-4000-8000-0000000000cc.jsonl"),
+        format!("{}\n{}\n", rec(1, &long_line), rec(2, &many_lines)),
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    let limit = if cfg!(debug_assertions) {
+        Duration::from_millis(500)
+    } else {
+        Duration::from_millis(100)
+    };
+    for first_chars in ["minified-json", "dòng 0"] {
+        let row = l
+            .iter()
+            .find(|e| {
+                e.kind == "text"
+                    && e.text
+                        .as_deref()
+                        .is_some_and(|t| t.starts_with(first_chars))
+            })
+            .expect("the row")
+            .clone();
+        testing::click(&mut h, egui::pos2(row.x + 40.0, row.y + 8.0));
+        let (times, l2) = run_until(&mut h, Duration::from_secs(30), |l| {
+            has_text(l, |t| t == "Sao chép")
+        });
+        assert!(has_text(&l2, |t| t == "Sao chép"), "the row opened");
+        let worst = times.iter().max().copied().unwrap();
+        eprintln!("{first_chars}: slowest frame {worst:?} of {}", times.len());
+        assert!(worst < limit, "{first_chars}: a frame took {worst:?}");
+        for _ in 0..5 {
+            let f = Instant::now();
+            h.step();
+            assert!(
+                f.elapsed() < limit,
+                "{first_chars}: a later frame took {:?}",
+                f.elapsed()
+            );
+        }
+        // close it for the next row
+        let l3 = record::take();
+        record::begin();
+        let row = l3
+            .iter()
+            .find(|e| {
+                e.kind == "text"
+                    && e.text
+                        .as_deref()
+                        .is_some_and(|t| t.starts_with(first_chars))
+            })
+            .cloned()
+            .unwrap_or(row);
+        testing::click(&mut h, egui::pos2(row.x + 40.0, row.y + 8.0));
+        h.run();
+        record::take();
+        record::begin();
+    }
+}
+
+#[test]
+fn a_session_that_grows_while_the_page_is_open_is_read_again() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("-live");
+    std::fs::create_dir_all(&proj).unwrap();
+    let path = proj.join("5b1c0de0-0000-4000-8000-0000000000dd.jsonl");
+    let rec = |n: u32, text: &str| {
+        format!(
+            r#"{{"type":"user","uuid":"u{n}","timestamp":"2026-10-01T08:00:{n:02}.000Z","message":{{"role":"user","content":"{text}"}}}}"#
+        )
+    };
+    std::fs::write(&path, format!("{}\n{}\n", rec(1, "một"), rec(2, "hai"))).unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    assert!(
+        has_text(&l, |t| t == "2 / 2"),
+        "{:?}",
+        record::all_texts(&l)
+    );
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    writeln!(f, "{}", rec(3, "ba")).unwrap();
+    drop(f);
+    let (_, l) = run_until(&mut h, Duration::from_secs(15), |l| {
+        has_text(l, |t| t == "3 / 3")
+    });
+    assert!(
+        has_text(&l, |t| t == "3 / 3"),
+        "the new line is listed: {:?}",
+        record::all_texts(&l)
+    );
+    assert!(has_text(&l, |t| t == "ba"));
+}
+
+#[test]
+fn scrolling_past_an_opened_row_leaves_no_blank_band_in_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("-rows");
+    std::fs::create_dir_all(&proj).unwrap();
+    let lines: Vec<String> = (0..150u32)
+        .map(|n| format!(r#"{{"type":"user","uuid":"u{n}","timestamp":"2026-10-01T08:{:02}:{:02}.000Z","message":{{"role":"user","content":"hàng số {n}"}}}}"#, n / 60, n % 60))
+        .collect();
+    std::fs::write(
+        proj.join("5b1c0de0-0000-4000-8000-0000000000ee.jsonl"),
+        lines.join("\n") + "\n",
+    )
+    .unwrap();
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(20), read_done);
+    // open the first row, then scroll the table by wheel steps of different sizes
+    let row = l
+        .iter()
+        .find(|e| e.kind == "text" && e.text.as_deref() == Some("hàng số 0"))
+        .expect("row 0")
+        .clone();
+    testing::click(&mut h, egui::pos2(row.x + 40.0, row.y + 8.0));
+    h.run();
+    record::take();
+    record::begin();
+    h.event(egui::Event::PointerMoved(egui::pos2(row.x + 40.0, 700.0)));
+    h.run();
+    for dy in [-310.0f32, -97.0, -400.0, -23.0] {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            modifiers: Default::default(),
+            source: egui::MouseWheelSource::Unknown,
+        });
+        h.run();
+        let l = record::take();
+        record::begin();
+        let head = l
+            .iter()
+            .find(|e| e.text.as_deref() == Some("Thời gian"))
+            .map(|e| e.y + e.h)
+            .unwrap_or(0.0);
+        let mut ys: Vec<f32> = l
+            .iter()
+            .filter(|e| {
+                e.kind == "text"
+                    && (e.x - row.x).abs() < 1.0
+                    && e.text.as_deref().is_some_and(|t| t.starts_with("hàng số "))
+            })
+            .map(|e| e.y)
+            .collect();
+        ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!(!ys.is_empty(), "rows are drawn after scrolling {dy}");
+        // the first drawn row starts within a row height of the header, the others follow each other
+        assert!(
+            ys[0] - head < 36.0,
+            "a blank band of {} px under the header after {dy}",
+            ys[0] - head
+        );
+        for w in ys.windows(2) {
+            assert!(
+                w[1] - w[0] < 36.0 || w[1] - w[0] > 150.0,
+                "a hole between rows: {:?}",
+                w
+            );
+        }
+    }
+}
+
+#[test]
+fn on_a_20_mb_session_a_typed_word_and_the_page_of_main_do_not_stall_a_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    big_transcript(dir.path(), 20 * 1024 * 1024);
+    let (mut h, _) = app_on(dir.path(), Route::Session);
+    let (_, l) = run_until(&mut h, Duration::from_secs(120), read_done);
+    let limit = if cfg!(debug_assertions) {
+        Duration::from_millis(1000)
+    } else {
+        Duration::from_millis(100)
+    };
+    // type a free word that most rows hold (the text has Vietnamese letters): the filter runs over the whole log
+    let q = l
+        .iter()
+        .find(|e| e.kind == "input" && e.name.as_deref() == Some("query"))
+        .expect("the query box")
+        .clone();
+    testing::click(&mut h, egui::pos2(q.x + q.w / 2.0, q.y + q.h / 2.0));
+    h.run();
+    let f = Instant::now();
+    h.event(egui::Event::Text("ĐỌC".to_string()));
+    h.step();
+    let typed = f.elapsed();
+    let mut worst = typed;
+    for _ in 0..10 {
+        let f = Instant::now();
+        h.step();
+        worst = worst.max(f.elapsed());
+    }
+    assert!(worst < limit, "typing a word took a frame of {worst:?}");
+    record::take();
+    record::begin();
+    // the page of main
+    let (_, l) = run_until(&mut h, Duration::from_secs(5), |_| true);
+    let main = l
+        .iter()
+        .find(|e| {
+            e.kind == "text" && e.text.as_deref() == Some("main") && e.y > 250.0 && e.y < 500.0
+        })
+        .cloned();
+    if let Some(main) = main {
+        testing::click(&mut h, egui::pos2(main.x + 10.0, main.y + 10.0));
+        let (times, l) = run_until(&mut h, Duration::from_secs(30), |l| {
+            has_text(l, |t| t == "Activity timeline")
+        });
+        assert!(
+            has_text(&l, |t| t == "Activity timeline"),
+            "the page of main opened"
+        );
+        let worst = times.iter().max().copied().unwrap();
+        assert!(worst < limit, "the page of main took a frame of {worst:?}");
+    }
 }
 
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a

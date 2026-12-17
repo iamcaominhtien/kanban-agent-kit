@@ -679,6 +679,7 @@ pub fn selected(ctx: &Context) -> Option<String> {
 /// Open the Session screen for `id` (the back link returns here, with the same filters).
 pub fn open_session(ctx: &Context, st: &mut State, id: &str) {
     ctx.data_mut(|d| d.insert_temp(selected_id(), id.to_string()));
+    super::sess2::forget_agent(ctx);
     // the agent lit in the session before is not lit in this one
     ctx.data_mut(|d| {
         d.remove::<String>(super::session::highlight_id());

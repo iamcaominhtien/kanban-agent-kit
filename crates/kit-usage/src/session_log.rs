@@ -25,7 +25,7 @@ pub enum Level {
     Warning,
     /// An ordinary event the user sees.
     Info,
-    /// An bản ghi nội bộ của Claude Code.
+    /// An internal record of Claude Code (api-request, data-flow-records, snapshots); hidden by default.
     Debug,
 }
 
@@ -106,6 +106,8 @@ pub struct Agent {
     pub spawned: BTreeMap<String, u64>,
     /// What the parent's task-notification says about this subagent.
     pub notified: Notified,
+    /// Tokens of its last request (input, output, cache): what a task notice reports as its tokens.
+    pub last_request_tokens: u64,
     /// Events of this agent that are errors.
     pub errors: u64,
     /// The day of its last event, `YYYY-MM-DD`, for pricing.
@@ -127,8 +129,7 @@ impl Agent {
         t
     }
 
-    /// Estimated cost in USD from the price table; None ("not recorded") when any model is unpriced
-    /// or the agent has no tokens.
+    /// Estimated cost in USD from the price table; None when a model is unpriced or there are no tokens.
     pub fn cost(&self) -> Option<f64> {
         if self.tokens.is_empty() {
             return None;
@@ -195,6 +196,8 @@ pub struct SessionLog {
     pub corrupt_lines: usize,
     /// Whether the main transcript exists.
     pub has_main: bool,
+    /// Per event, its summary, kind and text in lower case (the free-text search reads this).
+    pub lower: Vec<String>,
 }
 
 /// Progress of a read: files done and files in all.
@@ -305,6 +308,7 @@ fn new_agent(key: &str, name: &str, id: &str, seq: usize) -> Agent {
         hooks: BTreeMap::new(),
         spawned: BTreeMap::new(),
         notified: Notified::default(),
+        last_request_tokens: 0,
         errors: 0,
         day: String::new(),
     }
@@ -469,41 +473,43 @@ impl Reader<'_> {
         let text = result_text(b.get("content").unwrap_or(&Value::Null));
         let is_error = b.get("is_error").and_then(Value::as_bool) == Some(true);
         let tname = tool.clone().unwrap_or_else(|| "tool".into());
-        let (level, kind, reason): (Level, &str, String) = if text.contains("<tool_use_error>") {
-            (
-                Level::Error,
-                "tool_use_error",
-                "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ".into(),
-            )
-        } else if is_rejected(&text) {
-            (
-                Level::Warning,
-                "permission",
-                "người dùng từ chối cấp quyền".into(),
-            )
-        } else if is_error && tname == "Bash" {
-            match exit_code(&text) {
-                Some(n) if n != 0 => (
+        // only a result the tool marked as an error can be one: a file that merely quotes the tag is info
+        let (level, kind, reason): (Level, &str, String) =
+            if is_error && text.trim_start().starts_with("<tool_use_error>") {
+                (
+                    Level::Error,
+                    "tool_use_error",
+                    "tool_use_error: lệnh bị chặn hoặc đầu vào không hợp lệ".into(),
+                )
+            } else if is_error && is_rejected(&text) {
+                (
                     Level::Warning,
-                    "tool_result",
-                    format!("Bash thoát với mã {n} (khác 0)"),
-                ),
-                Some(_) => (Level::Info, "tool_result", "Bash thoát với mã 0".into()),
-                None => (
+                    "permission",
+                    "người dùng từ chối cấp quyền".into(),
+                )
+            } else if is_error && tname == "Bash" {
+                match exit_code(&text) {
+                    Some(n) if n != 0 => (
+                        Level::Warning,
+                        "tool_result",
+                        format!("Bash thoát với mã {n} (khác 0)"),
+                    ),
+                    Some(_) => (Level::Info, "tool_result", "Bash thoát với mã 0".into()),
+                    None => (
+                        Level::Error,
+                        "tool_result",
+                        "is_error của Bash không có mã thoát".into(),
+                    ),
+                }
+            } else if is_error {
+                (
                     Level::Error,
                     "tool_result",
-                    "is_error của Bash không có mã thoát".into(),
-                ),
-            }
-        } else if is_error {
-            (
-                Level::Error,
-                "tool_result",
-                "is_error của tool không phải Bash".to_string(),
-            )
-        } else {
-            (Level::Info, "tool_result", "kết quả của một tool".into())
-        };
+                    "is_error của tool không phải Bash".to_string(),
+                )
+            } else {
+                (Level::Info, "tool_result", "kết quả của một tool".into())
+            };
         let summary = match kind {
             "permission" => clip(&format!("Permission rejected: {tname}"), SUMMARY_CAP),
             _ if is_error => clip(
@@ -551,30 +557,41 @@ impl Reader<'_> {
             let model = m
                 .and_then(|m| m.get("model"))
                 .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_string();
+                .map(crate::transcript::clean_name)
+                .unwrap_or_else(|| "unknown".to_string());
+            // the size of the last request is what the parent's task notice reports as tokens
+            let g = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
+            self.agent.last_request_tokens = g("input_tokens")
+                + g("output_tokens")
+                + g("cache_read_input_tokens")
+                + g("cache_creation_input_tokens");
             // a message is written once per content block: count its usage once
             let first_time = id.is_empty() || self.seen_msg.insert(id, model.clone()).is_none();
             if first_time && model != "<synthetic>" {
                 {
                     let t = self.agent.tokens.entry(model).or_default();
-                    let g = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
                     t.input += g("input_tokens");
                     t.output += g("output_tokens");
                     t.cache_read += g("cache_read_input_tokens");
-                    let cc = u.get("cache_creation");
-                    let c5 = cc
-                        .and_then(|c| c.get("ephemeral_5m_input_tokens"))
-                        .and_then(Value::as_u64);
-                    let c1 = cc
-                        .and_then(|c| c.get("ephemeral_1h_input_tokens"))
-                        .and_then(Value::as_u64);
-                    match (c5, c1) {
-                        (None, None) => t.cache_write_unsplit += g("cache_creation_input_tokens"),
-                        (a, b) => {
-                            t.cache_write_5m += a.unwrap_or(0);
-                            t.cache_write_1h += b.unwrap_or(0);
+                    // the total field is the authority: a split above it is cut to it
+                    let total_w = g("cache_creation_input_tokens");
+                    match u.get("cache_creation") {
+                        Some(cc) if cc.get("ephemeral_5m_input_tokens").is_some() => {
+                            let one_h = cc
+                                .get("ephemeral_1h_input_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0)
+                                .min(total_w);
+                            let five_m = cc
+                                .get("ephemeral_5m_input_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0)
+                                .min(total_w - one_h);
+                            t.cache_write_1h += one_h;
+                            t.cache_write_5m += five_m;
+                            t.cache_write_unsplit += total_w - one_h - five_m;
                         }
+                        _ => t.cache_write_unsplit += total_w,
                     }
                     t.messages += 1;
                 }
@@ -655,8 +672,16 @@ impl Reader<'_> {
             .unwrap_or("")
             .to_string();
         let input = b.get("input").cloned().unwrap_or(Value::Null);
+        // a call seen before (the same id written twice) is one call
+        if !id.is_empty() && self.tool_names.contains_key(&id) {
+            return;
+        }
+        let name = crate::transcript::clean_name(&name);
         self.tool_names.insert(id.clone(), name.clone());
-        self.agent.tools.entry(name.clone()).or_default().0 += 1;
+        // the hand-back of a subagent's report is the harness's, not a tool call of the agent
+        if name != "SubagentHandback" {
+            self.agent.tools.entry(name.clone()).or_default().0 += 1;
+        }
         let mcp = mcp_server(&name);
         if let Some(s) = &mcp {
             self.agent.mcp.entry(s.clone()).or_default().0 += 1;
@@ -1033,6 +1058,12 @@ fn read_file(
         }
     }
     let corrupt = r.corrupt;
+    // records written before the first timestamp take that first time, not 1970
+    if let Some(t0) = r.events[first..].iter().map(|e| e.ts).find(|t| *t > 0) {
+        for e in r.events[first..].iter_mut().take_while(|e| e.ts == 0) {
+            e.ts = t0;
+        }
+    }
     // the agent's span
     let evs = &r.events[first..];
     let ts: Vec<i64> = evs.iter().map(|e| e.ts).filter(|t| *t > 0).collect();
@@ -1079,8 +1110,7 @@ pub fn count_files(main: &Path) -> usize {
     1 + subagent_files(main).len()
 }
 
-/// Reads a session in full. `progress` is called after each file. A missing main transcript gives
-/// `has_main = false`; a missing or cut-off subagent file is listed with its state.
+/// Reads a session in full, calling `progress` after each file.
 pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
     let subs = subagent_files(main);
     let total = 1 + subs.len();
@@ -1132,10 +1162,16 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
         match read_file(jsonl, 0, &mut a, &mut evs, &mut notices) {
             Ok((c, cut)) => {
                 log.corrupt_lines += c;
-                a.state = if cut {
-                    AgentState::CutOff
-                } else if m.finished == Some(false) {
+                // the meta says so, or (no `finished` field) the file was written a moment ago and
+                // the parent has sent no completion notice for it
+                let live = m.finished == Some(false)
+                    || (m.finished.is_none()
+                        && recently_written(jsonl)
+                        && !notices.iter().any(|(t, _)| t == id));
+                a.state = if live {
                     AgentState::Running
+                } else if cut {
+                    AgentState::CutOff
                 } else {
                     AgentState::Done
                 };
@@ -1187,8 +1223,21 @@ pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
         log.agents.push(s.agent);
     }
     events.sort_by_key(|e| e.ts);
+    log.lower = events
+        .iter()
+        .map(|e| format!("{}\n{}\n{}", e.summary, e.kind, e.detail).to_lowercase())
+        .collect();
     log.events = events;
     log
+}
+
+/// Whether the file was written within the last two minutes.
+fn recently_written(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|d| d < std::time::Duration::from_secs(120))
 }
 
 /// Whether a task id has the shape of a subagent's (`a` and 16 hex digits), not a background command's.
@@ -1226,8 +1275,7 @@ fn sorted2(m: &BTreeMap<String, u64>) -> Vec<(String, u64)> {
 }
 
 impl SessionLog {
-    /// What was used: by every agent (`only` = None) or by one. Tool names of MCP servers and the
-    /// `Skill` and `Agent` tools are listed under their own headings and left out of `tools`.
+    /// What was used by every agent (`only` = None) or by one; MCP, Skill and Agent get their own lists.
     pub fn used(&self, only: Option<usize>) -> Used {
         let mut tools: BTreeMap<String, (u64, u64)> = BTreeMap::new();
         let mut skills: BTreeMap<String, u64> = BTreeMap::new();
@@ -1272,7 +1320,7 @@ impl SessionLog {
         }
     }
 
-    /// Events per level (all agents, or one), counting every event.
+    /// Events per level over every agent, counting every event.
     pub fn level_counts(&self) -> [usize; 4] {
         let mut c = [0usize; 4];
         for e in &self.events {
@@ -1466,7 +1514,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("s.jsonl");
         let a = tool_use("t1", "Read", "{}", "2026-12-16T10:00:00Z");
-        put(&p, &[&a, "{not json", &a]);
+        let b = tool_use("t2", "Read", "{}", "2026-12-16T10:00:01Z");
+        put(&p, &[&a, "{not json", &b]);
         let log = load(&p, &mut |_| {});
         assert_eq!(log.corrupt_lines, 1);
         assert_eq!(
@@ -1590,6 +1639,118 @@ mod tests {
         let log = load(&main, &mut |_| {});
         assert!(!log.has_main);
         assert_eq!(log.agents[0].state, AgentState::Missing);
+    }
+
+    #[test]
+    fn a_tag_quoted_in_a_normal_result_and_a_permission_phrase_are_not_errors() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("s.jsonl");
+        let call = r#"{"type":"assistant","timestamp":"2026-12-16T10:00:00Z","message":{"role":"assistant","model":"claude-sonnet-5-5","id":"m1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}},{"type":"tool_use","id":"t2","name":"Read","input":{}}]}}"#;
+        let r1 = r#"{"type":"user","timestamp":"2026-12-16T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"if text.contains(\"<tool_use_error>\") { x }"}]}}"#;
+        let r2 = r#"{"type":"user","timestamp":"2026-12-16T10:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Permission to use Bash is described in the docs"}]}}"#;
+        put(&main, &[call, r1, r2]);
+        let log = load(&main, &mut |_| {});
+        let results: Vec<_> = log
+            .events
+            .iter()
+            .filter(|e| e.kind == "tool_result" || e.kind == "tool_use_error")
+            .collect();
+        assert_eq!(results.len(), 2);
+        assert!(
+            results.iter().all(|e| e.level == Level::Info),
+            "{:?}",
+            results
+                .iter()
+                .map(|e| (e.level, &e.kind))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(log.agents[0].errors, 0);
+    }
+
+    #[test]
+    fn a_subagent_file_without_a_finished_field_that_was_just_written_is_running() {
+        let d = tempfile::tempdir().unwrap();
+        let main = session_with_subs(d.path());
+        let meta = d.path().join("sess1/subagents/agent-aa11.meta.json");
+        std::fs::write(&meta, r#"{"agentType":"x"}"#).unwrap();
+        // the fixture's parent sent a completion notice for aa11: done, however fresh the file is
+        let log = load(&main, &mut |_| {});
+        assert_eq!(log.agents[1].state, AgentState::Done);
+        // without the notice a fresh file is still being written
+        let plain = d.path().join("sess1.jsonl");
+        std::fs::write(
+            &plain,
+            r#"{"type":"user","timestamp":"2026-12-16T10:00:00Z","message":{"content":"hi"}}"#
+                .to_string()
+                + "\n",
+        )
+        .unwrap();
+        let log = load(&plain, &mut |_| {});
+        assert_eq!(log.agents[1].state, AgentState::Running);
+        // an old file is done
+        let f = d.path().join("sess1/subagents/agent-aa11.jsonl");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&f)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let log = load(&main, &mut |_| {});
+        assert_eq!(log.agents[1].state, AgentState::Done);
+    }
+
+    #[test]
+    fn a_subagent_matches_the_figures_in_the_parents_task_notice() {
+        // as written by Claude Code: tokens = size of the last request, tool_uses = calls without the
+        // hand-back, duration = first to last record of the agent's file (checked on a real session)
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("s.jsonl");
+        let note = r#"{"type":"user","timestamp":"2026-12-16T10:09:00Z","message":{"content":"<task-notification>\n<task-id>a0123456789abcdef</task-id>\n<status>completed</status>\n<usage><subagent_tokens>1330</subagent_tokens><tool_uses>2</tool_uses><duration_ms>120000</duration_ms></usage>\n</task-notification>"}}"#;
+        put(&main, &[note]);
+        let sub = d.path().join("s/subagents");
+        std::fs::create_dir_all(&sub).unwrap();
+        let line = |ts: &str, id: &str, name: &str, cr: u64, out: u64| {
+            format!(
+                r#"{{"type":"assistant","timestamp":"{ts}","message":{{"id":"m{id}","model":"claude-sonnet-5-5","content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}],"usage":{{"input_tokens":5,"output_tokens":{out},"cache_read_input_tokens":{cr},"cache_creation_input_tokens":100}}}}}}"#
+            )
+        };
+        let lines = [
+            line("2026-12-16T10:07:00Z", "t1", "Read", 500, 20),
+            line("2026-12-16T10:08:00Z", "t2", "Bash", 900, 30),
+            line("2026-12-16T10:09:00Z", "t3", "SubagentHandback", 1195, 30),
+        ];
+        std::fs::write(
+            sub.join("agent-a0123456789abcdef.jsonl"),
+            lines.join("\n") + "\n",
+        )
+        .unwrap();
+        std::fs::write(
+            sub.join("agent-a0123456789abcdef.meta.json"),
+            r#"{"agentType":"x","finished":true}"#,
+        )
+        .unwrap();
+        let log = load(&main, &mut |_| {});
+        let a = &log.agents[1];
+        assert_eq!(a.last_request_tokens, 5 + 30 + 1195 + 100);
+        assert_eq!(Some(a.last_request_tokens), a.notified.tokens);
+        assert_eq!(Some(a.tool_calls()), a.notified.tool_uses);
+        assert_eq!(a.duration_ms().map(|d| d as u64), a.notified.duration_ms);
+    }
+
+    #[test]
+    fn records_before_the_first_timestamp_take_the_first_time_not_1970() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.jsonl");
+        let early = r#"{"type":"api-request","message":"x"}"#;
+        let first = r#"{"type":"user","uuid":"u1","timestamp":"2026-12-16T10:00:00Z","message":{"content":"hi"}}"#;
+        put(&p, &[early, first]);
+        let log = load(&p, &mut |_| {});
+        assert!(
+            log.events.iter().all(|e| e.ts >= 1_700_000_000_000),
+            "{:?}",
+            log.events.iter().map(|e| e.ts).collect::<Vec<_>>()
+        );
     }
 
     #[test]

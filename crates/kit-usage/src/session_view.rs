@@ -68,25 +68,33 @@ pub struct Query {
     pub words: Vec<String>,
 }
 
-/// Splits on spaces, keeping `"quoted text"` together. Err when a quote is not closed.
-fn tokens(s: &str) -> Result<Vec<String>, QueryError> {
+/// Splits a query on spaces, keeping quoted text together; Err when a quote is left open.
+fn tokens(s: &str) -> Result<Vec<(String, bool)>, QueryError> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quoted = false;
     let mut any = false;
+    let mut quote_first = false;
+    let mut colon_seen = false;
     for c in s.chars() {
         match c {
             '"' => {
                 quoted = !quoted;
                 any = true;
+                quote_first |= !colon_seen;
             }
             c if c.is_whitespace() && !quoted => {
                 if any || !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
+                    out.push((std::mem::take(&mut cur), quote_first));
                     any = false;
+                    quote_first = false;
+                    colon_seen = false;
                 }
             }
-            c => cur.push(c),
+            c => {
+                colon_seen |= c == ':';
+                cur.push(c);
+            }
         }
     }
     if quoted {
@@ -95,17 +103,16 @@ fn tokens(s: &str) -> Result<Vec<String>, QueryError> {
         });
     }
     if any || !cur.is_empty() {
-        out.push(cur);
+        out.push((cur, quote_first));
     }
     Ok(out)
 }
 
-/// Reads a query. Keys: agent, level, kind, tool, skill, mcp. A malformed query is an error that
-/// says what to change; it is never silently an empty result.
+/// Reads a query (keys agent, level, kind, tool, skill, mcp); a bad one is an error, never empty.
 pub fn parse(s: &str) -> Result<Query, QueryError> {
     let mut q = Query::default();
-    for t in tokens(s)? {
-        let colon = t.find(':');
+    for (t, quote_first) in tokens(s)? {
+        let colon = t.find(':').filter(|_| !quote_first);
         let keyish = colon.filter(|&i| i > 0 && t[..i].chars().all(|c| c.is_ascii_alphabetic()));
         let Some(i) = keyish else {
             if !t.is_empty() {
@@ -151,7 +158,7 @@ impl Query {
             })
             .collect();
         parts.extend(self.words.iter().map(|w| {
-            if w.contains(' ') {
+            if w.contains(' ') || w.contains(':') {
                 format!("\"{w}\"")
             } else {
                 w.clone()
@@ -217,9 +224,8 @@ fn term_matches(log: &SessionLog, e: &Event, k: Key, v: &str) -> bool {
     }
 }
 
-/// Whether an event passes the filter. Terms of one key are alternatives; different keys and free
-/// words must all hold.
-fn passes(log: &SessionLog, e: &Event, f: &Filter) -> bool {
+/// Whether an event passes the filter (terms of one key are alternatives, keys are all required).
+fn passes(log: &SessionLog, i: usize, e: &Event, f: &Filter) -> bool {
     if let Some(a) = f.lock_agent {
         if e.agent != a {
             return false;
@@ -252,9 +258,15 @@ fn passes(log: &SessionLog, e: &Event, f: &Filter) -> bool {
     }
     for w in &f.query.words {
         let w = w.to_lowercase();
-        let hit = e.summary.to_lowercase().contains(&w)
-            || e.kind.to_lowercase().contains(&w)
-            || e.detail.to_lowercase().contains(&w);
+        // the lower-case text is made once when the log is read; a hand-built log has none
+        let hit = match log.lower.get(i) {
+            Some(t) => t.contains(&w),
+            None => {
+                e.summary.to_lowercase().contains(&w)
+                    || e.kind.to_lowercase().contains(&w)
+                    || e.detail.to_lowercase().contains(&w)
+            }
+        };
         if !hit {
             return false;
         }
@@ -267,7 +279,7 @@ pub fn apply(log: &SessionLog, f: &Filter) -> Vec<usize> {
     log.events
         .iter()
         .enumerate()
-        .filter(|(_, e)| passes(log, e, f))
+        .filter(|(i, e)| passes(log, *i, e, f))
         .map(|(i, _)| i)
         .collect()
 }
@@ -422,14 +434,12 @@ fn floor_to(t: i64, m: i64) -> i64 {
     t.div_euclid(m) * m
 }
 
-/// The axis of the subagent focus: it covers only the time subagents ran; an idle gap longer than
-/// both `min_gap_ms` and a fifth of the covered span becomes a break of fixed width.
-/// None when there are no intervals.
+/// The subagent-focus axis: only the time subagents ran, long idle gaps as fixed-width breaks.
 pub fn focus_axis(intervals: &[(i64, i64)], min_gap_ms: i64) -> Option<Axis> {
     focus_axis_w(intervals, min_gap_ms, BREAK_W)
 }
 
-/// `focus_axis` with the width of a break (a share of the axis): a page that is `w` px wide passes `BREAK_PX / w`.
+/// `focus_axis` with the break width as a share of the axis (`BREAK_PX / width`).
 pub fn focus_axis_w(intervals: &[(i64, i64)], min_gap_ms: i64, break_w: f32) -> Option<Axis> {
     let mut v: Vec<(i64, i64)> = intervals.iter().map(|&(a, b)| (a, b.max(a))).collect();
     if v.is_empty() {
@@ -515,8 +525,7 @@ pub fn focus_axis_w(intervals: &[(i64, i64)], min_gap_ms: i64, break_w: f32) -> 
     Some(Axis { segs, breaks })
 }
 
-/// Round tick values for a Token scale that ends at `max`: steps of 1, 2 or 5 times a power of ten,
-/// every tick strictly inside the scale (0 and `max` are drawn by the caller).
+/// Round tick values (1, 2 or 5 times a power of ten) strictly inside a Token scale ending at `max`.
 pub fn token_ticks(max: u64) -> Vec<u64> {
     if max == 0 {
         return Vec::new();
@@ -671,6 +680,48 @@ mod tests {
             let e = parse(bad).unwrap_err();
             assert!(!e.message.is_empty(), "{bad}");
         }
+    }
+
+    #[test]
+    fn free_text_finds_vietnamese_in_any_case_through_the_text_made_at_load() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.jsonl");
+        let line = r#"{"type":"user","uuid":"u1","timestamp":"2026-12-16T10:00:00Z","message":{"content":"Sửa Đường dẫn trong CÀI ĐẶT"}}"#;
+        std::fs::write(&p, format!("{line}\n")).unwrap();
+        let log = crate::session_log::load(&p, &mut |_| {});
+        assert_eq!(log.lower.len(), log.events.len());
+        for word in ["đường", "ĐƯỜNG", "cài đặt", "sửa"] {
+            let f = Filter {
+                query: parse(word).unwrap(),
+                ..Default::default()
+            };
+            assert_eq!(apply(&log, &f), vec![0], "{word}");
+        }
+        let f = Filter {
+            query: parse("không có").unwrap(),
+            ..Default::default()
+        };
+        assert!(apply(&log, &f).is_empty());
+    }
+
+    #[test]
+    fn a_quoted_word_with_a_colon_is_free_text_and_round_trips() {
+        for text in [
+            "\"warning: unused\"",
+            "\"https://github.com\"",
+            "\"Note: x\" level:error",
+        ] {
+            let q = parse(text).unwrap_or_else(|e| panic!("{text}: {}", e.message));
+            assert!(q.words.iter().all(|w| w.contains(':')), "{text}: {q:?}");
+            assert_eq!(parse(&q.to_text()).unwrap(), q, "{text} round trip");
+        }
+        // an unquoted word with a colon that is no key is still the error that says to quote it
+        assert!(parse("https://github.com").is_err());
+        // a quoted value after the key stays a term
+        assert_eq!(
+            parse("agent:\"my agent\"").unwrap().terms,
+            [(Key::Agent, "my agent".to_string())]
+        );
     }
 
     #[test]

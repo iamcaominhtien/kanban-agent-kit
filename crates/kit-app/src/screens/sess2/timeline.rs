@@ -43,6 +43,8 @@ pub struct Lane {
     pub tokens: u64,
     /// The agent is still running.
     pub running: bool,
+    /// Its counts are known (false when its file is missing).
+    pub known: bool,
     /// The agent had errors.
     pub failed: bool,
 }
@@ -87,6 +89,7 @@ pub fn chart(view: &View, pu: &PageUi, axis_w: f32) -> Chart {
             span: a.span,
             tokens: a.total_tokens(),
             running: a.state == AgentState::Running,
+            known: a.state != AgentState::Missing,
             failed: a.errors > 0,
         })
         .collect();
@@ -228,7 +231,9 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
         })
         .unwrap_or(("–".into(), "–".into()));
     let calls = view.calls(lane.agent).0;
-    let tc = if errs > 0 {
+    let tc = if !lane.known {
+        "not recorded".to_string()
+    } else if errs > 0 {
         format!("{calls} ({errs} lỗi)")
     } else {
         calls.to_string()
@@ -237,7 +242,14 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
         ("Bắt đầu", start),
         ("Kết thúc", end),
         ("Thời lượng", lane_dur(lane)),
-        ("Tokens", kit::mil(lane.tokens)),
+        (
+            "Tokens",
+            if lane.known {
+                kit::mil(lane.tokens)
+            } else {
+                "not recorded".into()
+            },
+        ),
         ("Chi phí (ước)", cost),
         ("Tool calls", tc),
     ];
@@ -341,7 +353,7 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
         put(ui, ax0, ylab, "0", &M11, theme::INK);
         for t in &ticks {
             let tx = ax0 + aw * (*t as f32 / ch.token_max.max(1) as f32);
-            let lab = format!("{}M", t / 1_000_000);
+            let lab = tick_label(*t);
             let w = tw(ui, &lab, &M11);
             put(ui, tx - w / 2.0, ylab, &lab, &M11, theme::INK);
         }
@@ -422,8 +434,9 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
     });
     let fake = view.fake_hover.filter(|_| pu.fake_hover && hov.is_none());
     let hovered_lane = hovered_lane.or(fake.map(|f| f.0));
-    let clip = ui.painter().with_clip_rect(area);
-    let _ = clip;
+    // the lanes are painted inside the list's box: a half-scrolled lane must not cover the axis labels
+    let old_clip = ui.clip_rect();
+    ui.set_clip_rect(area.intersect(old_clip));
     for (i, l) in ch.lanes.iter().enumerate() {
         let y = rows_y + i as f32 * LANE_H - scroll;
         if y + LANE_H <= rows_y || y >= rows_y + area_h {
@@ -466,6 +479,7 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
     }
+    ui.set_clip_rect(old_clip);
     if ch.no_subagents {
         no_subagents_box(
             ui,
@@ -576,6 +590,16 @@ fn no_subagents_box(ui: &Ui, rect: Rect, session: (i64, i64)) {
     );
 }
 
+/// The label of a Token tick: whole millions as `2M`, half and tenth ones as `0.5M`.
+pub fn tick_label(t: u64) -> String {
+    if t.is_multiple_of(1_000_000) {
+        format!("{}M", t / 1_000_000)
+    } else {
+        let s = format!("{:.2}", t as f64 / 1e6);
+        format!("{}M", s.trim_end_matches('0').trim_end_matches('.'))
+    }
+}
+
 /// Where the hover card goes for a pointer at `p`: right and below it, flipped at the window edges.
 pub fn flip(ui: &Ui, p: Pos2) -> Pos2 {
     let screen = ui.ctx().content_rect();
@@ -600,8 +624,7 @@ fn seg_width(ui: &Ui, labels: &[&str]) -> f32 {
         + 4.0
 }
 
-/// The clock labels above a Time axis: both ends, and either the middle (one stretch) or round
-/// steps from the start (stretches with breaks); a step that falls inside a break is left out.
+/// The clock labels above a Time axis: both ends, and the middle or round steps when it has breaks.
 fn axis_labels(ui: &Ui, axis: &Axis, ax0: f32, aw: f32, y: f32) {
     let (start, end) = (axis.start(), axis.end());
     let mut marks: Vec<(f32, String)> = vec![(0.0, kit::clock_hm(start))];
@@ -846,7 +869,11 @@ fn draw_token_bar(ui: &Ui, ch: &Chart, l: &Lane, y: f32, ax0: f32, aw: f32) {
     if raw < MIN_BAR {
         hatch(ui, bar.shrink(2.0), theme::INK, 4.0);
     }
-    let fig = format!("{:.2}M", l.tokens as f64 / 1e6);
+    let fig = if l.known {
+        format!("{:.2}M", l.tokens as f64 / 1e6)
+    } else {
+        "not recorded".to_string()
+    };
     let fw = tw(ui, &fig, &M11);
     let fx = if bar.width() >= 2.0 * fw + 24.0 {
         bar.max.x - fw - 8.0
@@ -998,4 +1025,22 @@ pub fn draw_strip(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) {
         }
     }
     let _ = text::width;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tick_label;
+
+    #[test]
+    fn token_tick_labels_are_never_zero_for_a_small_scale() {
+        assert_eq!(tick_label(500_000), "0.5M");
+        assert_eq!(tick_label(1_000_000), "1M");
+        assert_eq!(tick_label(250_000), "0.25M");
+        assert_eq!(tick_label(20_000_000), "20M");
+        for max in [850_000u64, 1_200_000, 2_000_000, 7_500_000] {
+            for t in kit_usage::session_view::token_ticks(max) {
+                assert_ne!(tick_label(t), "0M", "max {max} tick {t}");
+            }
+        }
+    }
 }

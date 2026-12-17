@@ -132,29 +132,36 @@ pub fn draw(ui: &mut Ui, st: &mut State, p: &Page, view: &View, ai: usize, pu: &
     } else {
         format!("tổng {} tokens", kit::mil(a.total_tokens()))
     };
+    // an agent whose file is missing has no counts: say so, never 0
+    let known = a.state != AgentState::Missing;
+    let nr = || "not recorded".to_string();
     let data = [
         (
             theme::BG_SURFACE,
             "Input",
-            kit::tok(t.input),
+            if known { kit::tok(t.input) } else { nr() },
             "token mới gửi lên".to_string(),
         ),
         (
             theme::BG_SURFACE,
             "Output",
-            kit::tok(t.output),
+            if known { kit::tok(t.output) } else { nr() },
             "token model viết".to_string(),
         ),
         (
             theme::MINT,
             "Cache read",
-            kit::mil(t.cache_read),
+            if known { kit::mil(t.cache_read) } else { nr() },
             "đọc lại từ cache".to_string(),
         ),
         (
             theme::BLUSH,
             "Cache write",
-            kit::tok(t.cache_write()),
+            if known {
+                kit::tok(t.cache_write())
+            } else {
+                nr()
+            },
             "ghi vào cache".to_string(),
         ),
         (theme::BUTTER, "Chi phí ước tính", cost_big, cost_sub),
@@ -225,7 +232,9 @@ fn tool_calls(ui: &mut Ui, card: Rect, view: &View, ai: usize) -> Option<String>
         &kit::H3,
         theme::INK,
     );
-    let sub = if calls == 0 {
+    let sub = if a.state == AgentState::Missing {
+        "not recorded".to_string()
+    } else if calls == 0 {
         "0 lần".to_string()
     } else {
         format!("{calls} lần · {errs} lỗi · bấm để lọc log")
@@ -403,6 +412,8 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
         }
     }
     // every event of the agent counts here, the internal ones too: the strip shows what happened
+    // (one stroke per row and pixel column: a big session has tens of thousands of events)
+    let mut drawn: std::collections::HashSet<(usize, i32)> = std::collections::HashSet::new();
     for ev in view.log.events.iter().filter(|ev| ev.agent == ai) {
         let row = match (ev.level, ev.kind.as_str()) {
             (Level::Error, _) => 2,
@@ -412,6 +423,9 @@ fn activity(ui: &mut Ui, card: Rect, view: &View, ai: usize, pu: &mut PageUi) {
         };
         let col = [theme::LAVENDER, theme::MINT, theme::CORAL][row];
         let x = x0 + w * ((ev.ts - s) as f32 / span).clamp(0.0, 1.0);
+        if !drawn.insert((row, x.round() as i32)) {
+            continue;
+        }
         let y = card.min.y + 51.0 + 26.0 * row as f32 + 2.0;
         boxed(ui, r(x - 2.5, y, 5.0, 16.0), col, 1.0, 3.0, 0.0, "box");
     }

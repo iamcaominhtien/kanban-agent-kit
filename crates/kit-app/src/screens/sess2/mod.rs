@@ -87,8 +87,7 @@ impl Scene {
     }
 }
 
-/// The numbers a board shows that cannot come from its few sample rows: kept while the page is
-/// still as the board shows it, dropped at the first click.
+/// The numbers a board shows that its few sample rows cannot add up to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fixed {
     /// How many events match (the number before the slash).
@@ -236,8 +235,7 @@ impl PageUi {
         }
     }
 
-    /// Sets the query from text: a text that parses replaces the last query, one that does not
-    /// keeps the previous result and records what is wrong.
+    /// Sets the query from text: a text that parses replaces the query, else the error is shown.
     pub fn set_text(&mut self, t: &str) {
         self.text = t.to_string();
         self.pristine = false;
@@ -305,6 +303,11 @@ pub fn save_ui(ctx: &Context, session: &str, agent: Option<usize>, p: &PageUi) {
 /// Forgets every page state (the sample is drawn again from its board).
 pub fn reset(ctx: &Context) {
     ctx.data_mut(|d| d.remove_by_type::<PageUi>());
+}
+
+/// Forgets the agent picked on the Agent page (another session has other agents).
+pub fn forget_agent(ctx: &Context) {
+    ctx.data_mut(|d| d.remove::<usize>(Id::unique("sess2-agent")));
 }
 
 /// The agent the Agent page shows: an index into the log's agents.
@@ -460,9 +463,14 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
     }
     let l = sessions::loaded(ctx, st);
     let path = main_path(&l, st, &d.id)?;
-    let delay = std::env::var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
+    // a test holds the read through the context (one app), a run by hand through the environment
+    let delay = ctx
+        .data(|d| d.get_temp::<u64>(Id::unique("sess2-test-delay")))
+        .or_else(|| {
+            std::env::var("KANBAN_KIT_APP_TEST_LOAD_DELAY_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+        })
         .unwrap_or(0);
     Some(match load::request(ctx, &path, delay) {
         load::Slot::Ready(log) => View {
@@ -477,7 +485,12 @@ pub fn view_for(ctx: &Context, st: &State, d: &Detail) -> Option<View> {
             calls: Vec::new(),
         },
         load::Slot::Loading(p) => {
-            let log = Arc::new(SessionLog::default());
+            // one empty log for all the frames of the loading state (the filter cache is keyed by it)
+            let key = Id::unique("sess2-empty-log");
+            let log = ctx.data_mut(|d| {
+                d.get_temp_mut_or_insert_with(key, || Arc::new(SessionLog::default()))
+                    .clone()
+            });
             View {
                 head: head_of(d, &log),
                 log,
@@ -657,4 +670,20 @@ pub fn agent_page(ui: &mut Ui, st: &mut State, p: &Page, d: &Detail) {
     );
     agent::draw(ui, st, p, &view, ai, &mut pu);
     save_ui(&ctx, &d.id, Some(ai), &pu);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_another_session_forgets_the_agent_picked_in_the_last_one() {
+        let h = crate::testing::app_harness(Route::Sessions);
+        h.ctx
+            .data_mut(|d| d.insert_temp(Id::unique("sess2-agent"), 3usize));
+        assert_eq!(selected_agent(&h.ctx), Some(3));
+        let mut st = h.state().state.clone();
+        crate::screens::sessions::open_session(&h.ctx, &mut st, "another");
+        assert_eq!(selected_agent(&h.ctx), None);
+    }
 }

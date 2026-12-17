@@ -58,6 +58,7 @@ fn agent(
         mcp: BTreeMap::new(),
         hooks: BTreeMap::new(),
         spawned: BTreeMap::new(),
+        last_request_tokens: 0,
         notified: Default::default(),
         errors,
         day: "2026-12-16".into(),
@@ -846,6 +847,7 @@ pub fn view(scene: Scene, d: &Detail) -> View {
         events,
         corrupt_lines: 0,
         has_main: true,
+        lower: Vec::new(),
     });
     let mut head: Head = crate::screens::sess2::head_of(d, &log);
     // the boards write the agents pill from the lanes

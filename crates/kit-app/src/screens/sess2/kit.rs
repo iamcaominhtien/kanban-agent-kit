@@ -84,8 +84,7 @@ pub fn put_r(ui: &Ui, right: f32, y: f32, s: &str, st: &TextStyle, c: Color32) -
     text::left(ui, egui::pos2(right - w, y), s, st, c)
 }
 
-/// `s` cut in the middle with `…` so that it fits `max` px, keeping its end (a tool name's tail tells
-/// the tools of one server apart); whole when it fits.
+/// `s` cut in the middle with `…` to fit `max` px, keeping its end; whole when it fits.
 pub fn fit_mid(ui: &Ui, s: &str, st: &TextStyle, max: f32) -> String {
     if tw(ui, s, st) <= max {
         return s.to_string();
@@ -116,15 +115,22 @@ pub fn fit(ui: &Ui, s: &str, st: &TextStyle, max: f32) -> String {
     if tw(ui, s, st) <= max {
         return s.to_string();
     }
-    let mut cut: Vec<char> = s.chars().collect();
-    while cut.len() > 1 {
-        cut.pop();
-        let t: String = cut.iter().collect::<String>() + "…";
+    // the longest prefix that fits with the ellipsis, found by halving (not one letter at a time)
+    let ch: Vec<char> = s.chars().collect();
+    let (mut lo, mut hi) = (0usize, ch.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let t: String = ch[..mid].iter().collect::<String>() + "…";
         if tw(ui, &t, st) <= max {
-            return t;
+            lo = mid;
+        } else {
+            hi = mid - 1;
         }
     }
-    "…".into()
+    if lo == 0 {
+        return "…".into();
+    }
+    ch[..lo].iter().collect::<String>() + "…"
 }
 
 /// Draws and records a box: fill, border, radius and hard shadow.
@@ -232,8 +238,7 @@ pub fn hatch(ui: &Ui, rect: Rect, color: Color32, gap: f32) {
     }
 }
 
-/// The segmented toggle (`.seg`): two or more labels, the active one butter. Returns the label
-/// that was clicked. `dim` draws it faded and not clickable.
+/// The segmented toggle (`.seg`): two or more labels, one active; returns the label clicked.
 pub fn seg(
     ui: &mut Ui,
     id: &str,
@@ -519,13 +524,12 @@ pub fn style_note() -> TextStyle {
     style(Face::Sans400, 11.0, 14.0)
 }
 
-/// The colour of a query key: lavender darkened to 70 per cent, as the board's `filter: brightness(.7)`.
+/// The colour of a query key: lavender darkened to 70 per cent.
 pub fn query_key_color() -> Color32 {
     Color32::from_rgb(97, 80, 178)
 }
 
-/// A small solid triangle in place of `▸` (right), `◂` (left) or `▾` (down), centred on `c`; the
-/// fonts have no such glyph. Recorded as the text it stands for.
+/// A small solid triangle that stands in for `▸`, `◂` or `▾` (no font has them).
 pub fn tri(
     ui: &Ui,
     which: char,
@@ -565,9 +569,7 @@ pub fn tri(
     }
 }
 
-/// Draws a box and records ONE element that carries its text and font (a pill, a chip, a button,
-/// a segment): the board holds such a box as a single element. The text itself is drawn by the
-/// caller, without a record of its own (`plain`).
+/// Draws a box and records ONE element with its text and font (the board holds it as one).
 #[allow(clippy::too_many_arguments)]
 pub fn composite(
     ui: &Ui,
@@ -610,8 +612,7 @@ pub enum Align {
     Right,
 }
 
-/// Draws `s` aligned inside `cell` and records the whole cell as the text's box, as the board's
-/// span is a box of its own width.
+/// Draws `s` aligned in `cell` and records the whole cell as the text element.
 pub fn in_cell(ui: &Ui, cell: Rect, s: &str, st: &TextStyle, c: Color32, a: Align) {
     let w = tw(ui, s, st);
     let x = match a {

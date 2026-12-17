@@ -360,7 +360,8 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi, cfg: &Cfg) {
             .lock
             .filter(|a| view.log.agents[*a].state == kit_usage::session_log::AgentState::Running)
         {
-            live_tail(ui, rows, pu, hit_list.len(), a);
+            let open_pos = pu.open.and_then(|e| hit_list.iter().position(|h| *h == e));
+            live_tail(ui, rows, pu, offset_of(hit_list.len(), open_pos), a);
         }
     }
     if let Some(cap) = &cfg.caption {
@@ -938,9 +939,11 @@ fn rows_view(
     }
     let open_pos = pu.open.and_then(|e| tb.hits.iter().position(|h| *h == e));
     // the first row in view: find it by walking offsets (the opened row makes one row taller)
-    let first = ((pu.scroll / ROW_H) as usize)
-        .saturating_sub(OVERSCAN + 1)
-        .min(n);
+    let mut first = ((pu.scroll / ROW_H) as usize).min(n);
+    while first > 0 && offset_of(first, open_pos) > pu.scroll {
+        first -= 1;
+    }
+    let first = first.saturating_sub(OVERSCAN);
     // rows are drawn a little past the edge and clipped to the table: the rows below the last
     // visible one exist (virtual scrolling) but show nothing
     let old_clip = ui.clip_rect();
@@ -990,8 +993,8 @@ fn rows_view(
 }
 
 /// The line after the last row of a log that is still being written (the table follows it).
-fn live_tail(ui: &mut Ui, rows: Rect, pu: &PageUi, n: usize, _agent: usize) {
-    let y = rows.min.y + n as f32 * ROW_H - pu.scroll;
+fn live_tail(ui: &mut Ui, rows: Rect, pu: &PageUi, offset: f32, _agent: usize) {
+    let y = rows.min.y + offset - pu.scroll;
     let old = ui.clip_rect();
     ui.set_clip_rect(rows.intersect(old));
     kit::dot(
@@ -1179,6 +1182,9 @@ fn row(
     }
 }
 
+/// Characters of one line of an opened row that are laid out (the rest is clipped by the box anyway).
+const LINE_CUT: usize = 300;
+
 /// The opened row's detail: facts, the full text in its own scroll box, its length.
 fn detail(ui: &mut Ui, row: Rect, e: &Event, view: &View, pu: &mut PageUi) {
     let d = r(row.min.x + 1.0, row.max.y, row.width() - 2.0, OPEN_H);
@@ -1304,17 +1310,24 @@ fn detail(ui: &mut Ui, row: Rect, e: &Event, view: &View, pu: &mut PageUi) {
     // every line is drawn (the box clips them): the text box is a scroll area, not a cut copy
     let old_clip = ui.clip_rect();
     ui.set_clip_rect(bx.shrink(1.0).intersect(old_clip));
-    for (k, l) in lines.iter().enumerate().take(400) {
-        let ly = bx.min.y + 9.0 + 18.0 * (k as f32 - pu.open_scroll.floor());
+    let top = pu.open_scroll.floor();
+    for (k, l) in lines.iter().enumerate() {
+        let ly = bx.min.y + 9.0 + 18.0 * (k as f32 - top);
         let cell = r(bx.min.x + 11.0, ly, bx.width() - 34.0, 18.0);
-        let shown = kit::fit(ui, l, &M12_18, cell.width());
-        kit::plain(ui, cell.min, &shown, &M12_18, theme::INK);
+        // only the lines in view are laid out, and a long line is cut before it is fitted: a 20 000
+        // character line must not cost a layout per character
+        if ly > bx.min.y - 18.0 && ly < bx.max.y {
+            let head: String = l.chars().take(LINE_CUT).collect();
+            let shown = kit::fit(ui, &head, &M12_18, cell.width());
+            kit::plain(ui, cell.min, &shown, &M12_18, theme::INK);
+        }
         if record::active() {
-            record::push(Element::new("text", cell).text(l.trim_start()).font(
-                "JetBrains Mono",
-                12.0,
-                500,
-            ));
+            let full: String = l.trim_start().chars().take(2000).collect();
+            record::push(
+                Element::new("text", cell)
+                    .text(&full)
+                    .font("JetBrains Mono", 12.0, 500),
+            );
         }
     }
     ui.set_clip_rect(old_clip);
@@ -1457,8 +1470,7 @@ fn dropdown(
     }
 }
 
-/// Draws the caption line. A part between backticks is the query, set in mono; the board holds the
-/// sentence and the query as two elements.
+/// Draws the caption; text between backticks is the query, set in mono.
 fn caption_line(ui: &Ui, x: f32, y: f32, w: f32, cap: &str) {
     let parts: Vec<&str> = cap.split('`').collect();
     if parts.len() != 3 {
@@ -1492,8 +1504,40 @@ fn caption_line(ui: &Ui, x: f32, y: f32, w: f32, cap: &str) {
     }
 }
 
-/// The caption under the table (None: the board shows none).
+/// What the parent's task notice says about the agent whose page this is (real data only).
+fn parent_notice(view: &View, agent_page: Option<&str>) -> Option<String> {
+    let key = agent_page?;
+    let n = &view.log.agents.iter().find(|x| x.key == key)?.notified;
+    if view.sample || (n.tokens.is_none() && n.tool_uses.is_none() && n.duration_ms.is_none()) {
+        return None;
+    }
+    Some(format!(
+        "parent báo: {} token (request cuối) · {} tool · {}",
+        n.tokens.map_or("–".into(), kit::num),
+        n.tool_uses.map_or("–".into(), |t| t.to_string()),
+        n.duration_ms.map_or("–".into(), |d| kit::dur(d as i64)),
+    ))
+}
+
+/// The caption under the table, with the parent's figures after it on an agent's page.
 pub fn caption(
+    view: &View,
+    pu: &PageUi,
+    hits: &[usize],
+    c: &super::Counts,
+    agent_page: Option<&str>,
+    no_subagents: bool,
+) -> Option<String> {
+    let base = caption_base(view, pu, hits, c, agent_page, no_subagents);
+    match (base, parent_notice(view, agent_page)) {
+        (Some(b), Some(n)) => Some(format!("{b} · {n}")),
+        (None, Some(n)) => Some(n),
+        (b, None) => b,
+    }
+}
+
+/// The caption under the table (None: the board shows none).
+fn caption_base(
     view: &View,
     pu: &PageUi,
     hits: &[usize],
