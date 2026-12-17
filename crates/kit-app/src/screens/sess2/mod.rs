@@ -611,7 +611,12 @@ pub fn session_page(ui: &mut Ui, st: &mut State, p: &Page, title: Rect, d: &Deta
         pick = tools::draw(ui, tc, &view);
         if pu.token {
             let ch = timeline::chart(&view, &pu, tl.width() - 272.0);
-            let note = format!("Thang chỉ subagent 0–{:.1}M · main ngoài thang · bar không hẹp hơn 12px, số thật kề bên · không break mark", ch.token_max as f64 / 1e6);
+            let end = if ch.token_max >= 1_000_000 {
+                format!("{:.1}M", ch.token_max as f64 / 1e6)
+            } else {
+                timeline::tick_label(ch.token_max, ch.token_max)
+            };
+            let note = format!("Thang chỉ subagent 0–{end} · main ngoài thang · bar không hẹp hơn 12px, số thật kề bên · không break mark");
             kit::put(
                 ui,
                 tl.min.x + 22.0,

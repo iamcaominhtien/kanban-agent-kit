@@ -907,6 +907,12 @@ fn token_mode_of_a_small_session_never_prints_zero_millions() {
     for bad in ["0.0M", "0.00M", "0.01M", "0M"] {
         assert!(!texts.iter().any(|t| t == bad), "{bad} in {texts:?}");
     }
+    // the note under the card names the scale in the same unit
+    let note = texts
+        .iter()
+        .find(|t| t.starts_with("Thang chỉ subagent"))
+        .expect("the scale note");
+    assert!(!note.contains("0.0M") && note.contains("k"), "{note}");
 }
 
 /// Reads the session in the folder named by `KAK45_REAL_PROJECTS` (a copy of a real session, in a

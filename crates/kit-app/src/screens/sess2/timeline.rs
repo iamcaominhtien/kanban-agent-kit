@@ -257,7 +257,14 @@ pub fn hover_card(ui: &mut Ui, view: &View, ch: &Chart, lane: &Lane, token: bool
         let cx = x + [0.0, 78.0, 156.0][i % 3];
         let cy = rect.min.y + 36.0 + 32.0 * (i / 3) as f32;
         put(ui, cx, cy, l, &S10_12_600, theme::INK_SECONDARY);
-        put(ui, cx, cy + 12.0, v, &kit::M12_16, theme::INK);
+        put(
+            ui,
+            cx,
+            cy + 12.0,
+            &kit::fit(ui, v, &kit::M12_16, 74.0),
+            &kit::M12_16,
+            theme::INK,
+        );
     }
     let _ = S11_14;
 }
