@@ -1,0 +1,258 @@
+# Board LogExpanded: Log: error row expanded
+
+- Source: `source/LogExpanded.dc.html`; picture: `boards/LogExpanded.png`; rectangles: `boards/LogExpanded.rects.json`.
+
+- Canvas size 1440x810 (canvas.json). Shared CSS, fonts, frame and motion rules: `spec/_shared.md`.
+- Coordinates below are CSS px from the board's top-left, `[x,y,w,h]`, read from the DOM (getBoundingClientRect).
+- Colours are computed values (rgb); the candy palette hex values are in `_shared.md` (`--candy-*`, `--ink` #1C1917, `--bg-canvas` #FFF9F0, `--bg-surface` #FFFDF8, `--bg-muted` #F3ECE0).
+- Every text string is copied exactly from the DOM, diacritics kept. Numbers in this board are static sample data in the HTML (no formulas); bar heights and widths are the percentages in the element's inline style (see the `source` file).
+
+## Element tree (hierarchy = nesting; one element per bullet)
+
+- body [0, 0, 1440, 810]; bg: rgb(255, 249, 240)
+  - div [0, 0, 1440, 810]; bg: rgb(255, 249, 240); border: 2px solid rgb(28, 25, 23); layout: flex column gap normal
+    - div [2, 2, 1436, 32]; bg: rgb(255, 253, 248); padding: 0px 14px; layout: flex row gap 8px
+      - i [16, 11, 12, 12]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - i [36, 11, 12, 12]; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - i [56, 11, 12, 12]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.t-body-sm [76, 7, 1296, 20]; text: "Kanban Kit Monitor"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+    - nav.rail [2, 34, 232, 774]; bg: rgb(255, 253, 248); padding: 16px; layout: flex column gap 8px
+      - a.nav [18, 50, 198, 44]; link -> Overview.dc.html; text: "Tổng quan"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-home" [32, 60, 24, 24]
+      - a.nav [18, 102, 198, 44]; link -> Projects.dc.html; text: "Dự án"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-folder" [32, 112, 24, 24]
+      - a.nav.active [18, 154, 198, 44]; link -> Sessions.dc.html; text: "Lịch sử phiên"; bg: rgb(255, 216, 107); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "agent-test-runner" [32, 164, 24, 24]
+      - a.nav [18, 206, 198, 44]; link -> Usage.dc.html; text: "Usage & chi phí"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "metric-cost" [32, 216, 24, 24]
+      - a.nav [18, 258, 198, 44]; link -> Loaded.dc.html; text: "Đã tải, chưa dùng"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-download" [32, 268, 24, 24]
+      - a.nav [18, 310, 198, 44]; link -> Context.dc.html; text: "Start context"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-doc" [32, 320, 24, 24]
+      - a.nav [18, 362, 198, 44]; link -> Insights.dc.html; text: "Insights"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "bulb" [32, 372, 24, 24]
+      - a.nav [18, 414, 198, 44]; link -> Live.dc.html; text: "Live"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "action-live" [32, 424, 24, 24]
+      - a.nav [18, 748, 198, 44]; link -> Settings.dc.html; text: "Cài đặt"; border: 2px solid rgba(0, 0, 0, 0); radius: 12px; font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 0px 12px; layout: flex row gap 12px
+        - icon "nav-settings" [32, 758, 24, 24]
+    - a [258, 43, 420, 40]; link -> Palette.dc.html
+      - input.input [258, 43, 420, 40]; input type=text placeholder="Nhảy tới…" value="" checked=False; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 12px
+      - span.kbd [640.77, 52, 27.23, 18]; text: "⌘K"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 0px 6px
+    - span.pill.warning [1315.8, 51, 98.2, 24]; text: "Sample data"; bg: rgb(255, 243, 204); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+    - div.t-body-sm [258, 118, 1156, 21]; text: "/"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - a [258, 120, 99.31, 16]; link -> Sessions.dc.html; text: "← Lịch sử phiên"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - span.mono [376.14, 120, 46.81, 17]; text: "bb4592"; font: JetBrains Mono 13px/20px w500 rgb(28, 25, 23)
+    - div.card.tile [258, 151, 1156, 74]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 0px 20px; layout: flex row gap 16px
+      - div.t-h3 [280, 166, 170, 24]; text: "Agent timeline"; font: Space Grotesk 18px/24px w600 rgb(28, 25, 23)
+      - div.t-body-sm [280, 190, 170, 20]; text: "02:10 → 04:35 · 8 agents"; font: Be Vietnam Pro 12px/20px w400 rgb(28, 25, 23)
+      - div [466, 173, 760, 3]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 2px
+      - div [471.09, 177, 148.59, 6]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div [481.39, 185, 55.59, 6]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div [634.39, 193, 8.8, 6]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div [692.89, 177, 129.59, 6]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div [714.89, 185, 62.19, 6]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div [911.19, 193, 117.09, 6]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div [1119.89, 177, 106.09, 6]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 3px
+      - div.brk [868.59, 173, 28, 30]; bg: rgba(0, 0, 0, 0) + repeating-linear-gradient(135deg, rgba(0, 0, 0, 0) 0px, rgba(0, 0, 0, 0) 4px, rgba(74, 68, 63, 0.333) 4px, rgba(74, 68, 63, 0.333) 5px)
+      - div.rsel [612.39, 173, 205, 30]; bg: rgba(139, 114, 255, 0.15)
+        - i [608.39, 177, 8, 22]; bg: rgb(139, 114, 255); border: 2px solid rgb(28, 25, 23); radius: 4px
+        - i [813.39, 177, 8, 22]; bg: rgb(139, 114, 255); border: 2px solid rgb(28, 25, 23); radius: 4px
+      - span.seg [1259.45, 170, 132.55, 36]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; layout: flex row gap normal
+        - span.on [1261.45, 172, 62, 32]; text: "Time"; bg: rgb(255, 216, 107); font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px
+        - span [1323.45, 172, 66.55, 32]; text: "Token"; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px
+    - div.card.tile [258, 237, 1156, 547]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex column gap normal
+      - span.t-h3 [280, 258, 99.39, 24]; text: "Log sự kiện"; font: Space Grotesk 18px/24px w600 rgb(28, 25, 23)
+      - span.mono [389.39, 258, 109.2, 24]; text: "1 284 / 48 210"; font: JetBrains Mono 13px/24px w500 rgb(28, 25, 23)
+      - span.lvbtn [798.78, 256, 79.72, 28]; text: "error 7"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - i [810.78, 265, 10, 10]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.lvbtn [888.5, 256, 104.3, 28]; text: "warning 31"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - i [900.5, 265, 10, 10]; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.lvbtn [1002.8, 256, 97.98, 28]; text: "info 1 246"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - i [1014.8, 265, 10, 10]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.lvbtn.off [1110.78, 256, 130.81, 28]; text: "debug 2 341 ẩn"; bg: rgb(255, 249, 240); border: 2px dashed rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(74, 68, 63); padding: 0px 10px; layout: flex row gap 6px
+        - i [1122.78, 265, 10, 10]; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span [1251.59, 260, 1.5, 20]; bg: rgb(28, 25, 23)
+      - span.t-body-sm [1263.09, 260, 72.91, 20]; text: "Hiện debug"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - input.toggle [1346, 257, 46, 26]; input type=checkbox placeholder="" value="on" checked=False; bg: rgb(243, 236, 224); border: 2px solid rgb(28, 25, 23); radius: 9999px; font: Arial 13.3333px/normal w400 rgb(0, 0, 0)
+      - div.qbox [280, 293, 845.55, 36]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 8px; padding: 0px 10px; layout: flex row gap 8px
+        - icon "action-filter" [292, 302, 18, 18]
+        - span.qph [318, 301, 366.61, 20]; text: "ví dụ: agent:kk-advisor level:error tool:Bash …"; font: JetBrains Mono 13px/20px w500 rgb(74, 68, 63)
+      - span.fchip.add [1133.55, 297, 65.05, 28]; text: "agent ▾"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 8px; font: Be Vietnam Pro 12px/16px w500 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+      - span.fchip.add [1206.59, 297, 55.45, 28]; text: "kind ▾"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 8px; font: Be Vietnam Pro 12px/16px w500 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+      - span.fchip.add [1270.05, 297, 121.95, 28]; text: "tool · skill · MCP ▾"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 8px; font: Be Vietnam Pro 12px/16px w500 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+      - div.lhead [280, 337, 1112, 24]; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 8px; padding: 0px 8px; layout: grid cols 20px 84px 136px 70px 150px 594px rows 22px gap 8px
+        - span [317, 341, 84, 16]; text: "Thời gian"; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23)
+        - span [409, 341, 136, 16]; text: "Agent"; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23)
+        - span [553, 341, 70, 16]; text: "Level"; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23)
+        - span [631, 341, 150, 16]; text: "Loại"; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23)
+        - span [789, 341, 594, 16]; text: "Nội dung"; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23)
+      - span.mono [288, 365.5, 20, 20]; text: "▸"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - span.tm [316, 365.5, 84, 20]; text: "02:33:02"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - i [408, 371.5, 8, 8]; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.sm [422, 365.5, 64.81, 20]; text: "web-fetch"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - span.lvl.info [552, 365.5, 70, 20]; text: "info"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 11px/16px w600 rgb(28, 25, 23); padding: 0px 8px; layout: flex row gap normal
+      - span.kind [630, 363, 66.81, 20]; text: "tool_use"; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 1px 6px
+      - span.sm [788, 365.5, 596, 20]; text: "WebFetch https://docs.rs/egui/latest/egui/struct.Painter.html"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - span.mono [288, 395.5, 20, 20]; text: "▸"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - span.tm [316, 395.5, 84, 20]; text: "02:41:15"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - i [408, 401.5, 8, 8]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - span.sm [422, 395.5, 115.2, 20]; text: "kk-tester-writer"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - span.lvl.info [552, 395.5, 70, 20]; text: "info"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 11px/16px w600 rgb(28, 25, 23); padding: 0px 8px; layout: flex row gap normal
+      - span.kind [630, 393, 66.81, 20]; text: "thinking"; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 1px 6px
+      - span.sm [788, 395.5, 596, 20]; text: "Cần ca cho khoảng chọn rỗng, khoảng ngược (kéo từ phải sang trái) và double-click đặt lại."; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.lrow.warning [280, 421, 1112, 30]; bg: rgb(255, 243, 204); padding: 0px 8px; layout: grid cols 20px 84px 136px 70px 150px 596px rows 29px gap 8px
+        - span.mono [288, 425.5, 20, 20]; text: "▸"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.tm [316, 425.5, 84, 20]; text: "02:44:52"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - i [408, 431.5, 8, 8]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+        - span.sm [422, 425.5, 115.2, 20]; text: "kk-tester-writer"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.lvl.warning [552, 425.5, 70, 20]; text: "warning"; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 11px/16px w600 rgb(28, 25, 23); padding: 0px 8px; layout: flex row gap normal
+        - span.kind [630, 423, 86.61, 20]; text: "tool_result"; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 1px 6px
+        - span.sm [788, 425.5, 596, 20]; text: "Bash exit 1: cargo test -p kit-app --lib timeline:: (2 failed, 14 passed)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.lrow.error [280, 451, 1112, 30]; bg: rgb(233, 228, 255); border: 2px solid rgb(28, 25, 23); radius: 8px; padding: 0px 8px; layout: grid cols 20px 84px 136px 70px 150px 592px rows 28px gap 8px
+        - span.mono [290, 457, 20, 20]; text: "▾"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.tm [318, 457, 84, 20]; text: "02:46:40"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - i [410, 463, 8, 8]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+        - span.sm [424, 457, 28.81, 20]; text: "main"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.lvl.error [554, 457, 70, 20]; text: "error"; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 11px/16px w600 rgb(28, 25, 23); padding: 0px 8px; layout: flex row gap normal
+        - span.kind [632, 454.5, 86.61, 20]; text: "tool_result"; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 1px 6px
+        - span.sm [790, 457, 592, 20]; text: "mcp__kanban__ticket: is_error · ValidationError: 25 validation errors for TicketInput"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div [280, 481, 1112, 188]; bg: rgb(255, 253, 248); padding: 10px 12px
+        - span [294, 491, 66.61, 22]; text: "Agent"; font: Be Vietnam Pro 12px/18px w400 rgb(28, 25, 23)
+          - b.mono [331.8, 492, 28.81, 16]; text: "main"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+        - span [376.61, 491, 164.7, 22]; text: "Tool"; font: Be Vietnam Pro 12px/18px w400 rgb(28, 25, 23)
+          - b.mono [404.5, 492, 136.81, 16]; text: "mcp__kanban__ticket"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+        - span [557.31, 491, 174.69, 22]; text: "tool_use_id"; font: Be Vietnam Pro 12px/18px w400 rgb(28, 25, 23)
+          - b.mono [631.19, 492, 100.81, 16]; text: "toolu_01Xq…9fE"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+        - span [748, 491, 305.91, 22]; text: "Lý do level"; font: Be Vietnam Pro 12px/18px w400 rgb(28, 25, 23)
+          - b [812.5, 492, 241.41, 15]; text: "error: is_error của tool không phải Bash"; font: Be Vietnam Pro 12px/18px w700 rgb(28, 25, 23)
+        - span.fchip.add [1300.25, 491, 77.75, 22]; text: "Sao chép"; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 8px; font: Be Vietnam Pro 12px/16px w500 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
+        - div.xbox [294, 521, 1084, 112]; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 8px; padding: 8px 22px 8px 10px
+          - div [305, 530, 1050, 18]; text: "mcp__kanban__ticket: is_error · ValidationError: 25 validation errors for TicketInput"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 548, 1050, 18]; text: "acceptance_criteria.0.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 566, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 584, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 602, 1050, 18]; text: "acceptance_criteria.1.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 620, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 638, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 656, 1050, 18]; text: "acceptance_criteria.2.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 674, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 692, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 710, 1050, 18]; text: "acceptance_criteria.3.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 728, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 746, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 764, 1050, 18]; text: "acceptance_criteria.4.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 782, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 800, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 818, 1050, 18]; text: "acceptance_criteria.5.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 836, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 854, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 872, 1050, 18]; text: "acceptance_criteria.6.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 890, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 908, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 926, 1050, 18]; text: "acceptance_criteria.7.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 944, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 962, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 980, 1050, 18]; text: "acceptance_criteria.8.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 998, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1016, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1034, 1050, 18]; text: "acceptance_criteria.9.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1052, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1070, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1088, 1050, 18]; text: "acceptance_criteria.10.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1106, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1124, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1142, 1050, 18]; text: "acceptance_criteria.11.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1160, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1178, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1196, 1050, 18]; text: "acceptance_criteria.12.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1214, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1232, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1250, 1050, 18]; text: "acceptance_criteria.13.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1268, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1286, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1304, 1050, 18]; text: "acceptance_criteria.14.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1322, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1340, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1358, 1050, 18]; text: "acceptance_criteria.15.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1376, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1394, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1412, 1050, 18]; text: "acceptance_criteria.16.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1430, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1448, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1466, 1050, 18]; text: "acceptance_criteria.17.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1484, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1502, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1520, 1050, 18]; text: "acceptance_criteria.18.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1538, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1556, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1574, 1050, 18]; text: "acceptance_criteria.19.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1592, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1610, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1628, 1050, 18]; text: "acceptance_criteria.20.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1646, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1664, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1682, 1050, 18]; text: "acceptance_criteria.21.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1700, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1718, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1736, 1050, 18]; text: "acceptance_criteria.22.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1754, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1772, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1790, 1050, 18]; text: "acceptance_criteria.23.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1808, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1826, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1844, 1050, 18]; text: "acceptance_criteria.24.text"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1862, 1050, 18]; text: "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div [305, 1880, 1050, 18]; text: "For further information visit https://errors.pydantic.dev/2.9/v/string_type"; font: JetBrains Mono 12px/18px w500 rgb(28, 25, 23)
+          - div.sbar [1365, 528, 10, 98]; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 9999px
+            - b [1364.5, 527.5, 11, 7.67]; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 9999px
+        - div.t-body-sm [294, 637, 1084, 20]; text: "5 200 ký tự · dòng 1–6 / 76 · cuộn trong khung này, trang không cuộn theo"; font: Be Vietnam Pro 12px/20px w400 rgb(28, 25, 23)
+      - div.lrow.warning [280, 669, 1112, 30]; bg: rgb(255, 243, 204); padding: 0px 8px; layout: grid cols 20px 84px 136px 70px 150px 596px rows 29px gap 8px
+        - span.mono [288, 673.5, 20, 20]; text: "▸"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.tm [316, 673.5, 84, 20]; text: "02:47:30"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - i [408, 679.5, 8, 8]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+        - span.sm [422, 673.5, 28.81, 20]; text: "main"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.lvl.warning [552, 673.5, 70, 20]; text: "warning"; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 11px/16px w600 rgb(28, 25, 23); padding: 0px 8px; layout: flex row gap normal
+        - span.kind [630, 671, 80, 20]; text: "permission"; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 1px 6px
+        - span.sm [788, 673.5, 596, 20]; text: "Permission rejected: Bash rm -rf target (người dùng từ chối)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.lrow.warning [280, 699, 1112, 30]; bg: rgb(255, 243, 204); padding: 0px 8px; layout: grid cols 20px 84px 136px 70px 150px 596px rows 29px gap 8px
+        - span.mono [288, 703.5, 20, 20]; text: "▸"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.tm [316, 703.5, 84, 20]; text: "02:51:10"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - i [408, 709.5, 8, 8]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+        - span.sm [422, 703.5, 115.2, 20]; text: "kk-tester-writer"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - span.lvl.warning [552, 703.5, 70, 20]; text: "warning"; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 11px/16px w600 rgb(28, 25, 23); padding: 0px 8px; layout: flex row gap normal
+        - span.kind [630, 701, 40.41, 20]; text: "hook"; bg: rgb(255, 253, 248); border: 1px solid rgb(28, 25, 23); radius: 6px; font: JetBrains Mono 11px/16px w500 rgb(28, 25, 23); padding: 1px 6px
+        - span.sm [788, 703.5, 596, 20]; text: "Stop · rust_lint.py · stderr 4 dòng, exit 1 · 9,8 s (không dừng lượt)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+      - div.sbar [1380, 361, 10, 379]; bg: rgb(243, 236, 224); border: 1px solid rgb(28, 25, 23); radius: 9999px
+        - b [1379.5, 368.03, 11, 11.3]; bg: rgb(255, 216, 107); border: 1px solid rgb(28, 25, 23); radius: 9999px
+      - div.t-body-sm [280, 746, 1112, 20]; text: "Bấm lại hàng để thu gọn · phím ↑ ↓ đổi hàng · Enter mở hoặc thu"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
+
+## Icons and stickers used (aria-label names)
+
+- action-filter
+- action-live
+- agent-test-runner
+- bulb
+- metric-cost
+- nav-doc
+- nav-download
+- nav-folder
+- nav-home
+- nav-settings
+
+## Where controls lead (href values)
+
+- Context.dc.html
+- Insights.dc.html
+- Live.dc.html
+- Loaded.dc.html
+- Overview.dc.html
+- Palette.dc.html
+- Projects.dc.html
+- Sessions.dc.html
+- Settings.dc.html
+- Usage.dc.html
+
+## Motion and hover
+- Hover: `.nb:hover` moves the element by translate(-1px,-1px) and grows the shadow to 5px 5px 0 #1C1917 (90ms, cubic-bezier(.2,.8,.2,1)); `.nav:hover` sets background var(--bg-muted); see `_shared.md`.
+- Icon animation classes (`nb-*`) present in this board's markup: nb-hand, nb-live1, nb-live2, nb-rays.
+- Reduced motion: transitions off under prefers-reduced-motion (see `_shared.md`).

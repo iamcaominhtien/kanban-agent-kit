@@ -28,7 +28,7 @@ fn main() -> ExitCode {
         let drawn = std::panic::catch_unwind(|| shot::draw(&cfg, route, false));
         return match drawn.unwrap_or_else(|p| Err(shot::panic_text(p.as_ref()))) {
             Ok(r) => {
-                for t in kit_app::widgets::record::texts(&r.elements) {
+                for t in kit_app::widgets::record::all_texts(&r.elements) {
                     println!("{t}");
                 }
                 ExitCode::SUCCESS
@@ -73,7 +73,8 @@ fn run_shot(cfg: &cli::Config, dir: &std::path::Path) -> ExitCode {
                 ))
             }
         };
-        if let Err(e) = shot::write(dir, route, &r) {
+        let name = cfg.scene.map(|s| s.name()).unwrap_or(route.name());
+        if let Err(e) = shot::write(dir, name, &r) {
             return fail(e);
         }
     }

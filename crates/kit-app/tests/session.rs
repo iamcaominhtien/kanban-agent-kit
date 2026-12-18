@@ -1,10 +1,10 @@
-//! The `Session` screen through the real binary. Every call is headless (`--dump-text`, `--shot`): a test
+//! The `SessionV2` screen (the Session page) on real data and on an empty folder, through the real binary. Every call is headless (`--dump-text`, `--shot`): a test
 //! must never open a window, so the helper refuses any argument list without one of those flags.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const NAME: &str = "Session";
+const NAME: &str = "SessionV2";
 
 fn app(args: &[&str]) -> Output {
     assert!(
@@ -36,28 +36,6 @@ fn fixture_projects() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../kit-usage/tests/fixtures/home/.claude/projects")
 }
 
-fn board_strings() -> Vec<String> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("design/strings")
-        .join(format!("{NAME}.json"));
-    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
-}
-
-#[test]
-fn session_has_every_board_string() {
-    let o = app(&["--sample", "--screen", NAME, "--dump-text"]);
-    assert_eq!(o.status.code(), Some(0));
-    let have: Vec<String> = lines(&o).iter().map(|l| l.to_lowercase()).collect();
-    let missing: Vec<String> = board_strings()
-        .into_iter()
-        .filter(|s| !have.contains(&s.to_lowercase()))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "board strings missing from --dump-text: {missing:?}"
-    );
-}
-
 #[test]
 fn session_writes_its_picture_layout_and_elements() {
     let dir = tempfile::tempdir().unwrap();
@@ -84,8 +62,8 @@ fn session_writes_its_picture_layout_and_elements() {
     .unwrap();
     assert_eq!(
         layout["cards"].as_array().unwrap().len(),
-        7,
-        "the board has 7 cards"
+        4,
+        "the board has 4 cards"
     );
 }
 
@@ -127,6 +105,11 @@ fn session_on_the_fixture_folder_draws_without_an_error() {
         "{t}"
     );
     assert!(!t.contains("Sample data"), "real data is not sample data");
+    // the range the board starts with belongs to the sample only
+    assert!(
+        !t.contains("khoảng 02:30"),
+        "no sample range on real data: {t}"
+    );
 }
 
 #[test]

@@ -589,7 +589,9 @@ pub fn handle(ctx: &HookCtx, input: &str) -> Option<String> {
             if !is_plain_dir(&dir) || !file.is_file() {
                 return None;
             }
-            if event == "PostToolUse" && v["tool_name"].as_str() != Some("Agent") {
+            // TaskStop ends a background agent without a SubagentStop (measured, KAK-40).
+            let tool = v["tool_name"].as_str();
+            if event == "PostToolUse" && tool != Some("Agent") && tool != Some("TaskStop") {
                 return None;
             }
             with_lock(&dir, || {
@@ -597,6 +599,17 @@ pub fn handle(ctx: &HookCtx, input: &str) -> Option<String> {
                 let before = slots.len();
                 let mut touched = false;
                 match event {
+                    "PostToolUse" if tool == Some("TaskStop") => {
+                        // Only a background agent that was stopped frees its slot; the id
+                        // is the agent id the spawn's Post bound.
+                        let resp = &v["tool_response"];
+                        if resp["task_type"].as_str() == Some("local_agent") {
+                            if let Some(a) = resp["task_id"].as_str() {
+                                slots.retain(|_, s| s.agent_id.as_deref() != Some(a));
+                                touched = slots.len() != before;
+                            }
+                        }
+                    }
                     "PostToolUse" => {
                         let Some(id) = v["tool_use_id"].as_str() else {
                             return;

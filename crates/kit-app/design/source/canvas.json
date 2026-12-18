@@ -121,6 +121,86 @@
    "h": 810,
    "title": "Dialogs: AI analysis",
    "is_interactive": true
+  },
+  "SessionV2.dc.html": {
+   "x": 0,
+   "y": 4000,
+   "w": 1440,
+   "h": 810,
+   "title": "Session detail v2 (new)",
+   "is_interactive": true
+  },
+  "Agent.dc.html": {
+   "x": 1520,
+   "y": 4000,
+   "w": 1440,
+   "h": 810,
+   "title": "Agent detail",
+   "is_interactive": true
+  },
+  "AgentIdle.dc.html": {
+   "x": 3040,
+   "y": 4000,
+   "w": 1440,
+   "h": 810,
+   "title": "Agent detail: running, no tool calls",
+   "is_interactive": true
+  },
+  "SessionNone.dc.html": {
+   "x": 0,
+   "y": 4930,
+   "w": 1440,
+   "h": 810,
+   "title": "Session v2: no subagents",
+   "is_interactive": true
+  },
+  "LogFiltered.dc.html": {
+   "x": 1520,
+   "y": 4930,
+   "w": 1440,
+   "h": 810,
+   "title": "Log: filtered",
+   "is_interactive": true
+  },
+  "LogExpanded.dc.html": {
+   "x": 3040,
+   "y": 4930,
+   "w": 1440,
+   "h": 810,
+   "title": "Log: error row expanded",
+   "is_interactive": true
+  },
+  "LogEmpty.dc.html": {
+   "x": 0,
+   "y": 5860,
+   "w": 1440,
+   "h": 810,
+   "title": "Log: no result",
+   "is_interactive": true
+  },
+  "LogDebug.dc.html": {
+   "x": 1520,
+   "y": 5860,
+   "w": 1440,
+   "h": 810,
+   "title": "Log: debug on",
+   "is_interactive": true
+  },
+  "LogLoading.dc.html": {
+   "x": 3040,
+   "y": 5860,
+   "w": 1440,
+   "h": 810,
+   "title": "Log: loading",
+   "is_interactive": true
+  },
+  "SessionV2Token.dc.html": {
+   "x": 0,
+   "y": 6790,
+   "w": 1440,
+   "h": 810,
+   "title": "Session detail v2: Token view",
+   "is_interactive": true
   }
  },
  "order": [
@@ -137,8 +217,26 @@
   "States.dc.html",
   "Palette.dc.html",
   "Turnoff.dc.html",
-  "AiRun.dc.html"
+  "AiRun.dc.html",
+  "SessionV2.dc.html",
+  "Agent.dc.html",
+  "AgentIdle.dc.html",
+  "SessionNone.dc.html",
+  "LogFiltered.dc.html",
+  "LogExpanded.dc.html",
+  "LogEmpty.dc.html",
+  "LogDebug.dc.html",
+  "LogLoading.dc.html",
+  "SessionV2Token.dc.html"
  ],
- "notes": {},
+ "notes": {
+  "v2title": {
+   "x": 0,
+   "y": 3700,
+   "text": "Session page v2 (KAK-44)",
+   "kind": "title1",
+   "maxW": 4400
+  }
+ },
  "designSystems": []
 }

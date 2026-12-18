@@ -3,7 +3,7 @@ name: Release
 # The merged commit of a pull request is the release: the pull request already
 # carries the new version and its section of CHANGELOG.md (see CONTRIBUTING.md
 # and tools/release.py). On every push to main, when the version in Cargo.toml has
-# no tag yet, this builds `kanban-kit` for Linux and macOS and publishes the GitHub
+# no tag yet, this builds `kanban-kit` and `kanban-kit-app` for Linux and macOS and publishes the GitHub
 # release `vX.Y.Z` (tagged on the pushed commit) with that section as notes.
 # The release stays a draft until every binary is attached, so a failed build
 # leaves no half release and no tag. Nothing is committed to main.
@@ -77,7 +77,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p kit-cli --target ${{ matrix.target }}
+      # the usage window is built with the CLI: both go in every archive (and so in the npm packages)
+      - run: cargo build --release --locked -p kit-cli -p kit-app --target ${{ matrix.target }}
       - name: Package and attach
         shell: bash
         env:
@@ -88,13 +89,16 @@ jobs:
           name="kanban-kit-v$VERSION-$TARGET"
           mkdir "$name"
           case "$TARGET" in
-            *windows*) bin=kanban-kit.exe ;;
-            *) bin=kanban-kit ;;
+            *windows*) bin=kanban-kit.exe; app=kanban-kit-app.exe ;;
+            *) bin=kanban-kit; app=kanban-kit-app ;;
           esac
-          cp "target/$TARGET/release/$bin" LICENSE README.md "$name/"
+          cp "target/$TARGET/release/$bin" "target/$TARGET/release/$app" LICENSE README.md "$name/"
           # the binary must report the version of the release
           if [ "$TARGET" != "x86_64-apple-darwin" ] || [ "$(uname -m)" = "x86_64" ]; then
             test "$("$name/$bin" --version | tr -d '\r')" = "kanban-kit $VERSION"
+            # the window binary must start here (no window opens; see tools/app_smoke.py)
+            case "$TARGET" in *windows*) py=python ;; *) py=python3 ;; esac
+            "$py" tools/app_smoke.py "$name/$app"
           fi
           case "$TARGET" in
             *windows*)

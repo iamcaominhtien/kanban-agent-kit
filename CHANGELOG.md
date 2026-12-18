@@ -4,30 +4,31 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
-## [0.28.0] - 2026-12-18
-
-### Added
-
-- **app:** Show the session name in the Sessions table ([#40](https://github.com/iamcaominhtien/kanban-agent-kit/pull/40))
-
-  The Sessions screen of the usage app shows the name of each session, with its id under it. `kanban-kit usage sessions --json` has a new `title` key. The first start after the update reads the transcripts again, because the saved index has a new version.
-
 ## [0.27.0] - 2026-12-18
 
 ### Added
 
 - **app:** Session page v2, Agent page and event log ([#39](https://github.com/iamcaominhtien/kanban-agent-kit/pull/39))
-- **app:** Show the session name in the Sessions table ([#40](https://github.com/iamcaominhtien/kanban-agent-kit/pull/40))
 
-  The Sessions screen of the usage app shows the name of each session, with its id under it. `kanban-kit usage sessions --json` has a new `title` key. The first start after the update reads the transcripts again, because the saved index has a new version.
+  The usage app has a new Session page: an agent timeline (idle gaps compressed, Time and Token scales, drag to select a range), a Tools used card, and a searchable event log with error, warning, info and debug levels. Click an agent to open its own page. A 30 MB session with 26 subagents opens in about 0.4 s and the window never freezes while it reads.
 
-## [0.25.1] - 2026-12-16
+
+### Fixed
+
+- Count a skill or agent loaded once as zero and free agent slots on TaskStop ([#38](https://github.com/iamcaominhtien/kanban-agent-kit/pull/38))
+
+## [0.26.0] - 2026-12-16
+
+### Added
+
+- **release:** Ship kanban-kit-app in the npm package ([#37](https://github.com/iamcaominhtien/kanban-agent-kit/pull/37))
+
+  `npm i -g kanban-kit` now installs the usage monitor too: `kanban-kit app` opens its window. The GitHub release archives hold both `kanban-kit` and `kanban-kit-app`.
+
 
 ### Fixed
 
 - **agents:** Close the gaps in kk-ship fast mode ([#36](https://github.com/iamcaominhtien/kanban-agent-kit/pull/36))
-
-  Fixes gaps in the kk-ship fast mode: the final check now covers every case and edge check, your own scenarios become cases, and the switch back to the normal loop says which steps run again.
 
 ## [0.25.0] - 2026-12-16
 

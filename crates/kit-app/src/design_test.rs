@@ -336,10 +336,58 @@ fn sample_config() -> Config {
     }
 }
 
+/// The route and the board state a board name stands for (`LogDebug` is the Session route in a state).
+fn resolve(name: &str) -> (Route, Config) {
+    let mut cfg = sample_config();
+    if let Some(sc) = crate::screens::sess2::Scene::from_name(name) {
+        cfg.scene = Some(sc);
+        return (sc.route(), cfg);
+    }
+    (
+        Route::from_name(name).unwrap_or_else(|| panic!("unknown screen {name}")),
+        cfg,
+    )
+}
+
+/// The element match of screen `name` against its board (for a report; `assert_matches_board` fails on it).
+pub fn report_for(name: &str) -> Report {
+    let (route, cfg) = resolve(name);
+    let drawn = crate::shot::draw(&cfg, route, false).expect("the screen draws");
+    let board = load_board(name);
+    let mut r = match_elements(&board, &drawn.elements);
+    // for each board element that did not match: the app element nearest to it, and how they differ
+    let missing: std::collections::BTreeSet<String> = r.unmatched.iter().cloned().collect();
+    let mut hints = Vec::new();
+    for b in &board {
+        let d = describe(b);
+        if !missing.contains(&d) {
+            continue;
+        }
+        let dist = |a: &Element| {
+            (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs() + (a.h - b.h).abs()
+        };
+        let near = drawn
+            .elements
+            .iter()
+            .filter(|a| b.text.is_none() || a.text.is_some())
+            .min_by(|x, y| dist(x).partial_cmp(&dist(y)).unwrap());
+        let hint = match near {
+            Some(a) => format!(
+                "{d} | board fill {:?} border {} radius {} font {:?} {} {} | nearest {} {:?} at ({:.0}, {:.0}) {:.0}x{:.0} fill {:?} border {} radius {} font {:?} {} {}",
+                b.fill, b.border, b.radius, b.font, b.size, b.weight, a.kind, a.text.as_deref().or(a.name.as_deref()), a.x, a.y, a.w, a.h, a.fill, a.border, a.radius, a.font, a.size, a.weight
+            ),
+            None => format!("{d} | no app element"),
+        };
+        hints.push(hint);
+    }
+    r.unmatched = hints;
+    r
+}
+
 /// Draw screen `name` with the sample data and require at least 95 per cent of the board's elements.
 pub fn assert_matches_board(name: &str) {
-    let route = Route::from_name(name).unwrap_or_else(|| panic!("unknown screen {name}"));
-    let drawn = crate::shot::draw(&sample_config(), route, false).expect("the screen draws");
+    let (route, cfg) = resolve(name);
+    let drawn = crate::shot::draw(&cfg, route, false).expect("the screen draws");
     assert_report(
         name,
         &match_elements(&load_board(name), &drawn.elements),
@@ -436,8 +484,8 @@ pub fn assert_draws_every_visual_in(name: &str, drawn: &[Element]) {
 }
 
 pub fn assert_draws_every_visual(name: &str) {
-    let route = Route::from_name(name).unwrap_or_else(|| panic!("unknown screen {name}"));
-    let drawn = crate::shot::draw(&sample_config(), route, false).expect("the screen draws");
+    let (route, cfg) = resolve(name);
+    let drawn = crate::shot::draw(&cfg, route, false).expect("the screen draws");
     assert_draws_every_visual_in(name, &drawn.elements);
 }
 
