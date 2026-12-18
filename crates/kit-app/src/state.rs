@@ -195,6 +195,8 @@ pub struct State {
     pub data: Data,
     /// The project whose configuration Loaded shows and Turn off changes.
     pub project_dir: PathBuf,
+    /// True in the real window: the first read of the transcripts runs on its own thread, with a popup.
+    pub startup_read: bool,
     /// The home folder the app's own files live under (`<home>/.claude/kanban-kit`); `None` means
     /// the user's own (`HOME`). A test sets a sandbox here.
     pub home: Option<PathBuf>,
@@ -215,6 +217,7 @@ impl State {
             settings: Settings::default(),
             data,
             project_dir,
+            startup_read: false,
             home: None,
             settings_problem: None,
         }

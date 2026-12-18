@@ -96,6 +96,12 @@ pub fn load_from(src: &Sources) -> Data {
             ..Default::default()
         },
     };
+    if idx.files.is_empty() {
+        // the first read of the window already built an index: start from it
+        if let Some(warm) = crate::startup::warm_index(&src.projects) {
+            idx = warm;
+        }
+    }
     if src.projects.is_dir() {
         if let Ok(stats) = idx.refresh(&src.projects) {
             if let Some(p) = &src.index {
