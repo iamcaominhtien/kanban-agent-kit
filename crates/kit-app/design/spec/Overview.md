@@ -43,7 +43,7 @@
     - icon "sun" [451.67, 118, 44, 44]
     - div.t-body [258, 171, 321.8, 24]; text: "Tuần này, 8 đến 14 thg 12 · 6 dự án · 112 phiên"; font: Be Vietnam Pro 15px/24px w400 rgb(28, 25, 23)
     - summary [1275.48, 118, 138.52, 36]; text: "Dự án: Tất cả"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px; layout: flex row gap 8px
-      - icon "" [1386, 130, 12, 12]
+      - icon "action-chevron" [1386, 130, 12, 12]
     - a.card.tile [258, 211, 570, 291.75]; link -> Usage.dc.html; bg: rgb(255, 216, 107); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px; padding: 16px 20px; layout: flex column gap normal
       - span.num [280, 226, 193.13, 39]; text: "24.6M tokens"; font: Space Grotesk 30px/34px w700 rgb(28, 25, 23) ls -0.3px
       - span [280, 269, 89.08, 20]; text: "ít (dưới 3M)"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23)
@@ -116,6 +116,7 @@
 ## Icons and stickers used (aria-label names)
 
 - 89 percent
+- action-chevron
 - action-live
 - agent-advisor
 - agent-explorer

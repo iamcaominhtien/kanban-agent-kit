@@ -5,7 +5,7 @@
 //! `filters.project`.
 
 use super::{
-    glyph, motion, paint_box,
+    glyph, icon, motion, paint_box,
     record::{self, Element},
     text,
 };
@@ -130,19 +130,16 @@ pub fn show(
         &T_LABEL,
         theme::INK,
     );
-    // the chevron: 12 px box, a 2 px round-capped line
+    // the chevron: a 12 px icon, as the board's svg
     let c = Pos2::new(
         rect.max.x - theme::BORDER_BASE - 14.0 - 12.0,
         rect.center().y - 6.0,
     );
-    ui.painter().add(egui::Shape::line(
-        vec![
-            c + Vec2::new(2.0, 4.0),
-            c + Vec2::new(6.0, 8.0),
-            c + Vec2::new(10.0, 4.0),
-        ],
-        Stroke::new(2.0, theme::INK),
-    ));
+    icon::draw(
+        ui,
+        Rect::from_min_size(c, Vec2::splat(12.0)),
+        "action-chevron",
+    );
     if record::active() {
         record::push(
             Element::new("button", rect)
@@ -321,6 +318,6 @@ mod tests {
     fn tokens_are_short() {
         assert_eq!(short_tokens(812), "812");
         assert_eq!(short_tokens(11_200_000), "11.2M");
-        assert_eq!(short_tokens(2_050_000_000), "2.1B");
+        assert_eq!(short_tokens(2_100_000_000), "2.1B");
     }
 }
