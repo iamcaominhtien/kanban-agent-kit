@@ -140,6 +140,15 @@ fn projects_root(src: &Source) -> Option<PathBuf> {
 
 /// Opens the saved index of `src` and refreshes it; an error sentence when that fails.
 pub fn open_index(src: &Source) -> Result<Index, String> {
+    open_index_with(src, None)
+}
+
+/// `open_index` that reports its progress. Without a `progress`, the index the first read of the
+/// window built (`startup::warm_index`) is taken when there is one, and only new bytes are read.
+pub fn open_index_with(
+    src: &Source,
+    progress: Option<&kit_usage::index::RefreshProgress>,
+) -> Result<Index, String> {
     let Some(root) = projects_root(src) else {
         return Ok(Index::default());
     };
@@ -148,6 +157,12 @@ pub fn open_index(src: &Source) -> Result<Index, String> {
         ..Default::default()
     };
     let mut idx = fresh();
+    if progress.is_none() {
+        if let Some(mut warm) = crate::startup::warm_index(&root) {
+            warm.refresh(&root).map_err(|e| io_text(&e))?;
+            return Ok(warm);
+        }
+    }
     if !src.no_index {
         if let Some(path) = src.index.clone().or_else(|| default_index_path(&root)) {
             match kit_usage::index::inspect(&path) {
@@ -189,7 +204,7 @@ pub fn open_index(src: &Source) -> Result<Index, String> {
         // nothing to read: the history an index kept (if it names this folder) still counts
         return Ok(idx);
     }
-    idx.refresh(&root).map_err(|e| io_text(&e))?;
+    idx.refresh_with(&root, progress).map_err(|e| io_text(&e))?;
     Ok(idx)
 }
 

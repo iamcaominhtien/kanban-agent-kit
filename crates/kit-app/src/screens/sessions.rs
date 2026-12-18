@@ -535,6 +535,12 @@ pub fn load_real(data: &crate::state::Data) -> Loaded {
         }
         _ => Index::default(),
     };
+    if idx.files.is_empty() {
+        // the first read of the window already built an index: start from it
+        if let Some(warm) = crate::startup::warm_index(&root) {
+            idx = warm;
+        }
+    }
     idx.version = INDEX_VERSION;
     let mut error = None;
     let mut unreadable = 0;

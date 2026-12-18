@@ -24,6 +24,7 @@ mod icons_table;
 pub mod sample;
 pub mod screens;
 pub mod shot;
+pub mod startup;
 pub mod state;
 pub mod store;
 pub mod theme;

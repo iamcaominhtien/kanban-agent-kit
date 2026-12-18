@@ -9,35 +9,25 @@ pull requests (see CONTRIBUTING.md).
 ### Added
 
 - **app:** Show a progress popup while the first read of a big folder runs ([#41](https://github.com/iamcaominhtien/kanban-agent-kit/pull/41))
-- **app:** Add a project filter to Usage and Overview ([#42](https://github.com/iamcaominhtien/kanban-agent-kit/pull/42))
 
-  Usage and Overview have a project filter: choose one project to see its tokens, cost, models and agents, or all of them. The Project and Session buttons are gone from Usage.
+  The window no longer freezes on the first start with a big history of sessions: it shows a progress popup while it reads the transcripts.
 
 ## [0.27.0] - 2026-12-18
 
 ### Added
 
 - **app:** Session page v2, Agent page and event log ([#39](https://github.com/iamcaominhtien/kanban-agent-kit/pull/39))
+- **app:** Show a progress popup while the first read of a big folder runs ([#41](https://github.com/iamcaominhtien/kanban-agent-kit/pull/41))
 
-  The usage app has a new Session page: an agent timeline (idle gaps compressed, Time and Token scales, drag to select a range), a Tools used card, and a searchable event log with error, warning, info and debug levels. Click an agent to open its own page. A 30 MB session with 26 subagents opens in about 0.4 s and the window never freezes while it reads.
+  The window no longer freezes on the first start with a big history of sessions: it shows a progress popup while it reads the transcripts.
 
-
-### Fixed
-
-- Count a skill or agent loaded once as zero and free agent slots on TaskStop ([#38](https://github.com/iamcaominhtien/kanban-agent-kit/pull/38))
-
-## [0.26.0] - 2026-12-16
-
-### Added
-
-- **release:** Ship kanban-kit-app in the npm package ([#37](https://github.com/iamcaominhtien/kanban-agent-kit/pull/37))
-
-  `npm i -g kanban-kit` now installs the usage monitor too: `kanban-kit app` opens its window. The GitHub release archives hold both `kanban-kit` and `kanban-kit-app`.
-
+## [0.25.1] - 2026-12-16
 
 ### Fixed
 
 - **agents:** Close the gaps in kk-ship fast mode ([#36](https://github.com/iamcaominhtien/kanban-agent-kit/pull/36))
+
+  Fixes gaps in the kk-ship fast mode: the final check now covers every case and edge check, your own scenarios become cases, and the switch back to the normal loop says which steps run again.
 
 ## [0.25.0] - 2026-12-16
 

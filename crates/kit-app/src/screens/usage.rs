@@ -4,7 +4,7 @@
 //! (`design/spec/Usage.md`): the page starts at the content origin + 24 px, a 12-column grid with
 //! 16 px gaps, rows of 1.25fr and 1fr.
 
-mod data;
+pub mod data;
 
 use crate::sample::usage::{Data, Day, Family, Row};
 use crate::state::{Route, State};
