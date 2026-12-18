@@ -216,21 +216,84 @@ fn usage_control_day_brings_the_chart_back() {
 }
 
 #[test]
-fn usage_control_project_goes_to_projects() {
+fn usage_control_has_no_project_or_session_button() {
     let mut h = harness(&sample_cfg());
     let list = frame(&mut h);
-    click(&mut h, cell_center(&list, "Project"));
-    h.run_steps(3);
-    assert_eq!(h.state().state.route, Route::Projects);
+    for gone in ["Project", "Session"] {
+        assert!(
+            !list
+                .iter()
+                .any(|e| e.kind == "tab" && e.text.as_deref() == Some(gone)),
+            "the {gone} button is gone: the project filter and the Sessions screen replace it"
+        );
+    }
+    for left in ["Agent", "Model", "Day"] {
+        cell_center(&list, left);
+    }
+}
+
+/// The element of the recorded list with this kind and text.
+fn find_text<'a>(list: &'a [Element], kind: &str, text: &str) -> &'a Element {
+    list.iter()
+        .find(|e| e.kind == kind && e.text.as_deref() == Some(text))
+        .unwrap_or_else(|| panic!("no {kind} {text:?} on the screen"))
+}
+
+/// True when some recorded text starts with `prefix`.
+fn has_text_starting(list: &[Element], prefix: &str) -> bool {
+    list.iter()
+        .any(|e| e.text.as_deref().is_some_and(|t| t.starts_with(prefix)))
 }
 
 #[test]
-fn usage_control_session_goes_to_sessions() {
+fn usage_project_filter_narrows_every_number_and_all_brings_them_back() {
     let mut h = harness(&sample_cfg());
     let list = frame(&mut h);
-    click(&mut h, cell_center(&list, "Session"));
-    h.run_steps(3);
-    assert_eq!(h.state().state.route, Route::Sessions);
+    assert!(has_text_starting(&list, "24.6M tokens"));
+    let button = find_text(&list, "button", "Dự án: Tất cả");
+    click(
+        &mut h,
+        egui::pos2(button.x + button.w / 2.0, button.y + button.h / 2.0),
+    );
+    // the menu lists "all" and the five projects, each with its tokens
+    let list = frame(&mut h);
+    for name in [
+        "Tất cả dự án",
+        "kanban-agent-kit",
+        "api-gateway",
+        "ml-notebooks",
+        "docs-site",
+        "infra-terraform",
+    ] {
+        find_text(&list, "menuitem", name);
+    }
+    let item = find_text(&list, "menuitem", "kanban-agent-kit");
+    click(
+        &mut h,
+        egui::pos2(item.x + item.w / 2.0, item.y + item.h / 2.0),
+    );
+    assert_eq!(
+        h.state().state.filters.project.as_deref(),
+        Some("kanban-agent-kit")
+    );
+    let list = frame(&mut h);
+    assert!(
+        has_text_starting(&list, "11.2M tokens"),
+        "the total is the project's"
+    );
+    let button = find_text(&list, "button", "Dự án: kanban-agent-kit");
+    // the menu closed on the choice: no item is left
+    assert!(!list.iter().any(|e| e.kind == "menuitem"));
+    click(
+        &mut h,
+        egui::pos2(button.x + button.w / 2.0, button.y + button.h / 2.0),
+    );
+    let list = frame(&mut h);
+    let all = find_text(&list, "menuitem", "Tất cả dự án");
+    click(&mut h, egui::pos2(all.x + all.w / 2.0, all.y + all.h / 2.0));
+    assert_eq!(h.state().state.filters.project, None);
+    let list = frame(&mut h);
+    assert!(has_text_starting(&list, "24.6M tokens"));
 }
 
 #[test]

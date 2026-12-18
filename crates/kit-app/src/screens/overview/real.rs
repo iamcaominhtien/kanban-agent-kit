@@ -25,6 +25,8 @@ pub struct Sources {
     pub items: Option<Vec<kit_core::Item>>,
     /// Whether the sessions of the sandbox folder count in the numbers.
     pub include_sandbox: bool,
+    /// The project the week is narrowed to; None counts every project.
+    pub project: Option<String>,
     /// Seconds since the epoch.
     pub now: i64,
 }
@@ -76,6 +78,7 @@ impl Sources {
                 .map(|h| h.join(".claude/kanban-kit/start-context-runs.json")),
             items,
             include_sandbox: st.filters.show_sandbox,
+            project: st.filters.project.clone(),
             now: timeutil::now_secs(),
         }
     }
@@ -162,6 +165,25 @@ fn agent_icon(kind: &str) -> &'static str {
 /// The overview's data from an index.
 pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
     let now = timeutil::iso(src.now);
+    // the filter items always list every project; the numbers follow the project chosen
+    let items = crate::screens::usage::project_list(idx, &now, src.include_sandbox);
+    let narrowed;
+    let idx = match &src.project {
+        Some(p) => {
+            narrowed = crate::screens::usage::narrow_to_project(idx, p);
+            &narrowed
+        }
+        None => idx,
+    };
+    Data {
+        items,
+        ..week_of_index(idx, src, &now)
+    }
+}
+
+/// The week of the (already narrowed) index; `items` is left empty for `week_from_index` to fill.
+fn week_of_index(idx: &Index, src: &Sources, now: &str) -> Data {
+    let now = now.to_string();
     let rows: Vec<_> = report::sessions(idx, &now, 120)
         .into_iter()
         .filter(|r| src.include_sandbox || !r.sandbox)
@@ -368,5 +390,6 @@ pub fn week_from_index(idx: &Index, src: &Sources) -> Data {
         agents,
         context,
         unused,
+        items: Vec::new(),
     }
 }

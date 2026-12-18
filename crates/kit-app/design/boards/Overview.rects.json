@@ -321,6 +321,26 @@
    "font": "\"Be Vietnam Pro\" 15px/24px 400 rgb(28, 25, 23)"
   },
   {
+   "label": "summary",
+   "x": 1275.48,
+   "y": 118,
+   "w": 138.52,
+   "h": 36,
+   "text": "Dự án: Tất cả",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon action-chevron",
+   "x": 1386,
+   "y": 130,
+   "w": 12,
+   "h": 12
+  },
+  {
    "label": "a.card.tile -> Usage.dc.html",
    "x": 258,
    "y": 211,

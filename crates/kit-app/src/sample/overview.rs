@@ -104,6 +104,48 @@ pub struct Data {
     pub context: Option<Context>,
     /// Loaded items that are not used; None when the config items could not be read.
     pub unused: Option<Unused>,
+    /// Every project with usage and its tokens, largest first: the items of the project filter.
+    /// Always the whole history, even when the numbers above are narrowed to one project.
+    pub items: Vec<(String, u64)>,
+}
+
+impl Data {
+    /// The week narrowed to the project `name` by its share of the tokens: the fake data has no
+    /// per-project history, so the totals and the bars are scaled. An unknown name gives the
+    /// empty state.
+    pub fn for_project(&self, name: &str) -> Data {
+        let all: u64 = self.items.iter().map(|i| i.1).sum();
+        let Some(&(_, tokens)) = self.items.iter().find(|(n, _)| n == name) else {
+            return Data {
+                empty: true,
+                items: self.items.clone(),
+                ..Default::default()
+            };
+        };
+        let f = tokens as f64 / all.max(1) as f64;
+        let scale = |n: u64| (n as f64 * f).round() as u64;
+        Data {
+            projects: 1,
+            sessions: ((self.sessions as f64 * f).round() as usize).max(1),
+            total_tokens: scale(self.total_tokens),
+            cost: self.cost.as_ref().map(|c| match c {
+                Cost::Usd { usd, estimated } => Cost::Usd {
+                    usd: usd * f,
+                    estimated: *estimated,
+                },
+                other => other.clone(),
+            }),
+            days: self
+                .days
+                .iter()
+                .map(|d| Day {
+                    tokens: scale(d.tokens),
+                    ..d.clone()
+                })
+                .collect(),
+            ..self.clone()
+        }
+    }
 }
 
 /// The tokens a bar needs for its height, as the board draws them: heights 43, 33, 60, 29, 50, 15
@@ -163,6 +205,7 @@ pub fn sample() -> Data {
             count: 9,
             tokens: 6_900,
         }),
+        items: super::usage::data().projects,
     }
 }
 

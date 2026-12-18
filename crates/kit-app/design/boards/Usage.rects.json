@@ -312,33 +312,35 @@
    "font": "\"Be Vietnam Pro\" 15px/24px 400 rgb(28, 25, 23)"
   },
   {
-   "label": "div.seg",
-   "x": 1060.23,
+   "label": "summary",
+   "x": 1066.95,
    "y": 118,
-   "w": 353.77,
+   "w": 138.52,
+   "h": 36,
+   "text": "Dự án: Tất cả",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon action-chevron",
+   "x": 1177.47,
+   "y": 130,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "label": "div.seg",
+   "x": 1217.47,
+   "y": 118,
+   "w": 196.53,
    "h": 36,
    "bg": "rgb(255, 253, 248)",
    "border": "2px rgb(28, 25, 23)",
    "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
    "radius": "12px"
-  },
-  {
-   "label": "a -> Projects.dc.html",
-   "x": 1062.23,
-   "y": 120,
-   "w": 77.31,
-   "h": 32,
-   "text": "Project",
-   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
-  },
-  {
-   "label": "a -> Sessions.dc.html",
-   "x": 1139.55,
-   "y": 120,
-   "w": 79.92,
-   "h": 32,
-   "text": "Session",
-   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
   },
   {
    "label": "span",

@@ -12,7 +12,7 @@ use crate::theme::{self, Face, TextStyle};
 use crate::widgets::statecard::{self, Kind, Spec};
 use crate::widgets::{
     card::Card,
-    chips, header, motion, paint_box,
+    chips, header, motion, paint_box, projectfilter,
     record::{self, Element},
     row, table, text, tooltip,
 };
@@ -20,8 +20,8 @@ use egui::{epaint::StrokeKind, Align2, Color32, CornerRadius, Id, Pos2, Rect, Se
 use std::sync::Arc;
 
 pub use data::{
-    default_index_path, epoch_of, from_index, iso_of, load, now_iso, open_index, weekday_label,
-    Loader, Source, PANIC_ON, RUNNING_WINDOW_S,
+    default_index_path, epoch_of, from_index, from_index_for, iso_of, load, narrow_to_project,
+    now_iso, open_index, project_list, weekday_label, Loader, Source, PANIC_ON, RUNNING_WINDOW_S,
 };
 
 /// `nb-up .7s cubic-bezier(.2,.8,.2,1)` with `animation-delay` 0.05 s more for each bar.
@@ -50,15 +50,16 @@ impl View {
     /// Index of this view's label in `GROUP_LABELS`.
     fn cell(self) -> usize {
         match self {
-            View::Agent => 2,
-            View::Model => 3,
-            View::Day => 4,
+            View::Agent => 0,
+            View::Model => 1,
+            View::Day => 2,
         }
     }
 }
 
-/// Labels of the group-by switch; the first two open other screens, the rest set the view.
-pub const GROUP_LABELS: [&str; 5] = ["Project", "Session", "Agent", "Model", "Day"];
+/// Labels of the group-by switch; each sets the view. Project and Session are not here: the
+/// project filter narrows the page to one project, and Sessions has its own screen.
+pub const GROUP_LABELS: [&str; 3] = ["Agent", "Model", "Day"];
 
 /// How long real data is used before the transcripts are read again.
 pub const REFRESH_SECONDS: f64 = 60.0;
@@ -262,6 +263,8 @@ struct Live {
     at: f64,
     /// The sandbox filter the numbers were folded with.
     sandbox: bool,
+    /// The project the numbers were narrowed to; None for every project.
+    project: Option<String>,
     /// The loader that holds the index in memory.
     loader: Arc<std::sync::Mutex<Loader>>,
     /// The result of a refresh on another thread, until the next frame takes it.
@@ -278,7 +281,10 @@ struct Live {
 fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     use std::sync::atomic::Ordering;
     if let Some(s) = &st.data.sample {
-        return Arc::new(s.usage.clone());
+        return Arc::new(match &st.filters.project {
+            Some(p) => s.usage.for_project(p),
+            None => s.usage.clone(),
+        });
     }
     let key: DataKey = (
         st.data.projects.clone(),
@@ -286,6 +292,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
         st.data.no_index,
     );
     let sandbox = st.filters.show_sandbox;
+    let project = st.filters.project.clone();
     let id = Id::unique("usage-data");
     let now = ui.input(|i| i.time);
     let ctx = ui.ctx().clone();
@@ -307,6 +314,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
                 data,
                 at: now,
                 sandbox,
+                project: None,
                 loader: Arc::new(std::sync::Mutex::new(loader)),
                 pending: Default::default(),
                 busy: Default::default(),
@@ -341,7 +349,7 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
             c.request_repaint();
         });
     }
-    if live.sandbox != sandbox {
+    if live.sandbox != sandbox || live.project != project {
         // a filter, not a new read: fold the index the loader already holds again (when a
         // refresh holds the loader, the next frame does it)
         let lock = match live.loader.try_lock() {
@@ -352,10 +360,12 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
         };
         if let Some(mut l) = lock {
             l.set_sandbox(sandbox);
+            l.set_project(project.clone());
             if let Some(d) = l.rebuild() {
                 live.data = Arc::new(d);
             }
             live.sandbox = sandbox;
+            live.project = project;
         }
     }
     // wake up for the next refresh even when nothing else redraws the window
@@ -486,7 +496,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     header::draw(ui, o, Route::Usage.title(), None);
     if data.is_empty() {
         empty(ui, o, &empty_spec(&data, st.data.projects.as_deref()));
-        group_switch(ui, st, o.y, right);
+        group_switch(ui, st, o.y, right, &data);
         return;
     }
     text::left(
@@ -496,7 +506,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
         &theme::T_BODY,
         theme::INK,
     );
-    group_switch(ui, st, o.y, right);
+    group_switch(ui, st, o.y, right, &data);
 
     // the 12-column grid
     let col = (width - 11.0 * GAP) / 12.0;
@@ -556,8 +566,8 @@ fn clipped(ui: &mut Ui, card: Rect, f: impl FnOnce(&mut Ui)) {
     ui.set_clip_rect(old);
 }
 
-/// The group-by switch at the top right, with its five labels.
-fn group_switch(ui: &mut Ui, st: &mut State, y: f32, right: f32) {
+/// The group-by switch at the top right, with the project filter to its left.
+fn group_switch(ui: &mut Ui, st: &mut State, y: f32, right: f32, data: &Data) {
     let total: f32 = GROUP_LABELS
         .iter()
         .map(|l| 28.0 + text::width(ui, l, &theme::T_SEG))
@@ -592,12 +602,22 @@ fn group_switch(ui: &mut Ui, st: &mut State, y: f32, right: f32) {
         x += w + theme::BORDER_BASE;
     }
     match clicked {
-        Some(0) => st.go(Route::Projects),
-        Some(1) => st.go(Route::Sessions),
-        Some(2) => set_view(ui.ctx(), View::Agent),
-        Some(3) => set_view(ui.ctx(), View::Model),
-        Some(4) => set_view(ui.ctx(), View::Day),
+        Some(0) => set_view(ui.ctx(), View::Agent),
+        Some(1) => set_view(ui.ctx(), View::Model),
+        Some(2) => set_view(ui.ctx(), View::Day),
         _ => {}
+    }
+    if let Some(choice) = projectfilter::show(
+        ui,
+        "usage",
+        pos.x - projectfilter::GAP,
+        y,
+        st.filters.project.as_deref(),
+        &data.projects,
+        true,
+        "Lọc áp dụng cho mọi thẻ và biểu đồ trên trang này.",
+    ) {
+        st.filters.project = choice;
     }
 }
 

@@ -3,6 +3,10 @@
 /// Every icon and sticker file, by name, with its bytes.
 pub const TABLE: &[(&str, &[u8])] = &[
     (
+        "action-chevron",
+        include_bytes!("../assets/icons/action-chevron.svg"),
+    ),
+    (
         "action-compare",
         include_bytes!("../assets/icons/action-compare.svg"),
     ),

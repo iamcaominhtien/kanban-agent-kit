@@ -377,6 +377,8 @@ struct Loader {
     started: f64,
     /// True while a read runs on another thread.
     reading: bool,
+    /// The project the last read was narrowed to; a change of the filter reads again.
+    project: Option<String>,
 }
 
 /// The data of this frame: the fixtures under `--sample`, else what `kit-usage` reads. The first
@@ -385,7 +387,10 @@ struct Loader {
 /// one is in.
 fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
     if let Some(s) = &st.data.sample {
-        return Arc::new(s.overview.clone());
+        return Arc::new(match &st.filters.project {
+            Some(p) => s.overview.for_project(p),
+            None => s.overview.clone(),
+        });
     }
     let id = Id::unique("overview-loader");
     let now = ui.input(|i| i.time);
@@ -394,11 +399,16 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
             .clone()
     });
     let mut l = shared.lock().unwrap_or_else(|e| e.into_inner());
+    // a new project filter reads again at once (the numbers on screen are of another project)
+    if l.data.is_some() && l.project != st.filters.project {
+        l.data = None;
+    }
     match l.data.clone() {
         None => {
             let data = Arc::new(real::load(st));
             l.data = Some(data.clone());
             l.started = now;
+            l.project = st.filters.project.clone();
             data
         }
         Some(data) => {
@@ -423,7 +433,21 @@ fn data_for(ui: &Ui, st: &State) -> Arc<Data> {
 pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     set_warning_percent(ui.ctx(), st.settings.warning_percent);
     let data = data_for(ui, st);
-    if let Some(to) = draw(ui, &data, content) {
+    let to = draw(ui, &data, content);
+    // the project filter, at the top right of the header; its menu covers the cards under it
+    if let Some(choice) = crate::widgets::projectfilter::show(
+        ui,
+        "overview",
+        content.max.x - PAD,
+        content.min.y + 24.0,
+        st.filters.project.as_deref(),
+        &data.items,
+        true,
+        "Lọc áp dụng cho mọi thẻ và biểu đồ trên trang này.",
+    ) {
+        st.filters.project = choice;
+    }
+    if let Some(to) = to {
         st.go(to);
     }
 }
