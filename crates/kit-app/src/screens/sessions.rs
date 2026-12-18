@@ -1368,7 +1368,7 @@ fn draw_row(
     };
     let mut opened = None;
     // name over id: the name (or "Chưa đặt tên") on top, the id under it as a mono link
-    let name_w = cols[0].width - 14.0;
+    let name_w = cols[0].width - 28.0; // the board's inner width: 14 px padding each side
     let (name, name_style, name_color, name_italic) = match r.title.as_deref() {
         Some(t) => (t, &T_NAME, theme::INK, false),
         None => (NO_NAME, &theme::T_TD, theme::INK_SECONDARY, true),
