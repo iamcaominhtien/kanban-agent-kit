@@ -132,7 +132,22 @@ pub fn fill(sample: &mut Sample) {
                 Some((77, 31)),
                 Status::Done,
             ),
-        ],
+        ]
+        .into_iter()
+        .map(|mut r| {
+            // the names of the Sessions board; one session has none ("Chưa đặt tên")
+            r.title = match r.id.as_str() {
+                "3f9a21" => Some("Canvas Screens Kanban Kit Monitor"),
+                "9c4e12" => Some("Rate limit middleware"),
+                "7b1d80" => Some("Fix limit-agents bundle"),
+                "2e5c19" => Some("Update usage docs"),
+                "8d3a44" => Some("Terraform state migration"),
+                _ => None,
+            }
+            .map(str::to_string);
+            r
+        })
+        .collect(),
         // 112 - 6 sessions, 24.6M - 10.78M tokens, $38.40 - $11.49, lines 12,430 / 3,180 minus the rows'
         extra: Extra {
             sessions: 106,

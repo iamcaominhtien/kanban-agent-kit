@@ -7,6 +7,16 @@ user or project scope. Workspace: `crates/kit-core` (config model, safe writes, 
 `crates/kit-app` (the usage window, binary `kanban-kit-app`, built screen by screen against the
 boards in `crates/kit-app/design/`). Research notes: `docs/research/`.
 
+## Design canvas
+
+The design of `kit-app` lives in one canvas, "Kanban Kit Monitor", split into pages (screens,
+Session v2, icons and motion, foundations): https://claude.ai/artifact/RMgkHYGyHruaGgUojjNKpg
+(private to the owner; read it with the artifact tools). The older design system
+(https://claude.ai/artifact/QJBgE63BoL3eKCDrnaNsDk) and icons canvas
+(https://claude.ai/artifact/A5KNeqCxWQHYoXUmNJmM6H) are its sources and still exist. The pack in
+`crates/kit-app/design/` is a dated copy of the boards, so check the canvas version before
+trusting it.
+
 ## Commands
 
 ```bash

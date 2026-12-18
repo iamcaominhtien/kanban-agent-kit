@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 /// Format version of the saved index. Another version is not read: it is kept aside and rebuilt.
-pub const INDEX_VERSION: u32 = 10;
+pub const INDEX_VERSION: u32 = 11;
 
 /// One transcript file in the index: what was read from it, its size and its project folder.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
