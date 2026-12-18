@@ -267,13 +267,13 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(code, 2)
         for n in dc.SCREENS:
             self.assertIn(n, err.getvalue())
-        self.assertEqual(len(dc.SCREENS), 14)
+        self.assertEqual(len(dc.SCREENS), 23)
 
 
 class GateCannotBeBentTests(unittest.TestCase):
     def test_manifest_covers_every_board_and_matches(self):
         entries = dc.manifest_entries()
-        self.assertEqual(len(entries), 28)
+        self.assertEqual(len(entries), 48)
         self.assertEqual(dc.check_manifest(), [])
 
     def test_manifest_fails_when_one_byte_changes(self):

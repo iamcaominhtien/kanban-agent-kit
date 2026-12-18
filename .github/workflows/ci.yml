@@ -27,4 +27,6 @@ jobs:
       # tools/design_compare.py (the usage app's design gate) reads pictures with these two
       - run: ${{ matrix.py }} -m pip install --break-system-packages pillow numpy
       - run: ${{ matrix.py }} -m unittest discover -s tools -p 'test_*.py'
+      # the window binary starts on this system (no window opens, no GPU needed)
+      - run: ${{ matrix.py }} tools/app_smoke.py target/debug/kanban-kit-app
       - run: node --test npm/kanban-kit/test/launcher.test.js

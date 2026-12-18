@@ -1,6 +1,6 @@
-# Shared CSS (identical in all 14 boards)
+# Shared CSS (identical in the 14 original boards; the 10 Session v2 boards add the block under "Extra CSS of the Session v2 boards")
 
-- Every board embeds the same stylesheet, copied verbatim below from the `<style>` block of the board file.
+- Every one of the 14 original boards embeds the same stylesheet, copied verbatim below from the `<style>` block of the board file (Overview).
 - Fonts loaded by the boards: Google Fonts `Space Grotesk` 500/600/700, `Be Vietnam Pro` 400/500/600/700, `JetBrains Mono` 500.
 - Board frame: a 1440x810 box, 2.5px solid #1C1917 border, with a 32px fake title bar (three 12px dots coral/butter/mint with 1.5px ink border, title "Kanban Kit Monitor") then a 232px nav rail and the content column (60px top bar with the search input 420px wide and the pill "Sample data").
 - Tokens: see `source/ds/tokens.css` and `tokens.json` for the older teal design-system file shipped in the same artifact; the boards themselves use the `:root` variables below (candy palette), not the teal file.
@@ -152,6 +152,46 @@ svg [class^=nb-],svg [class^=nb-] circle{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){.fill,.bar,.ringarc,.pulse{animation:none!important}}
 .pillbtn{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:2px solid var(--ink);border-radius:var(--radius-pill);font:600 13px/18px var(--font-sans);box-shadow:var(--shadow-sm);background:var(--bg-surface)}
 .rowhl{background:var(--candy-lavender-soft)}
+
+
+```
+
+## Extra CSS of the Session v2 boards
+
+The 10 Session v2 boards (SessionV2, SessionV2Token, Agent, AgentIdle, SessionNone, LogFiltered, LogExpanded, LogEmpty, LogDebug, LogLoading) embed the same stylesheet as above followed by this block (query box, log rows, level marks, chips, hover card, scroll bars, ...), copied verbatim from the end of the `<style>` block of SessionV2.dc.html.
+
+```css
+
+/* KAK-42 extra css: log, timeline break, range, hover card (see inventory/Session.md) */
+.lvl{display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 8px;border:1.5px solid var(--ink);border-radius:9999px;font:600 11px/16px var(--font-sans);background:var(--bg-muted)}
+.lvl.error{background:var(--candy-coral)}.lvl.warning{background:var(--candy-butter)}.lvl.info{background:var(--candy-lavender-soft)}.lvl.debug{background:var(--bg-muted);border-style:dashed;color:var(--ink-secondary)}
+.kind{display:inline-block;font:500 11px/16px var(--font-mono);padding:1px 6px;border:1.5px solid var(--ink);border-radius:6px;background:var(--bg-surface);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.lrow{display:grid;align-items:center;gap:8px;height:30px;padding:0 8px;border-bottom:1.5px solid var(--bg-muted);font:400 13px/20px var(--font-sans);flex:none}
+.lrow .tm{font:500 12px/20px var(--font-mono)}
+.lrow .ag{font:500 12px/20px var(--font-mono);display:flex;align-items:center;gap:6px;min-width:0}
+.lrow .ag i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--ink);flex:none}
+.lrow .sm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lrow.error{background:var(--candy-coral-soft)}.lrow.warning{background:var(--candy-butter-soft)}.lrow.debug{color:var(--ink-secondary)}
+.lhead{display:grid;align-items:center;gap:8px;height:24px;padding:0 8px;background:var(--bg-muted);border:1.5px solid var(--ink);border-radius:8px;font:600 12px/16px var(--font-sans);flex:none}
+.qbox{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;background:var(--bg-surface);border:2px solid var(--ink);border-radius:8px;font:500 13px/20px var(--font-mono);box-shadow:var(--shadow-sm);min-width:0}
+.qk{color:var(--candy-lavender);font-weight:500;filter:brightness(.7)}.qv{color:var(--ink)}.qph{color:var(--ink-secondary)}
+.qbox.locked{background:var(--bg-muted);box-shadow:none}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1.5px solid var(--ink);border-radius:8px;background:var(--candy-butter);font:500 12px/16px var(--font-sans);white-space:nowrap}
+.fchip.add{background:var(--bg-muted)}.fchip.lock{background:var(--bg-muted);border-style:dashed}
+.lvbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:2px solid var(--ink);border-radius:9999px;background:var(--bg-surface);font:600 12px/16px var(--font-sans);box-shadow:var(--shadow-sm);white-space:nowrap}
+.lvbtn i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink)}
+.lvbtn.off{box-shadow:none;border-style:dashed;color:var(--ink-secondary);background:var(--bg-canvas)}
+.sbar{position:absolute;right:2px;top:0;bottom:0;width:10px;border:1.5px solid var(--ink);border-radius:9999px;background:var(--bg-muted)}
+.sbar b{position:absolute;left:0;right:0;border:1.5px solid var(--ink);border-radius:9999px;background:var(--candy-butter);margin:-1.5px}
+.brk{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,transparent 0 4px,#4A443F55 4px 5px);border-left:1.5px dashed var(--ink-secondary);border-right:1.5px dashed var(--ink-secondary)}
+.rsel{position:absolute;top:0;bottom:0;background:#8B72FF26;border-left:2px dashed var(--ink);border-right:2px dashed var(--ink)}
+.rsel i{position:absolute;top:50%;width:8px;height:22px;margin-top:-11px;background:var(--candy-lavender);border:2px solid var(--ink);border-radius:4px}
+.hcard{position:absolute;background:var(--bg-surface);border:2px solid var(--ink);border-radius:12px;box-shadow:var(--shadow-md);padding:10px 12px;z-index:5}
+.hcard .r{display:flex;justify-content:space-between;gap:12px;font:400 12px/20px var(--font-sans)}
+.hcard .r b{font:500 12px/20px var(--font-mono)}
+.skel{height:14px;border-radius:7px;background:var(--bg-muted);border:1.5px solid var(--bg-muted)}
+.pill,.seg span,.h,.t-h3,.lvbtn,.fchip{white-space:nowrap}
+.xbox{background:var(--bg-surface);border:1.5px solid var(--ink);border-radius:8px;font:500 12px/18px var(--font-mono);padding:8px 10px;position:relative;overflow:hidden}
 
 
 ```

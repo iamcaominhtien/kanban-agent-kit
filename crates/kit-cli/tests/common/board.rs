@@ -97,8 +97,8 @@ impl IsoBoard {
             Ok(u) => panic!("KB_TEST_DATABASE_URL must name the database kb_iso_test, got {u}"),
             Err(_) => (format!("sqlite:///{}/test.db", t.display()), None),
         };
-        let mut child = Command::new(bin)
-            .args(["--port", &port.to_string()])
+        let mut cmd = Command::new(bin);
+        cmd.args(["--port", &port.to_string()])
             .env_clear()
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", t.join("home"))
@@ -106,7 +106,11 @@ impl IsoBoard {
             .env("KANBAN_DATABASE_URL", db)
             .env("KANBAN_UPLOADS_DIR", t.join("uploads"))
             .env("KANBAN_API_SECRET_STDIN", "1")
-            .env("KANBAN_PORT", port.to_string())
+            .env("KANBAN_PORT", port.to_string());
+        if let Some(w) = chrome_without_keychain(t) {
+            cmd.env("KANBAN_CHROME_PATH", &w).env("KANBAN_CHROME", &w);
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -202,4 +206,34 @@ impl Drop for IsoBoard {
                 .output();
         }
     }
+}
+
+/// The server draws exports (PDF, diagram PNG) with the user's real Chrome. Under the sandbox HOME
+/// that Chrome cannot find a login keychain and macOS shows "A keychain cannot be found to store
+/// Chrome" on the user's screen. A wrapper that adds `--use-mock-keychain` keeps Chrome off the
+/// keychain; other systems have no such dialog and keep the server's own browser lookup.
+fn chrome_without_keychain(t: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let chrome =
+        std::path::Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    if !chrome.exists() {
+        return None;
+    }
+    let w = t.join("chrome-no-keychain.sh");
+    std::fs::write(
+        &w,
+        format!(
+            "#!/bin/sh\nexec '{}' --use-mock-keychain \"$@\"\n",
+            chrome.display()
+        ),
+    )
+    .ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&w, std::fs::Permissions::from_mode(0o755)).ok()?;
+    }
+    Some(w)
 }

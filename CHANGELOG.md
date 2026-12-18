@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.28.0] - 2026-12-18
+
+### Added
+
+- **app:** Show a progress popup while the first read of a big folder runs ([#41](https://github.com/iamcaominhtien/kanban-agent-kit/pull/41))
+
+  The window no longer freezes on the first start with a big history of sessions: it shows a progress popup while it reads the transcripts.
+
 ## [0.27.0] - 2026-12-18
 
 ### Added

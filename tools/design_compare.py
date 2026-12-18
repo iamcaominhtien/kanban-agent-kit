@@ -44,8 +44,10 @@ INK_TILE = 8
 INK_MARGIN = 12
 
 SCREENS = [
-    "Overview", "Projects", "Sessions", "Session", "Usage", "Loaded", "Context",
+    "Overview", "Projects", "Sessions", "SessionV2", "Usage", "Loaded", "Context",
     "Insights", "Live", "Settings", "States", "Palette", "Turnoff", "AiRun",
+    "SessionV2Token", "Agent", "AgentIdle", "SessionNone", "LogFiltered", "LogExpanded",
+    "LogEmpty", "LogDebug", "LogLoading",
 ]
 # `--region` exists only for the shell check of T02: the top bar and the rail of Overview.
 ALLOWED_REGIONS = [(0, 0, 1440, 100), (0, 0, 240, 810)]
@@ -262,7 +264,7 @@ def parse_region(text):
 def run(name, shot_dir, regions=(), design=DESIGN, out=print):
     """Print the lines and return the exit code."""
     if name not in SCREENS:
-        raise UsageError(f"unknown screen {name!r}; the 14 names are: {', '.join(SCREENS)}")
+        raise UsageError(f"unknown screen {name!r}; the {len(SCREENS)} names are: {', '.join(SCREENS)}")
     bad = check_manifest(design)
     if bad:
         raise UsageError("board files differ from MANIFEST.sha256: " + ", ".join(bad))
