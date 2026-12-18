@@ -543,7 +543,7 @@ impl Calibration {
             .zip(&self.recs)
             .map(|(total, rec)| {
                 let mut t = *total as i128;
-                for it in items {
+                for it in items.iter().filter(|i| !i.is_shadowed()) {
                     match (rec.tok(it.kind, &it.name, &known), it.enabled) {
                         (Some(tk), false) => t -= tk as i128,
                         (None, true) if rec.lists(it.kind) => t += it.est_tokens as i128,
@@ -570,7 +570,7 @@ impl Calibration {
     /// Set the token estimate of each measured item, and say where it comes from.
     pub fn apply(&self, items: &mut [Item]) {
         let known = known_mcp(items);
-        for it in items.iter_mut() {
+        for it in items.iter_mut().filter(|i| !i.is_shadowed()) {
             if let Some(t) = self.tokens_for(it.kind, &it.name, &known) {
                 it.est_tokens = t;
                 it.est_source = "measured".into();
@@ -1021,9 +1021,22 @@ pub fn delta(items: &[Item], what: &[WhatIf]) -> Result<i64> {
             continue; // the same toggle given twice counts once
         }
         seen.push(key);
+        // The copy Claude Code loads, not the shadowed one that costs 0.
+        // Both copies may be off together (a deny rule or override works on the name): then
+        // neither is marked, and the one in the winning scope is the one that would load.
+        // Approximate when only the winner is off (a folder-keyed skill override): what
+        // Claude Code loads then is not measured.
+        let wins = match w.kind {
+            Kind::Skill => "user",
+            Kind::Agent => "project",
+            _ => "",
+        };
+        let named = |i: &&Item| i.kind == w.kind && i.name == w.name;
         let it = items
             .iter()
-            .find(|i| i.kind == w.kind && i.name == w.name)
+            .find(|i| named(i) && !i.is_shadowed() && i.scope == wins)
+            .or_else(|| items.iter().find(|i| named(i) && !i.is_shadowed()))
+            .or_else(|| items.iter().find(named))
             .ok_or_else(|| KitError::User(format!("unknown {}: {}", w.kind.as_str(), w.name)))?;
         match (w.enable, it.enabled) {
             (true, false) => d += it.est_tokens as i64,

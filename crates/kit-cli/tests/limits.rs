@@ -862,3 +862,106 @@ fn the_limits_tab_in_project_scope_edits_the_projects_file_and_x_drops_it() {
     assert!(!proj_file.exists());
     assert_eq!(sb.read(&user), user_before);
 }
+
+fn post_agent(sid: &str, tool_use: &str, agent: &str) -> Value {
+    json!({"hook_event_name":"PostToolUse","session_id":sid,"tool_name":"Agent",
+    "tool_use_id":tool_use,"tool_response":{"status":"async_launched","agentId":agent,"resolvedModel":"claude-sonnet-5-5"}})
+}
+
+fn task_stop(sid: &str, task: &str, kind: &str) -> Value {
+    json!({"hook_event_name":"PostToolUse","session_id":sid,"tool_name":"TaskStop",
+    "tool_use_id":"stop1","tool_input":{"task_id":task},
+    "tool_response":{"message":"Successfully stopped task","task_id":task,"task_type":kind}})
+}
+
+fn full_of_sonnet(sb: &Sb) {
+    for (t, a) in [("t1", "a1"), ("t2", "a2"), ("t3", "a3")] {
+        assert!(!denied(&hook(sb, pre("s", t, "sonnet")).1));
+        hook(sb, post_agent("s", t, a));
+    }
+    assert!(denied(&hook(sb, pre("s", "t4", "sonnet")).1));
+}
+
+/// KAK-40: TaskStop on a background agent fires PostToolUse(TaskStop) and no SubagentStop.
+#[test]
+fn stopping_a_background_agent_with_taskstop_frees_its_slot() {
+    let sb = sb_with("{\"models\":{\"sonnet\":3}}");
+    full_of_sonnet(&sb);
+    hook(&sb, task_stop("s", "a1", "local_agent"));
+    assert!(!denied(&hook(&sb, pre("s", "t5", "sonnet")).1));
+    // only that one slot went: the limit holds again at 3
+    hook(&sb, post_agent("s", "t5", "a5"));
+    assert!(denied(&hook(&sb, pre("s", "t6", "sonnet")).1));
+    // the real SubagentStop of an agent already freed by TaskStop is harmless
+    hook(
+        &sb,
+        json!({"hook_event_name":"SubagentStop","session_id":"s","agent_id":"a1"}),
+    );
+    assert_eq!(
+        state(&sb, "s").unwrap()["slots"].as_object().unwrap().len(),
+        3
+    );
+}
+
+#[test]
+fn taskstop_of_something_else_or_an_unknown_id_frees_nothing() {
+    let sb = sb_with("{\"models\":{\"sonnet\":3}}");
+    full_of_sonnet(&sb);
+    hook(&sb, task_stop("s", "a1", "local_bash"));
+    hook(&sb, task_stop("s", "nope", "local_agent"));
+    hook(
+        &sb,
+        json!({"hook_event_name":"PostToolUse","session_id":"s","tool_name":"TaskStop",
+        "tool_use_id":"x","tool_response":"garbage"}),
+    );
+    assert!(denied(&hook(&sb, pre("s", "t7", "sonnet")).1));
+    assert_eq!(
+        state(&sb, "s").unwrap()["slots"].as_object().unwrap().len(),
+        3
+    );
+}
+
+#[test]
+fn a_taskstop_in_another_session_frees_nothing_here() {
+    let sb = sb_with("{\"models\":{\"sonnet\":3}}");
+    full_of_sonnet(&sb);
+    hook(&sb, task_stop("other", "a1", "local_agent"));
+    assert!(denied(&hook(&sb, pre("s", "t8", "sonnet")).1));
+}
+
+#[test]
+fn the_installed_post_hook_also_watches_taskstop() {
+    let sb = Sb::new();
+    install(&sb);
+    let v: Value = serde_json::from_str(&sb.read(&sb.user_settings())).unwrap();
+    let post = &v["hooks"]["PostToolUse"][0];
+    assert_eq!(post["matcher"], "Agent|TaskStop");
+}
+
+/// An install made before TaskStop was watched (record and settings say `Agent`) is upgraded by
+/// installing again.
+#[test]
+fn installing_again_upgrades_an_older_post_matcher_to_watch_taskstop() {
+    let sb = Sb::new();
+    install(&sb);
+    let mp = sb.home().join(".claude/kanban-kit/manifest.json");
+    let mut m: Value = serde_json::from_str(&sb.read(&mp)).unwrap();
+    for r in m["installs"].as_array_mut().unwrap() {
+        r["version"] = json!("1.0.0");
+        for h in r["hooks"].as_array_mut().unwrap() {
+            if h["event"] == "PostToolUse" {
+                h["matcher"] = json!("Agent");
+            }
+        }
+    }
+    sb.write(&mp, &serde_json::to_string_pretty(&m).unwrap());
+    let mut s: Value = serde_json::from_str(&sb.read(&sb.user_settings())).unwrap();
+    s["hooks"]["PostToolUse"][0]["matcher"] = json!("Agent");
+    sb.write(
+        &sb.user_settings(),
+        &serde_json::to_string_pretty(&s).unwrap(),
+    );
+    install(&sb);
+    let v: Value = serde_json::from_str(&sb.read(&sb.user_settings())).unwrap();
+    assert_eq!(v["hooks"]["PostToolUse"][0]["matcher"], "Agent|TaskStop");
+}

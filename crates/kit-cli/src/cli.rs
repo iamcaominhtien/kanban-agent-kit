@@ -357,6 +357,9 @@ pub fn run_list(cli: &Cli) -> Result<(), KitError> {
             tag
         );
         println!("{:<10} source: {}", "", i.source);
+        if i.is_shadowed() {
+            println!("{:<10} {}", "", i.note.as_deref().unwrap_or_default());
+        }
     }
     println!(
         "\nTotal of what is enabled: ~{} tokens (estimate)",
