@@ -85,7 +85,7 @@ pub fn inspect(path: &Path) -> IndexFile {
 }
 
 /// The saved index: one entry per transcript file, keyed by its path.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Index {
     /// Format version (INDEX_VERSION) this index was written with.
     pub version: u32,
@@ -195,6 +195,16 @@ impl Index {
 
     /// Read what is new under `projects_root`. Never writes into it.
     pub fn refresh(&mut self, projects_root: &Path) -> std::io::Result<RefreshStats> {
+        self.refresh_with(projects_root, None)
+    }
+
+    /// `refresh` that counts the bytes still to read and the bytes read in `progress`, so another
+    /// thread can show how far a long first read is. The total is known before the first byte is read.
+    pub fn refresh_with(
+        &mut self,
+        projects_root: &Path,
+        progress: Option<&RefreshProgress>,
+    ) -> std::io::Result<RefreshStats> {
         let mut st = RefreshStats::default();
         // An index belongs to one projects folder: its history of deleted transcripts is not
         // history of another one, and it is never cleared to make room.
@@ -217,6 +227,19 @@ impl Index {
             if st.unreadable_paths.len() < 20 {
                 st.unreadable_paths.push(d);
             }
+        }
+        if let Some(p) = progress {
+            let pending: u64 = files
+                .iter()
+                .map(|(rel, abs)| {
+                    let size = std::fs::metadata(abs).map(|m| m.len()).unwrap_or(0);
+                    match self.files.get(rel) {
+                        Some(e) if size >= e.agg.offset => size - e.agg.offset,
+                        _ => size,
+                    }
+                })
+                .sum();
+            p.total.store(pending, std::sync::atomic::Ordering::SeqCst);
         }
         for (rel, abs) in files {
             st.files_seen += 1;
@@ -244,6 +267,10 @@ impl Index {
                 let mut fresh = new_entry(&rel, &abs);
                 if read_new(&abs, &mut fresh.agg).is_ok() {
                     st.bytes_read += fresh.agg.offset;
+                    if let Some(p) = progress {
+                        p.done
+                            .fetch_add(fresh.agg.offset, std::sync::atomic::Ordering::SeqCst);
+                    }
                     st.files_changed += 1;
                     let n = fresh.agg.offset.min(4096);
                     if let Some(h) = head_hash(&abs, n) {
@@ -263,6 +290,10 @@ impl Index {
                 let before = e.agg.offset;
                 if read_new(&abs, &mut e.agg).is_ok() {
                     st.bytes_read += e.agg.offset - before;
+                    if let Some(p) = progress {
+                        p.done
+                            .fetch_add(e.agg.offset - before, std::sync::atomic::Ordering::SeqCst);
+                    }
                     st.files_changed += 1;
                     let n = e.agg.offset.min(4096);
                     if let Some(h) = head_hash(&abs, n) {
@@ -285,6 +316,15 @@ impl Index {
         }
         Ok(st)
     }
+}
+
+/// How far a `refresh_with` has come: bytes to read in all and bytes read so far.
+#[derive(Debug, Default)]
+pub struct RefreshProgress {
+    /// Bytes still unread when the refresh began (0 until the files are counted).
+    pub total: std::sync::atomic::AtomicU64,
+    /// Bytes read so far.
+    pub done: std::sync::atomic::AtomicU64,
 }
 
 /// Makes the entry for the transcript at rel, reading a subagent's meta.json.
@@ -417,6 +457,29 @@ mod tests {
         let e = &idx.files["-p/s1.jsonl"];
         assert!(e.deleted);
         assert_eq!(e.agg.models["m"].output, 12);
+    }
+
+    #[test]
+    fn refresh_with_reports_the_bytes_to_read_before_it_reads_and_the_bytes_read_after() {
+        let d = tempfile::tempdir().unwrap();
+        let proj = d.path().join("projects/-p");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("s1.jsonl"), line("a", 5)).unwrap();
+        std::fs::write(proj.join("s2.jsonl"), line("b", 6) + &line("c", 7)).unwrap();
+        let root = d.path().join("projects");
+        let total = (line("a", 5).len() + 2 * line("b", 6).len()) as u64;
+        let mut idx = Index {
+            version: INDEX_VERSION,
+            ..Default::default()
+        };
+        let p = RefreshProgress::default();
+        idx.refresh_with(&root, Some(&p)).unwrap();
+        let n = std::sync::atomic::Ordering::SeqCst;
+        assert_eq!((p.total.load(n), p.done.load(n)), (total, total));
+        // a second read has nothing left to read
+        let again = RefreshProgress::default();
+        idx.refresh_with(&root, Some(&again)).unwrap();
+        assert_eq!((again.total.load(n), again.done.load(n)), (0, 0));
     }
 
     #[test]

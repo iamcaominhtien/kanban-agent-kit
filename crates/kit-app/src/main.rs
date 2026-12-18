@@ -97,7 +97,10 @@ fn run_window(cfg: cli::Config) -> ExitCode {
         Box::new(move |cc| {
             // the same setup as the headless draw: fonts, image loaders, no click radius in gaps
             shot::setup(&cc.egui_ctx);
-            Ok(Box::new(App::new_in(&cfg, route, None)))
+            let mut app = App::new_in(&cfg, route, None);
+            // the window reads a big folder on its own thread and shows a popup meanwhile
+            app.state.startup_read = true;
+            Ok(Box::new(app))
         }),
     );
     match result {

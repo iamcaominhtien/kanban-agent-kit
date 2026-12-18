@@ -158,10 +158,18 @@ impl App {
             egui::pos2(inner.max.x, rail.min.y + theme::TOPBAR_H),
         );
         let content = Rect::from_min_max(egui::pos2(rail.max.x, top.max.y), inner.max);
+        // the first read of a big folder runs on its own thread: until it ends the screens wait
+        // (they would read the same folder again and freeze the window) and a popup says how far it is
+        let reading = crate::startup::gate(ui.ctx(), &self.state);
         // the screen first, so the rail and top bar sit on top of anything that overflows
-        screens::show(ui, &mut self.state, content);
+        if reading.is_none() {
+            screens::show(ui, &mut self.state, content);
+        }
         self.rail(ui, rail);
         self.top_bar(ui, top);
+        if let Some(p) = reading {
+            crate::startup::popup(ui, inner, &p);
+        }
         // the outer border of the frame
         ui.painter().rect_stroke(
             frame,
