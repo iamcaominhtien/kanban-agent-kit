@@ -225,6 +225,12 @@ pub struct SessionAgg {
     /// The id of the message that opened the calls: later blocks of the same message do not close them.
     #[serde(default)]
     pub open_msg: Option<String>,
+    /// The name set for the session (`custom-title` or `agent-name`): the last one written wins.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// The name Claude Code made up (`ai-title`), used only when no name was set.
+    #[serde(default)]
+    pub ai_title: Option<String>,
     /// Bytes of complete lines already read.
     pub offset: u64,
     /// Notable moments for the Session timeline: (ISO time, kind). Kinds: "hook", "hook_failed",
@@ -245,6 +251,12 @@ fn fnv(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325, |h, b| {
         (h ^ b as u64).wrapping_mul(0x100000001b3)
     })
+}
+
+/// A session name from a record field: cleaned, trimmed, and None when empty or not text.
+fn title_text(v: Option<&Value>) -> Option<String> {
+    let t = clean_name(v?.as_str()?.trim());
+    (!t.is_empty()).then_some(t)
 }
 
 /// A name from a transcript, safe to print: control characters (a terminal escape) become `?`, at most 64 characters.
@@ -409,8 +421,27 @@ impl SessionAgg {
             "user" => self.user(v),
             "cost-state" => self.cost_state(v),
             "system" => self.system(v),
+            "custom-title" => self.set_title(v.get("customTitle")),
+            "agent-name" => self.set_title(v.get("agentName")),
+            "ai-title" => {
+                if let Some(t) = title_text(v.get("aiTitle")) {
+                    self.ai_title = Some(t);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// Keeps a name the user or the app set for this session; an empty one is ignored.
+    fn set_title(&mut self, v: Option<&Value>) {
+        if let Some(t) = title_text(v) {
+            self.title = Some(t);
+        }
+    }
+
+    /// The name to show for this session: the set name, else the made-up one, else None.
+    pub fn display_title(&self) -> Option<&str> {
+        self.title.as_deref().or(self.ai_title.as_deref())
     }
 
     /// Counts one assistant record: its tokens, once per message id.
@@ -913,5 +944,36 @@ mod tests {
         );
         assert!(utc_bucket("2026-02-30T10:00:00Z").is_none());
         assert!(utc_bucket("not a time").is_none());
+    }
+
+    #[test]
+    fn session_title_is_the_last_set_name_else_the_made_up_one() {
+        let mut agg = SessionAgg::default();
+        let lines = [
+            r#"{"type":"user","sessionId":"s1","message":{"role":"user","content":"hi"}}"#,
+            r#"{"type":"ai-title","sessionId":"s1","aiTitle":"Made up"}"#,
+        ];
+        for l in lines {
+            agg.feed(format!("{l}\n").as_bytes());
+        }
+        assert_eq!(agg.display_title(), Some("Made up"));
+        for l in [
+            r#"{"type":"custom-title","sessionId":"s1","customTitle":"First name"}"#,
+            r#"{"type":"agent-name","sessionId":"s1","agentName":"Second name"}"#,
+            r#"{"type":"custom-title","sessionId":"s1","customTitle":"   "}"#,
+        ] {
+            agg.feed(format!("{l}\n").as_bytes());
+        }
+        assert_eq!(agg.display_title(), Some("Second name"));
+        // a title copied from a parent session (another id) is not this session's
+        agg.feed(
+            b"{\"type\":\"custom-title\",\"sessionId\":\"parent\",\"customTitle\":\"Parent\"}\n",
+        );
+        assert_eq!(agg.display_title(), Some("Second name"));
+        // a terminal escape in a name does not reach the screen
+        agg.feed(
+            b"{\"type\":\"custom-title\",\"sessionId\":\"s1\",\"customTitle\":\"a\\u001b[31mb\"}\n",
+        );
+        assert_eq!(agg.display_title(), Some("a?[31mb"));
     }
 }

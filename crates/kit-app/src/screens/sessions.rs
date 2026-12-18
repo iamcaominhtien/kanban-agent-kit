@@ -28,8 +28,12 @@ pub const LEFT: f32 = 24.0;
 const NOW_WINDOW_S: i64 = 120;
 
 // type styles this board uses that `theme` has no constant for
-/// Mono 14 px text for a session id in a table cell.
-pub const T_ID: TextStyle = style(Face::Mono500, 14.0, 20.0);
+/// Mono 12 px text for a session id, under its name in the first table cell.
+pub const T_ID: TextStyle = style(Face::Mono500, 12.0, 16.0);
+/// Semi-bold 13 px text for the session name in the first cell of a table row.
+pub const T_NAME: TextStyle = style(Face::Sans600, 13.0, 20.0);
+/// The words shown in the name cell of a session that has no name.
+pub const NO_NAME: &str = "Chưa đặt tên";
 /// 13 px text for a lines cell that holds a count.
 pub const T_TD13: TextStyle = style(Face::Sans400, 13.0, 20.0);
 /// 12 px text for a lines cell that says why its count is missing.
@@ -135,6 +139,8 @@ impl CostCell {
 pub struct Row {
     /// The full session id; the table shows its first six characters.
     pub id: String,
+    /// The session's name from its transcript; None shows "Chưa đặt tên" in the table.
+    pub title: Option<String>,
     /// Epoch seconds of the start, for sorting; None when not recorded.
     pub started: Option<i64>,
     /// The "Thời gian" cell, as the board words it.
@@ -173,6 +179,7 @@ pub struct Row {
 impl Default for Row {
     fn default() -> Self {
         Self {
+            title: None,
             id: String::new(),
             started: None,
             when: String::new(),
@@ -477,6 +484,7 @@ pub fn row_from(
     };
     Row {
         id: r.session_id.clone(),
+        title: r.title.clone(),
         started,
         when: when_label(started, r.running, now),
         project: project_name(r.cwd.as_deref(), &r.project_dir),
@@ -740,7 +748,7 @@ pub fn passes(st: &State, r: &Row) -> bool {
 
 /// Header labels of the session table, in column order.
 pub const COLUMNS: [&str; 10] = [
-    "ID",
+    "Tên phiên",
     "Thời gian",
     "Dự án",
     "Model",
@@ -753,7 +761,7 @@ pub const COLUMNS: [&str; 10] = [
 ];
 /// The board's column widths in px (they add up to the 1152 of a 1156 px card).
 pub const COLUMN_W: [f32; 10] = [
-    84.86, 136.81, 165.08, 108.28, 74.14, 83.2, 100.78, 83.8, 175.75, 139.3,
+    218.0, 119.39, 143.64, 94.91, 65.61, 73.39, 88.47, 73.89, 146.06, 128.64,
 ];
 
 /// Compare two values that may be missing: a missing one is last in both directions.
@@ -803,7 +811,7 @@ pub fn visible(st: &State, rows: &[Row], sort: Option<Sort>) -> Vec<usize> {
         idx.sort_by(|&a, &b| {
             let (x, y) = (&rows[a], &rows[b]);
             match s.col {
-                0 => key_cmp(Some(&x.id), Some(&y.id), d),
+                0 => key_cmp(x.title.as_ref(), y.title.as_ref(), d),
                 1 => key_cmp(x.started, y.started, d),
                 2 => key_cmp(
                     Some(x.project.to_lowercase()),
@@ -1365,22 +1373,42 @@ fn draw_row(
         )
     };
     let mut opened = None;
-    // ID: a link in mono, underlined
+    // name over id: the name (or "Chưa đặt tên") on top, the id under it as a mono link
+    let name_w = cols[0].width - 28.0; // the board's inner width: 14 px padding each side
+    let (name, name_style, name_color, name_italic) = match r.title.as_deref() {
+        Some(t) => (t, &T_NAME, theme::INK, false),
+        None => (NO_NAME, &theme::T_TD, theme::INK_SECONDARY, true),
+    };
+    let name_rect = Rect::from_min_size(
+        egui::pos2(xs[0], rect.min.y + 2.75),
+        egui::vec2(name_w, 20.0),
+    );
+    cell_text_fit(
+        ui,
+        name_rect,
+        name_rect.min,
+        name,
+        name_style,
+        name_color,
+        name_italic,
+        name_w,
+        1,
+    );
     let shown_id = short_id(&r.id);
     let id_box = text::width(ui, &shown_id, &T_ID);
     let id_rect = Rect::from_min_size(
-        egui::pos2(xs[0], rect.min.y + 16.25),
-        egui::vec2(id_box, 18.0),
+        egui::pos2(xs[0], rect.min.y + 27.75),
+        egui::vec2(id_box, 16.0),
     );
     let resp = ui.interact(
-        id_rect,
+        id_rect.union(name_rect),
         Id::unique(("sessions-id", i, &r.id)),
         Sense::click(),
     );
     cell_text(
         ui,
         id_rect,
-        egui::pos2(xs[0], rect.min.y + 15.0),
+        id_rect.min,
         &shown_id,
         &T_ID,
         theme::INK,
@@ -1388,7 +1416,7 @@ fn draw_row(
     );
     ui.painter().hline(
         id_rect.x_range(),
-        id_rect.max.y - 1.5,
+        id_rect.max.y - 0.5,
         egui::Stroke::new(1.0, theme::INK),
     );
     if resp.hovered() {
@@ -1411,19 +1439,13 @@ fn draw_row(
             3,
         );
     };
-    td(ui, 1, &r.when, &theme::T_TD, false);
-    td(ui, 2, &r.project, &theme::T_TD, false);
-    td(ui, 3, &r.model, &theme::T_TD, false);
-    td(ui, 4, &r.effort_text(), &theme::T_TD, false);
-    td(ui, 5, &fmt_tokens(r.tokens), &theme::T_TD, false);
-    td(
-        ui,
-        6,
-        &r.cost_text(),
-        &theme::T_TD,
-        r.cost == CostCell::Pending,
-    );
-    td(ui, 7, &r.agents.to_string(), &theme::T_TD, false);
+    td(ui, 1, &r.when, &T_TD13, false);
+    td(ui, 2, &r.project, &T_TD13, false);
+    td(ui, 3, &r.model, &T_TD13, false);
+    td(ui, 4, &r.effort_text(), &T_TD13, false);
+    td(ui, 5, &fmt_tokens(r.tokens), &T_TD13, false);
+    td(ui, 6, &r.cost_text(), &T_TD13, r.cost == CostCell::Pending);
+    td(ui, 7, &r.agents.to_string(), &T_TD13, false);
     let lines = r.lines_text();
     let lines_style = if lines.starts_with("not recorded") {
         &T_TD12
@@ -1599,7 +1621,7 @@ mod tests {
     fn ids(l: &[Element]) -> Vec<String> {
         l.iter()
             .filter(|e| {
-                e.kind == "text" && e.size == 14.0 && e.font.as_deref() == Some("JetBrains Mono")
+                e.kind == "text" && e.size == 12.0 && e.font.as_deref() == Some("JetBrains Mono")
             })
             .filter_map(|e| e.text.clone())
             .collect()
@@ -2107,7 +2129,7 @@ mod tests {
         })
         .collect();
         for (got, want) in xs.iter().zip([
-            344.86, 481.67, 646.75, 755.03, 829.17, 912.38, 1013.16, 1096.95,
+            478.0, 597.39, 741.03, 835.94, 901.55, 974.94, 1063.41, 1137.3,
         ]) {
             assert!((got - want).abs() <= 1.0, "{got} vs {want}");
         }

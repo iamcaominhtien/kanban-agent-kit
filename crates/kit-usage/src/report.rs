@@ -255,6 +255,9 @@ pub struct SessionRow {
     pub running: bool,
     /// True when the session ran in a temporary or scratch folder.
     pub sandbox: bool,
+    /// The session's name (set by the user or the app, else the one Claude Code made up); None
+    /// when the transcript has none. A session whose main transcript is gone has none.
+    pub title: Option<String>,
 }
 
 /// All models of one main transcript, added together.
@@ -422,6 +425,7 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             deleted: e.deleted,
             running,
             sandbox: is_sandbox(a.cwd.as_deref()),
+            title: a.display_title().map(str::to_string),
             skipped_lines: a.skipped_lines,
             ended_cleanly: ended_cleanly(e, running),
             orphan: false,
@@ -511,6 +515,7 @@ pub fn sessions(idx: &Index, now_iso: &str, window_s: i64) -> Vec<SessionRow> {
             // a subagent still writing, and not marked finished, is running even without its main file
             running: orphan_running,
             sandbox: is_sandbox(first.agg.cwd.as_deref()),
+            title: None,
             skipped_lines: 0,
             ended_cleanly: None,
             orphan: true,

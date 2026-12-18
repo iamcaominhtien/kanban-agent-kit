@@ -55,83 +55,89 @@
       - span.t-body [1061.33, 258, 330.66, 24]; text: "Chi phí tuần này · chưa gồm phiên đang chạy"; font: Be Vietnam Pro 15px/24px w400 rgb(28, 25, 23)
       - div.num [1061.33, 282, 330.66, 34]; text: "$38.40"; font: Space Grotesk 30px/34px w700 rgb(28, 25, 23) ls -0.3px
     - div.card [258, 355, 1156, 429]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 4px 4px 0px 0px; radius: 16px
-      - th [260, 357, 84.86, 45]; text: "ID"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [344.86, 357, 136.81, 45]; text: "Thời gian"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [481.67, 357, 165.08, 45]; text: "Dự án"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [646.75, 357, 108.28, 45]; text: "Model"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [755.03, 357, 74.14, 45]; text: "Effort"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [829.17, 357, 83.2, 45]; text: "Tokens"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [912.38, 357, 100.78, 45]; text: "Chi phí"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [1013.16, 357, 83.8, 45]; text: "Agents"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [1096.95, 357, 175.75, 45]; text: "Dòng code"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
-      - th [1272.7, 357, 139.3, 45]; text: "Trạng thái"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 14px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [260, 357, 218, 45]; text: "Tên phiên"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [478, 357, 119.39, 45]; text: "Thời gian"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [597.39, 357, 143.64, 45]; text: "Dự án"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [741.03, 357, 94.91, 45]; text: "Model"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [835.94, 357, 65.61, 45]; text: "Effort"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [901.55, 357, 73.39, 45]; text: "Tokens"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [974.94, 357, 88.47, 45]; text: "Chi phí"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [1063.41, 357, 73.89, 45]; text: "Agents"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [1137.3, 357, 146.06, 45]; text: "Dòng code"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
+      - th [1283.36, 357, 128.64, 45]; text: "Trạng thái"; bg: rgb(243, 236, 224); font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23); padding: 12px 14px
       - tr.rowhl [260, 402, 1152, 48]; bg: rgb(233, 228, 255)
-        - a.mono [274, 417.25, 50.41, 18]; link -> Session.dc.html; text: "3f9a21"; font: JetBrains Mono 14px/20px w500 rgb(28, 25, 23)
-        - td [344.86, 402, 136.81, 48]; text: "Bắt đầu 05:32"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td [481.67, 402, 165.08, 48]; text: "kanban-agent-kit"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td [646.75, 402, 108.28, 48]; text: "opus-4"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td [755.03, 402, 74.14, 48]; text: "high"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td [829.17, 402, 83.2, 48]; text: "3.18M"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td [912.38, 402, 100.78, 48]; text: "đang tính"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td [1013.16, 402, 83.8, 48]; text: "5"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - td.mono [1096.95, 402, 175.75, 48]; text: "+412 −97"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-        - span.pill.info [1286.7, 414.25, 100.64, 24]; text: "Đang chạy"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
-          - span.dot.pulse [1295.92, 420.47, 11.57, 11.57]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
-      - a.mono [274, 465, 50.41, 18]; link -> Session.dc.html; text: "9c4e12"; font: JetBrains Mono 14px/20px w500 rgb(28, 25, 23)
-      - td [344.86, 450, 136.81, 48]; text: "2 giờ trước"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [481.67, 450, 165.08, 48]; text: "api-gateway"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [646.75, 450, 108.28, 48]; text: "sonnet-4"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [755.03, 450, 74.14, 48]; text: "med"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [829.17, 450, 83.2, 48]; text: "1.42M"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [912.38, 450, 100.78, 48]; text: "$2.15"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [1013.16, 450, 83.8, 48]; text: "3"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td.mono [1096.95, 450, 175.75, 48]; text: "+186 −40"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - span.pill.success [1286.7, 462, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
-        - span.dot [1297.7, 470, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
-      - a.mono [274, 513, 50.41, 18]; link -> Session.dc.html; text: "7b1d80"; font: JetBrains Mono 14px/20px w500 rgb(28, 25, 23)
-      - td [344.86, 498, 136.81, 48]; text: "Hôm qua"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [481.67, 498, 165.08, 48]; text: "kanban-agent-kit"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [646.75, 498, 108.28, 48]; text: "opus-4"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [755.03, 498, 74.14, 48]; text: "high"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [829.17, 498, 83.2, 48]; text: "2.85M"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [912.38, 498, 100.78, 48]; text: "$4.60"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [1013.16, 498, 83.8, 48]; text: "4"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td.mono [1096.95, 498, 175.75, 48]; text: "+233 −61"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - span.pill.danger [1286.7, 510, 54.94, 24]; text: "Lỗi"; bg: rgb(255, 228, 220); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
-        - span.dot [1297.7, 518, 8, 8]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
-      - a.mono [274, 561, 50.41, 18]; link -> Session.dc.html; text: "4a8f03"; font: JetBrains Mono 14px/20px w500 rgb(28, 25, 23)
-      - td [344.86, 546, 136.81, 48]; text: "12 thg 12"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [481.67, 546, 165.08, 48]; text: "ml-notebooks"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [646.75, 546, 108.28, 48]; text: "sonnet-4"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [755.03, 546, 74.14, 48]; text: "high"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [829.17, 546, 83.2, 48]; text: "1.90M"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [912.38, 546, 100.78, 48]; text: "$2.94"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [1013.16, 546, 83.8, 48]; text: "2"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td.mono [1096.95, 546, 175.75, 48]; text: "+128 −22"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - span.pill.success [1286.7, 558, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
-        - span.dot [1297.7, 566, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
-      - a.mono [274, 609, 50.41, 18]; link -> Session.dc.html; text: "2e5c19"; font: JetBrains Mono 14px/20px w500 rgb(28, 25, 23)
-      - td [344.86, 594, 136.81, 48]; text: "11 thg 12"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [481.67, 594, 165.08, 48]; text: "docs-site"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [646.75, 594, 108.28, 48]; text: "haiku-5-5"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [755.03, 594, 74.14, 48]; text: "low"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [829.17, 594, 83.2, 48]; text: "0.48M"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [912.38, 594, 100.78, 48]; text: "$0.42"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [1013.16, 594, 83.8, 48]; text: "1"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td.mono [1096.95, 594, 175.75, 48]; text: "not recorded in v2.1.181"; font: Be Vietnam Pro 12px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - span.pill.success [1286.7, 606, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
-        - span.dot [1297.7, 614, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
-      - a.mono [274, 657.25, 50.41, 18]; link -> Session.dc.html; text: "8d3a44"; font: JetBrains Mono 14px/20px w500 rgb(28, 25, 23)
-      - td [344.86, 642, 136.81, 48]; text: "10 thg 12"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [481.67, 642, 165.08, 48]; text: "infra-terraform"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [646.75, 642, 108.28, 48]; text: "sonnet-4"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [755.03, 642, 74.14, 48]; text: "med"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [829.17, 642, 83.2, 48]; text: "0.95M"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [912.38, 642, 100.78, 48]; text: "$1.38 est."; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td [1013.16, 642, 83.8, 48]; text: "2"; font: Be Vietnam Pro 14px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - td.mono [1096.95, 642, 175.75, 48]; text: "+77 −31"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
-      - span.pill.success [1286.7, 654.25, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
-        - span.dot [1297.7, 662.25, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+        - div [274, 404.75, 190, 20]; text: "Canvas Screens Kanban Kit Monitor"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+        - a.mono [274, 429.75, 43.2, 16]; link -> Session.dc.html; text: "3f9a21"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+        - td [478, 402, 119.39, 48]; text: "Bắt đầu 05:32"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td [597.39, 402, 143.64, 48]; text: "kanban-agent-kit"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td [741.03, 402, 94.91, 48]; text: "opus-4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td [835.94, 402, 65.61, 48]; text: "high"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td [901.55, 402, 73.39, 48]; text: "3.18M"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td [974.94, 402, 88.47, 48]; text: "đang tính"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td [1063.41, 402, 73.89, 48]; text: "5"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - td.mono [1137.3, 402, 146.06, 48]; text: "+412 −97"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+        - span.pill.info [1297.36, 414.25, 100.64, 24]; text: "Đang chạy"; bg: rgb(233, 228, 255); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+          - span.dot.pulse [1307.15, 421.04, 10.43, 10.43]; bg: rgb(139, 114, 255); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - div [274, 452.5, 190, 20]; text: "Rate limit middleware"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - a.mono [274, 477.5, 43.2, 16]; link -> Session.dc.html; text: "9c4e12"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - td [478, 450, 119.39, 48]; text: "2 giờ trước"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [597.39, 450, 143.64, 48]; text: "api-gateway"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [741.03, 450, 94.91, 48]; text: "sonnet-4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [835.94, 450, 65.61, 48]; text: "med"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [901.55, 450, 73.39, 48]; text: "1.42M"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [974.94, 450, 88.47, 48]; text: "$2.15"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [1063.41, 450, 73.89, 48]; text: "3"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td.mono [1137.3, 450, 146.06, 48]; text: "+186 −40"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - span.pill.success [1297.36, 462, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+        - span.dot [1308.36, 470, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - div [274, 500.5, 190, 20]; text: "Fix limit-agents bundle"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - a.mono [274, 525.5, 43.2, 16]; link -> Session.dc.html; text: "7b1d80"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - td [478, 498, 119.39, 48]; text: "Hôm qua"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [597.39, 498, 143.64, 48]; text: "kanban-agent-kit"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [741.03, 498, 94.91, 48]; text: "opus-4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [835.94, 498, 65.61, 48]; text: "high"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [901.55, 498, 73.39, 48]; text: "2.85M"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [974.94, 498, 88.47, 48]; text: "$4.60"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [1063.41, 498, 73.89, 48]; text: "4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td.mono [1137.3, 498, 146.06, 48]; text: "+233 −61"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - span.pill.danger [1297.36, 510, 54.94, 24]; text: "Lỗi"; bg: rgb(255, 228, 220); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+        - span.dot [1308.36, 518, 8, 8]; bg: rgb(255, 122, 89); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - div [274, 548.5, 190, 20]; text: "Chưa đặt tên"; font: Be Vietnam Pro 13px/20px w400 rgb(74, 68, 63)
+      - a.mono [274, 573.5, 43.2, 16]; link -> Session.dc.html; text: "4a8f03"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - td [478, 546, 119.39, 48]; text: "12 thg 12"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [597.39, 546, 143.64, 48]; text: "ml-notebooks"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [741.03, 546, 94.91, 48]; text: "sonnet-4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [835.94, 546, 65.61, 48]; text: "high"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [901.55, 546, 73.39, 48]; text: "1.90M"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [974.94, 546, 88.47, 48]; text: "$2.94"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [1063.41, 546, 73.89, 48]; text: "2"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td.mono [1137.3, 546, 146.06, 48]; text: "+128 −22"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - span.pill.success [1297.36, 558, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+        - span.dot [1308.36, 566, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - div [274, 596.5, 190, 20]; text: "Update usage docs"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - a.mono [274, 621.5, 43.2, 16]; link -> Session.dc.html; text: "2e5c19"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - td [478, 594, 119.39, 48]; text: "11 thg 12"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [597.39, 594, 143.64, 48]; text: "docs-site"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [741.03, 594, 94.91, 48]; text: "haiku-5-5"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [835.94, 594, 65.61, 48]; text: "low"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [901.55, 594, 73.39, 48]; text: "0.48M"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [974.94, 594, 88.47, 48]; text: "$0.42"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [1063.41, 594, 73.89, 48]; text: "1"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td.mono.wrapok [1137.3, 594, 146.06, 48]; text: "not recorded in v2.1.181"; font: Be Vietnam Pro 12px/16px w400 rgb(28, 25, 23); padding: 0px 14px
+      - span.pill.success [1297.36, 606, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+        - span.dot [1308.36, 614, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
+      - div [274, 644.75, 190, 20]; text: "Terraform state migration"; font: Be Vietnam Pro 13px/20px w600 rgb(28, 25, 23)
+      - a.mono [274, 669.75, 43.2, 16]; link -> Session.dc.html; text: "8d3a44"; font: JetBrains Mono 12px/20px w500 rgb(28, 25, 23)
+      - td [478, 642, 119.39, 48]; text: "10 thg 12"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [597.39, 642, 143.64, 48]; text: "infra-terraform"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [741.03, 642, 94.91, 48]; text: "sonnet-4"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [835.94, 642, 65.61, 48]; text: "med"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [901.55, 642, 73.39, 48]; text: "0.95M"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [974.94, 642, 88.47, 48]; text: "$1.38 est."; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td [1063.41, 642, 73.89, 48]; text: "2"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - td.mono [1137.3, 642, 146.06, 48]; text: "+77 −31"; font: Be Vietnam Pro 13px/20px w400 rgb(28, 25, 23); padding: 0px 14px
+      - span.pill.success [1297.36, 654.25, 67.22, 24]; text: "Xong"; bg: rgb(220, 249, 239); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: inline-flex row gap 6px
+        - span.dot [1308.36, 662.25, 8, 8]; bg: rgb(92, 225, 184); border: 1px solid rgb(28, 25, 23); radius: 50%
 
 ## Icons and stickers used (aria-label names)
 

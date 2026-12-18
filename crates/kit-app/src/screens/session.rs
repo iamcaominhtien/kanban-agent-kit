@@ -727,7 +727,7 @@ mod tests {
         let ids: Vec<_> = l
             .iter()
             .filter(|e| {
-                e.kind == "text" && e.font.as_deref() == Some("JetBrains Mono") && e.size == 14.0
+                e.kind == "text" && e.font.as_deref() == Some("JetBrains Mono") && e.size == 12.0
             })
             .filter_map(|e| e.text.clone())
             .collect();
