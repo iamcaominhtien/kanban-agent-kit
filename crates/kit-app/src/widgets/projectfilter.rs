@@ -79,6 +79,7 @@ fn short_tokens(n: u64) -> String {
 /// (name, tokens) of the menu, `tokens` says whether the menu shows the tokens, and `note` is the
 /// line at the foot of the menu. Returns the choice made this frame: `Some(None)` is "all",
 /// `Some(Some(name))` a project.
+#[allow(clippy::too_many_arguments)] // one call per screen: the position, the choice and the words
 pub fn show(
     ui: &mut Ui,
     id: &str,
