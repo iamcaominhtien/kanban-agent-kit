@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.28.0] - 2026-12-18
+
+### Added
+
+- **app:** Show the session name in the Sessions table ([#40](https://github.com/iamcaominhtien/kanban-agent-kit/pull/40))
+
+  The Sessions screen of the usage app shows the name of each session, with its id under it. `kanban-kit usage sessions --json` has a new `title` key. The first start after the update reads the transcripts again, because the saved index has a new version.
+
 ## [0.27.0] - 2026-12-18
 
 ### Added
