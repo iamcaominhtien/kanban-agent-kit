@@ -141,7 +141,7 @@ pub fn loaded_vs_used(items: &[Item], idx: &Index) -> Vec<Row> {
     let sessions = per_session(idx);
     items
         .iter()
-        .filter(|i| i.enabled)
+        .filter(|i| i.enabled && !i.is_shadowed())
         .map(|i| {
             let used = used_in(i, &tools, &skills, &agents);
             let used_in_sessions = sessions
@@ -191,6 +191,17 @@ mod tests {
             controllable: "yes".into(),
             note: None,
         }
+    }
+
+    #[test]
+    fn a_copy_that_claude_code_does_not_load_is_not_listed_as_loaded() {
+        let mut shadowed = item(Kind::Skill, "dup");
+        shadowed.scope = "project".into();
+        shadowed.est_tokens = 0;
+        shadowed.note = Some("shadowed by user copy: Claude Code loads only that one".into());
+        let rows = loaded_vs_used(&[item(Kind::Skill, "dup"), shadowed], &Index::default());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].scope, "user");
     }
 
     #[test]

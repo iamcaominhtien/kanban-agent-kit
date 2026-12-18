@@ -1,10 +1,10 @@
 {
   "name": "limit-agents",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Limit how many subagents run at once in one session, per model (set the numbers with `kanban-kit limits`). Over the limit, a spawn is refused at once with a message that says what to do",
   "hooks": [
     {"event": "PreToolUse", "matcher": "Agent", "args": "hook agent-limit || true", "timeout": 5},
-    {"event": "PostToolUse", "matcher": "Agent", "args": "hook agent-limit || true", "timeout": 5},
+    {"event": "PostToolUse", "matcher": "Agent|TaskStop", "args": "hook agent-limit || true", "timeout": 5},
     {"event": "SubagentStop", "args": "hook agent-limit || true", "timeout": 5},
     {"event": "Stop", "args": "hook agent-limit || true", "timeout": 5},
     {"event": "UserPromptSubmit", "args": "hook agent-limit || true", "timeout": 5},

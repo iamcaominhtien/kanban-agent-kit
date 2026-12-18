@@ -23,6 +23,7 @@ How to repeat: a temp project directory, hooks for `PreToolUse` (matcher `Agent`
 | Normal finish | Pre, Start, Stop, Post, SessionEnd | VERIFIED |
 | `SIGINT` to the `claude -p` process | Pre, Start, **SessionEnd** — **no `SubagentStop`** | VERIFIED |
 | `SIGKILL` | Pre, Start — **nothing else** (no SessionEnd) | VERIFIED |
+| `TaskStop` on a background subagent (main agent stops it, `claude -p` 2.1.346, 2026-12-15, KAK-40) | `PostToolUse` with `tool_name: "TaskStop"` and `tool_response: {task_id: <agent id>, task_type: "local_agent"}`; **no `SubagentStop`** for that agent | VERIFIED |
 | Esc inside an interactive session (aborts a subagent, session continues) | not run; cannot be scripted from `-p` | UNVERIFIED |
 | Teammates (agent teams) and workflow agents: do they pass through the `Agent` tool and these events? | not run | UNVERIFIED |
 
