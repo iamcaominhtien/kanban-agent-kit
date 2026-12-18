@@ -552,6 +552,7 @@ fn sources(projects: &Path, include_sandbox: bool) -> Sources {
         limit_file: None,
         items: None,
         include_sandbox,
+        project: None,
         // the day after the newest fixture session
         now: kit_core::timeutil::parse_iso("2026-12-14T12:00:00Z").unwrap(),
     }

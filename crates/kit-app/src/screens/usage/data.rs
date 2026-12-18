@@ -205,17 +205,28 @@ pub struct Loader {
     src: Source,
     /// The index read so far; None until a load has opened one.
     idx: Option<Index>,
+    /// The project the numbers are narrowed to; None counts every project.
+    project: Option<String>,
 }
 
 impl Loader {
     /// A loader that has read nothing yet.
     pub fn new(src: Source) -> Self {
-        Self { src, idx: None }
+        Self {
+            src,
+            idx: None,
+            project: None,
+        }
     }
 
     /// Change the sandbox filter; `rebuild` then shows the other numbers without reading again.
     pub fn set_sandbox(&mut self, include: bool) {
         self.src.include_sandbox = include;
+    }
+
+    /// Narrow the numbers to one project (None: all); `rebuild` then shows them without reading again.
+    pub fn set_project(&mut self, project: Option<String>) {
+        self.project = project;
     }
 
     /// The index read so far (None before the first `load`): other screens that need the same
@@ -226,9 +237,14 @@ impl Loader {
 
     /// The numbers of the index already read, with the current filter (None before the first read).
     pub fn rebuild(&self) -> Option<Data> {
-        self.idx
-            .as_ref()
-            .map(|idx| from_index(idx, &now_iso(), self.src.include_sandbox))
+        self.idx.as_ref().map(|idx| {
+            from_index_for(
+                idx,
+                &now_iso(),
+                self.src.include_sandbox,
+                self.project.as_deref(),
+            )
+        })
     }
 
     /// Reads the transcripts, or only what changed, and gives the numbers or a note.
@@ -262,7 +278,12 @@ impl Loader {
             },
         }
         let idx = self.idx.as_ref().expect("the index was just opened");
-        from_index(idx, &now_iso(), self.src.include_sandbox)
+        from_index_for(
+            idx,
+            &now_iso(),
+            self.src.include_sandbox,
+            self.project.as_deref(),
+        )
     }
 }
 
@@ -274,6 +295,69 @@ pub fn load(src: &Source) -> Data {
 /// Sorts the rows by tokens, the largest first, then by name.
 fn sort_rows(rows: &mut [Row]) {
     rows.sort_by(|a, b| b.tokens.cmp(&a.tokens).then(a.name.cmp(&b.name)));
+}
+
+/// True when `project` names the project of a session: its shown name, its folder under
+/// `projects/` or its repository (what the Sessions filter accepts).
+fn is_project(project: &str, cwd: Option<&str>, project_dir: &str) -> bool {
+    use crate::screens::sessions::{project_name, repo_key};
+    project_name(cwd, project_dir) == project
+        || project_dir == project
+        || repo_key(cwd, project_dir) == project
+}
+
+/// The index narrowed to one project: its main sessions and their subagents. A subagent file
+/// has no folder of its own, so it follows the folders of the matching main sessions.
+pub fn narrow_to_project(idx: &Index, project: &str) -> Index {
+    let dirs: BTreeSet<String> = idx
+        .files
+        .values()
+        .filter(|e| !e.agg.is_subagent && is_project(project, e.agg.cwd.as_deref(), &e.project_dir))
+        .map(|e| e.project_dir.clone())
+        .collect();
+    Index {
+        version: idx.version,
+        root: idx.root.clone(),
+        files: idx
+            .files
+            .iter()
+            .filter(|(_, e)| dirs.contains(&e.project_dir))
+            .map(|(k, e)| (k.clone(), e.clone()))
+            .collect(),
+    }
+}
+
+/// The items of the project filter: every project with tokens, the largest first. Running
+/// sessions are left out, as they are from every number.
+pub fn project_list(idx: &Index, now_iso: &str, include_sandbox: bool) -> Vec<(String, u64)> {
+    use crate::screens::sessions::project_name;
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    for s in report::sessions(idx, now_iso, RUNNING_WINDOW_S) {
+        if s.running || (!include_sandbox && s.sandbox) {
+            continue;
+        }
+        let name = project_name(s.cwd.as_deref(), &s.project_dir);
+        *by.entry(name).or_default() += s.tokens.total();
+    }
+    let mut v: Vec<(String, u64)> = by.into_iter().filter(|(_, t)| *t > 0).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v
+}
+
+/// `from_index`, narrowed to one project when `project` is given; the filter items keep every
+/// project either way, so the menu does not shrink to the project chosen.
+pub fn from_index_for(
+    idx: &Index,
+    now_iso: &str,
+    include_sandbox: bool,
+    project: Option<&str>,
+) -> Data {
+    let Some(p) = project else {
+        return from_index(idx, now_iso, include_sandbox);
+    };
+    let mut d = from_index(&narrow_to_project(idx, p), now_iso, include_sandbox);
+    d.projects = project_list(idx, now_iso, include_sandbox);
+    d
 }
 
 /// Everything the screen shows, from an index at `now_iso`.
@@ -397,6 +481,7 @@ pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
         v.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then(a.0.cmp(&b.0)));
         d.effort = v;
     }
+    d.projects = project_list(idx, now_iso, include_sandbox);
     d
 }
 
@@ -432,6 +517,40 @@ mod tests {
         assert_eq!(weekday_label("2026-12-14"), "T2");
         assert_eq!(weekday_label("2026-12-13"), "CN");
         assert_eq!(weekday_label("2026-12-08"), "T3");
+    }
+
+    #[test]
+    fn a_project_filter_narrows_the_numbers_to_that_project_and_the_parts_add_up() {
+        let src = Source {
+            projects: Some(
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../kit-usage/tests/fixtures/home/.claude/projects"),
+            ),
+            index: None,
+            no_index: true,
+            include_sandbox: true,
+        };
+        let idx = open_index(&src).expect("the fixture folder reads");
+        // a clock well after the fixtures: no session is running, so every session counts
+        let now = "2030-01-01T00:00:00Z";
+        let all = from_index_for(&idx, now, true, None);
+        assert!(
+            all.projects.len() >= 2,
+            "the fixtures have several projects: {:?}",
+            all.projects
+        );
+        let mut sum = 0;
+        for (name, tokens) in &all.projects {
+            let one = from_index_for(&idx, now, true, Some(name));
+            assert_eq!(one.total_tokens, *tokens, "{name}");
+            assert_eq!(one.projects, all.projects, "the menu keeps every project");
+            assert!(one.total_tokens <= all.total_tokens);
+            sum += one.total_tokens;
+        }
+        assert_eq!(sum, all.total_tokens, "the projects add up to the whole");
+        let none = from_index_for(&idx, now, true, Some("no-such-project"));
+        assert!(none.is_empty());
+        assert_eq!(none.projects, all.projects);
     }
 
     #[test]

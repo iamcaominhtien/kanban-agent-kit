@@ -41,9 +41,30 @@
     - span.pill.warning [1315.8, 51, 98.2, 24]; text: "Sample data"; bg: rgb(255, 243, 204); border: 1px solid rgb(28, 25, 23); radius: 9999px; font: Be Vietnam Pro 12px/16px w600 rgb(28, 25, 23); padding: 0px 10px; layout: flex row gap 6px
     - h1.h [258, 118, 252.05, 38]; text: "Usage & chi phí"; font: Space Grotesk 34px/38px w700 rgb(28, 25, 23) ls -0.34px uppercase
     - div.t-body [258, 158, 432.66, 24]; text: "24.6M tokens · $38.40 (chưa gồm phiên đang chạy 3f9a21)"; font: Be Vietnam Pro 15px/24px w400 rgb(28, 25, 23)
-    - div.seg [1060.23, 118, 353.77, 36]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; layout: inline-flex row gap normal
-      - a [1062.23, 120, 77.31, 32]; link -> Projects.dc.html; text: "Project"; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px
-      - a [1139.55, 120, 79.92, 32]; link -> Sessions.dc.html; text: "Session"; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px
+    - summary [1066.95, 118, 138.52, 36]; text: "Dự án: Tất cả"; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px; layout: flex row gap 8px
+      - icon "" [1177.47, 130, 12, 12]
+    - div.pf-menu [905.47, 200, 300, 287]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 6px 6px 0px 0px; radius: 16px; padding: 8px; layout: flex column gap 2px
+      - button.pf-item.on [915.47, 210, 280, 34]; bg: rgb(255, 216, 107); radius: 8px; padding: 8px 10px; layout: flex row gap 8px
+        - icon "" [925.47, 219, 16, 16]
+        - span [949.47, 218, 81.31, 18]; text: "Tất cả dự án"; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23)
+        - span.n [1149.47, 219, 36, 16]; text: "24.6M"; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23)
+      - button.pf-item [915.47, 246, 280, 34]; radius: 8px; padding: 8px 10px; layout: flex row gap 8px
+        - span [949.47, 254, 124.81, 18]; text: "kanban-agent-kit"; font: JetBrains Mono 13px/18px w500 rgb(28, 25, 23)
+        - span.n [1149.47, 255, 36, 16]; text: "11.2M"; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23)
+      - button.pf-item [915.47, 282, 280, 34]; radius: 8px; padding: 8px 10px; layout: flex row gap 8px
+        - span [949.47, 290, 85.81, 18]; text: "api-gateway"; font: JetBrains Mono 13px/18px w500 rgb(28, 25, 23)
+        - span.n [1156.66, 291, 28.81, 16]; text: "6.4M"; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23)
+      - button.pf-item [915.47, 318, 280, 34]; radius: 8px; padding: 8px 10px; layout: flex row gap 8px
+        - span [949.47, 326, 93.61, 18]; text: "ml-notebooks"; font: JetBrains Mono 13px/18px w500 rgb(28, 25, 23)
+        - span.n [1156.66, 327, 28.81, 16]; text: "3.1M"; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23)
+      - button.pf-item [915.47, 354, 280, 34]; radius: 8px; padding: 8px 10px; layout: flex row gap 8px
+        - span [949.47, 362, 70.2, 18]; text: "docs-site"; font: JetBrains Mono 13px/18px w500 rgb(28, 25, 23)
+        - span.n [1156.66, 363, 28.81, 16]; text: "2.4M"; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23)
+      - button.pf-item [915.47, 390, 280, 34]; radius: 8px; padding: 8px 10px; layout: flex row gap 8px
+        - span [949.47, 398, 117, 18]; text: "infra-terraform"; font: JetBrains Mono 13px/18px w500 rgb(28, 25, 23)
+        - span.n [1156.66, 399, 28.81, 16]; text: "1.5M"; font: JetBrains Mono 12px/16px w500 rgb(28, 25, 23)
+      - div.pf-note [915.47, 432, 280, 45]; text: "Lọc áp dụng cho mọi thẻ và biểu đồ trên trang này. Sample data."; border: 1px solid rgb(28, 25, 23); font: Be Vietnam Pro 12px/16px w400 rgb(74, 68, 63); padding: 8px 10px 4px
+    - div.seg [1217.47, 118, 196.53, 36]; bg: rgb(255, 253, 248); border: 2px solid rgb(28, 25, 23); shadow: rgb(28, 25, 23) 2px 2px 0px 0px; radius: 12px; layout: flex row gap normal
       - span [1219.47, 120, 69.05, 32]; text: "Agent"; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px
       - span [1288.52, 120, 69.81, 32]; text: "Model"; font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px
       - span.on [1358.33, 120, 53.67, 32]; text: "Day"; bg: rgb(255, 216, 107); font: Be Vietnam Pro 13px/18px w600 rgb(28, 25, 23); padding: 7px 14px

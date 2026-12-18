@@ -119,9 +119,58 @@ pub struct Data {
     pub effort: Vec<(String, u32)>,
     /// A sentence for the empty card when nothing could be read (an unreadable folder).
     pub note: Option<String>,
+    /// Every project with usage and its tokens, largest first: the items of the project filter.
+    /// Always the whole history, even when the numbers above are filtered to one project.
+    pub projects: Vec<(String, u64)>,
+}
+
+/// `n` scaled by `f`, rounded to the nearest whole number.
+fn scaled(n: u64, f: f64) -> u64 {
+    (n as f64 * f).round() as u64
 }
 
 impl Data {
+    /// These numbers narrowed to the project `name` by its share of the tokens: the fake data
+    /// has no per-project history, so every figure is scaled. An unknown name gives an empty set.
+    pub fn for_project(&self, name: &str) -> Data {
+        let Some(&(_, tokens)) = self.projects.iter().find(|(n, _)| n == name) else {
+            return Data {
+                projects: self.projects.clone(),
+                ..Default::default()
+            };
+        };
+        let f = tokens as f64 / self.total_tokens.max(1) as f64;
+        let rows = |v: &[Row]| -> Vec<Row> {
+            v.iter()
+                .map(|r| Row {
+                    tokens: scaled(r.tokens, f),
+                    cost: r.cost.map(|c| c * f),
+                    ..r.clone()
+                })
+                .collect()
+        };
+        Data {
+            total_tokens: tokens,
+            total_cost: self.total_cost.map(|c| c * f),
+            days: self
+                .days
+                .iter()
+                .map(|d| Day {
+                    tokens: d.tokens.map(|t| scaled(t, f)),
+                    cost: d.cost.map(|c| c * f),
+                    ..d.clone()
+                })
+                .collect(),
+            models: rows(&self.models),
+            agents: rows(&self.agents),
+            cache_read: scaled(self.cache_read, f),
+            cache_write: scaled(self.cache_write, f),
+            saved_usd: self.saved_usd.map(|c| c * f),
+            compactions: self.compactions.map(|c| scaled(c, f)),
+            ..self.clone()
+        }
+    }
+
     /// No session at all: the screen shows the empty state instead of zeros.
     pub fn is_empty(&self) -> bool {
         self.total_tokens == 0 && self.models.is_empty() && self.agents.is_empty()
@@ -193,6 +242,14 @@ pub fn data() -> Data {
             ("low".into(), 15),
         ],
         note: None,
+        // the shares add up to the 24.6M of the board
+        projects: vec![
+            ("kanban-agent-kit".into(), 11_200_000),
+            ("api-gateway".into(), 6_400_000),
+            ("ml-notebooks".into(), 3_100_000),
+            ("docs-site".into(), 2_400_000),
+            ("infra-terraform".into(), 1_500_000),
+        ],
     }
 }
 
@@ -217,6 +274,29 @@ mod tests {
         let days_cost: f64 = d.days.iter().filter_map(|x| x.cost).sum();
         assert!((days_cost - 38.40).abs() < 0.005);
         assert!(!d.is_empty());
+    }
+
+    #[test]
+    fn the_project_items_add_up_to_the_total() {
+        let d = data();
+        assert_eq!(d.projects.iter().map(|p| p.1).sum::<u64>(), d.total_tokens);
+    }
+
+    #[test]
+    fn one_project_has_its_share_of_every_number() {
+        let d = data();
+        let k = d.for_project("kanban-agent-kit");
+        assert_eq!(k.total_tokens, 11_200_000);
+        assert_eq!(k.projects, d.projects, "the menu keeps every project");
+        // the tables and the chart add up to the project's own total, within rounding
+        for rows in [&k.models, &k.agents] {
+            let sum: u64 = rows.iter().map(|r| r.tokens).sum();
+            assert!(sum.abs_diff(k.total_tokens) <= 3, "{sum}");
+        }
+        let days: u64 = k.days.iter().map(Day::total).sum();
+        assert!(days.abs_diff(k.total_tokens) <= 21, "{days}");
+        assert!(k.total_cost.unwrap() < d.total_cost.unwrap());
+        assert!(d.for_project("nope").is_empty());
     }
 
     #[test]

@@ -16,6 +16,7 @@ pub mod meter;
 pub mod motion;
 pub mod pill;
 pub mod pillbtn;
+pub mod projectfilter;
 pub mod record;
 pub mod ring;
 pub mod row;
