@@ -755,7 +755,7 @@ pub const COLUMNS: [&str; 10] = [
 ];
 /// The board's column widths in px (they add up to the 1152 of a 1156 px card).
 pub const COLUMN_W: [f32; 10] = [
-    228.0, 112.0, 140.0, 96.0, 70.0, 80.0, 92.0, 76.0, 130.0, 128.0,
+    218.0, 119.39, 143.64, 94.91, 65.61, 73.39, 88.47, 73.89, 146.06, 128.64,
 ];
 
 /// Compare two values that may be missing: a missing one is last in both directions.
@@ -1374,7 +1374,7 @@ fn draw_row(
         None => (NO_NAME, &theme::T_TD, theme::INK_SECONDARY, true),
     };
     let name_rect = Rect::from_min_size(
-        egui::pos2(xs[0], rect.min.y + 6.0),
+        egui::pos2(xs[0], rect.min.y + 2.75),
         egui::vec2(name_w, 20.0),
     );
     cell_text_fit(
@@ -1391,7 +1391,7 @@ fn draw_row(
     let shown_id = short_id(&r.id);
     let id_box = text::width(ui, &shown_id, &T_ID);
     let id_rect = Rect::from_min_size(
-        egui::pos2(xs[0], rect.min.y + 27.0),
+        egui::pos2(xs[0], rect.min.y + 27.75),
         egui::vec2(id_box, 16.0),
     );
     let resp = ui.interact(
@@ -1433,19 +1433,13 @@ fn draw_row(
             3,
         );
     };
-    td(ui, 1, &r.when, &theme::T_TD, false);
-    td(ui, 2, &r.project, &theme::T_TD, false);
-    td(ui, 3, &r.model, &theme::T_TD, false);
-    td(ui, 4, &r.effort_text(), &theme::T_TD, false);
-    td(ui, 5, &fmt_tokens(r.tokens), &theme::T_TD, false);
-    td(
-        ui,
-        6,
-        &r.cost_text(),
-        &theme::T_TD,
-        r.cost == CostCell::Pending,
-    );
-    td(ui, 7, &r.agents.to_string(), &theme::T_TD, false);
+    td(ui, 1, &r.when, &T_TD13, false);
+    td(ui, 2, &r.project, &T_TD13, false);
+    td(ui, 3, &r.model, &T_TD13, false);
+    td(ui, 4, &r.effort_text(), &T_TD13, false);
+    td(ui, 5, &fmt_tokens(r.tokens), &T_TD13, false);
+    td(ui, 6, &r.cost_text(), &T_TD13, r.cost == CostCell::Pending);
+    td(ui, 7, &r.agents.to_string(), &T_TD13, false);
     let lines = r.lines_text();
     let lines_style = if lines.starts_with("not recorded") {
         &T_TD12
@@ -1621,7 +1615,7 @@ mod tests {
     fn ids(l: &[Element]) -> Vec<String> {
         l.iter()
             .filter(|e| {
-                e.kind == "text" && e.size == 14.0 && e.font.as_deref() == Some("JetBrains Mono")
+                e.kind == "text" && e.size == 12.0 && e.font.as_deref() == Some("JetBrains Mono")
             })
             .filter_map(|e| e.text.clone())
             .collect()
@@ -2129,7 +2123,7 @@ mod tests {
         })
         .collect();
         for (got, want) in xs.iter().zip([
-            344.86, 481.67, 646.75, 755.03, 829.17, 912.38, 1013.16, 1096.95,
+            478.0, 597.39, 741.03, 835.94, 901.55, 974.94, 1063.41, 1137.3,
         ]) {
             assert!((got - want).abs() <= 1.0, "{got} vs {want}");
         }
