@@ -9,6 +9,8 @@ pub mod live;
 pub mod loaded;
 pub mod report;
 pub mod runs;
+pub mod session_log;
+pub mod session_view;
 pub mod transcript;
 
 pub use report::NOT_PRICED;

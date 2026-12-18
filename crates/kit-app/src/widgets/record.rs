@@ -141,6 +141,27 @@ pub fn texts(list: &[Element]) -> Vec<String> {
         .collect()
 }
 
+/// Every string in `list` once, in order: the `text` elements and the texts of boxes (pills, tabs).
+pub fn all_texts(list: &[Element]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: Vec<(i32, i32, String)> = Vec::new();
+    for e in list {
+        let Some(t) = e
+            .text
+            .clone()
+            .filter(|_| e.kind == "text" || e.font.is_some())
+        else {
+            continue;
+        };
+        let key = (e.x.round() as i32, e.y.round() as i32, t.clone());
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(t);
+        }
+    }
+    out
+}
+
 /// The `card` elements in `list`, in order.
 pub fn cards(list: &[Element]) -> Vec<&Element> {
     list.iter().filter(|e| e.kind == "card").collect()

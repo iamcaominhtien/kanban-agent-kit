@@ -1,0 +1,2064 @@
+{
+ "board": "LogExpanded",
+ "viewport": [
+  1440,
+  810
+ ],
+ "source": "DOM getBoundingClientRect",
+ "fontsLoaded": [
+  "Be Vietnam Pro 400",
+  "Be Vietnam Pro 400",
+  "Be Vietnam Pro 400",
+  "Be Vietnam Pro 500",
+  "Be Vietnam Pro 600",
+  "Be Vietnam Pro 600",
+  "Be Vietnam Pro 600",
+  "Be Vietnam Pro 700",
+  "Be Vietnam Pro 700",
+  "JetBrains Mono 500",
+  "JetBrains Mono 500",
+  "Space Grotesk 600",
+  "Space Grotesk 600"
+ ],
+ "scrollSize": [
+  1440,
+  810
+ ],
+ "rects": [
+  {
+   "label": "div",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "bg": "rgb(255, 249, 240)",
+   "border": "2px rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 2,
+   "y": 2,
+   "w": 1436,
+   "h": 32,
+   "bg": "rgb(255, 253, 248)"
+  },
+  {
+   "label": "i",
+   "x": 16,
+   "y": 11,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "i",
+   "x": 36,
+   "y": 11,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "i",
+   "x": 56,
+   "y": 11,
+   "w": 12,
+   "h": 12,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 76,
+   "y": 7,
+   "w": 1296,
+   "h": 20,
+   "text": "Kanban Kit Monitor",
+   "font": "\"Be Vietnam Pro\" 13px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "nav.rail",
+   "x": 2,
+   "y": 34,
+   "w": 232,
+   "h": 774,
+   "bg": "rgb(255, 253, 248)"
+  },
+  {
+   "label": "a.nav -> Overview.dc.html",
+   "x": 18,
+   "y": 50,
+   "w": 198,
+   "h": 44,
+   "text": "Tổng quan",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-home",
+   "x": 32,
+   "y": 60,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Projects.dc.html",
+   "x": 18,
+   "y": 102,
+   "w": 198,
+   "h": 44,
+   "text": "Dự án",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-folder",
+   "x": 32,
+   "y": 112,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav.active -> Sessions.dc.html",
+   "x": 18,
+   "y": 154,
+   "w": 198,
+   "h": 44,
+   "text": "Lịch sử phiên",
+   "bg": "rgb(255, 216, 107)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon agent-test-runner",
+   "x": 32,
+   "y": 164,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Usage.dc.html",
+   "x": 18,
+   "y": 206,
+   "w": 198,
+   "h": 44,
+   "text": "Usage & chi phí",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon metric-cost",
+   "x": 32,
+   "y": 216,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Loaded.dc.html",
+   "x": 18,
+   "y": 258,
+   "w": 198,
+   "h": 44,
+   "text": "Đã tải, chưa dùng",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-download",
+   "x": 32,
+   "y": 268,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Context.dc.html",
+   "x": 18,
+   "y": 310,
+   "w": 198,
+   "h": 44,
+   "text": "Start context",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-doc",
+   "x": 32,
+   "y": 320,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Insights.dc.html",
+   "x": 18,
+   "y": 362,
+   "w": 198,
+   "h": 44,
+   "text": "Insights",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon bulb",
+   "x": 32,
+   "y": 372,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Live.dc.html",
+   "x": 18,
+   "y": 414,
+   "w": 198,
+   "h": 44,
+   "text": "Live",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon action-live",
+   "x": 32,
+   "y": 424,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a.nav -> Settings.dc.html",
+   "x": 18,
+   "y": 748,
+   "w": 198,
+   "h": 44,
+   "text": "Cài đặt",
+   "border": "2px rgba(0, 0, 0, 0)",
+   "radius": "12px",
+   "font": "\"Be Vietnam Pro\" 14px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "icon nav-settings",
+   "x": 32,
+   "y": 758,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "label": "a -> Palette.dc.html",
+   "x": 258,
+   "y": 43,
+   "w": 420,
+   "h": 40
+  },
+  {
+   "label": "input.input placeholder=\"Nhảy tới…\" type=text",
+   "x": 258,
+   "y": 43,
+   "w": 420,
+   "h": 40,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "span.kbd",
+   "x": 640.77,
+   "y": 52,
+   "w": 27.23,
+   "h": 18,
+   "text": "⌘K",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.pill.warning",
+   "x": 1315.8,
+   "y": 51,
+   "w": 98.2,
+   "h": 24,
+   "text": "Sample data",
+   "bg": "rgb(255, 243, 204)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.t-body-sm",
+   "x": 258,
+   "y": 118,
+   "w": 1156,
+   "h": 21,
+   "text": "/",
+   "font": "\"Be Vietnam Pro\" 13px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "a -> Sessions.dc.html",
+   "x": 258,
+   "y": 120,
+   "w": 99.31,
+   "h": 16,
+   "text": "← Lịch sử phiên",
+   "font": "\"Be Vietnam Pro\" 13px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.mono",
+   "x": 376.14,
+   "y": 120,
+   "w": 46.81,
+   "h": 17,
+   "text": "bb4592",
+   "font": "\"JetBrains Mono\" 13px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.card.tile",
+   "x": 258,
+   "y": 151,
+   "w": 1156,
+   "h": 74,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "div.t-h3",
+   "x": 280,
+   "y": 166,
+   "w": 170,
+   "h": 24,
+   "text": "Agent timeline",
+   "font": "\"Space Grotesk\" 18px/24px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.t-body-sm",
+   "x": 280,
+   "y": 190,
+   "w": 170,
+   "h": 20,
+   "text": "02:10 → 04:35 · 8 agents",
+   "font": "\"Be Vietnam Pro\" 12px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 466,
+   "y": 173,
+   "w": 760,
+   "h": 3,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "2px"
+  },
+  {
+   "label": "div",
+   "x": 471.09,
+   "y": 177,
+   "w": 148.59,
+   "h": 6,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div",
+   "x": 481.39,
+   "y": 185,
+   "w": 55.59,
+   "h": 6,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div",
+   "x": 634.39,
+   "y": 193,
+   "w": 8.8,
+   "h": 6,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div",
+   "x": 692.89,
+   "y": 177,
+   "w": 129.59,
+   "h": 6,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div",
+   "x": 714.89,
+   "y": 185,
+   "w": 62.19,
+   "h": 6,
+   "bg": "rgb(92, 225, 184)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div",
+   "x": 911.19,
+   "y": 193,
+   "w": 117.09,
+   "h": 6,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div",
+   "x": 1119.89,
+   "y": 177,
+   "w": 106.09,
+   "h": 6,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "3px"
+  },
+  {
+   "label": "div.brk",
+   "x": 868.59,
+   "y": 173,
+   "w": 28,
+   "h": 30,
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "label": "div.rsel",
+   "x": 612.39,
+   "y": 173,
+   "w": 205,
+   "h": 30,
+   "bg": "rgba(139, 114, 255, 0.15)"
+  },
+  {
+   "label": "i",
+   "x": 608.39,
+   "y": 177,
+   "w": 8,
+   "h": 22,
+   "bg": "rgb(139, 114, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "4px"
+  },
+  {
+   "label": "i",
+   "x": 813.39,
+   "y": 177,
+   "w": 8,
+   "h": 22,
+   "bg": "rgb(139, 114, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "4px"
+  },
+  {
+   "label": "span.seg",
+   "x": 1259.45,
+   "y": 170,
+   "w": 132.55,
+   "h": 36,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "12px"
+  },
+  {
+   "label": "span.on",
+   "x": 1261.45,
+   "y": 172,
+   "w": 62,
+   "h": 32,
+   "text": "Time",
+   "bg": "rgb(255, 216, 107)",
+   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 1323.45,
+   "y": 172,
+   "w": 66.55,
+   "h": 32,
+   "text": "Token",
+   "font": "\"Be Vietnam Pro\" 13px/18px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.card.tile",
+   "x": 258,
+   "y": 237,
+   "w": 1156,
+   "h": 547,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 4px 4px 0px 0px",
+   "radius": "16px"
+  },
+  {
+   "label": "span.t-h3",
+   "x": 280,
+   "y": 258,
+   "w": 99.39,
+   "h": 24,
+   "text": "Log sự kiện",
+   "font": "\"Space Grotesk\" 18px/24px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.mono",
+   "x": 389.39,
+   "y": 258,
+   "w": 109.2,
+   "h": 24,
+   "text": "1 284 / 48 210",
+   "font": "\"JetBrains Mono\" 13px/24px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvbtn",
+   "x": 798.78,
+   "y": 256,
+   "w": 79.72,
+   "h": 28,
+   "text": "error 7",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 810.78,
+   "y": 265,
+   "w": 10,
+   "h": 10,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.lvbtn",
+   "x": 888.5,
+   "y": 256,
+   "w": 104.3,
+   "h": 28,
+   "text": "warning 31",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 900.5,
+   "y": 265,
+   "w": 10,
+   "h": 10,
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.lvbtn",
+   "x": 1002.8,
+   "y": 256,
+   "w": 97.98,
+   "h": 28,
+   "text": "info 1 246",
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 1014.8,
+   "y": 265,
+   "w": 10,
+   "h": 10,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.lvbtn.off",
+   "x": 1110.78,
+   "y": 256,
+   "w": 130.81,
+   "h": 28,
+   "text": "debug 2 341 ẩn",
+   "bg": "rgb(255, 249, 240)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(74, 68, 63)"
+  },
+  {
+   "label": "i",
+   "x": 1122.78,
+   "y": 265,
+   "w": 10,
+   "h": 10,
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span",
+   "x": 1251.59,
+   "y": 260,
+   "w": 1.5,
+   "h": 20,
+   "bg": "rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.t-body-sm",
+   "x": 1263.09,
+   "y": 260,
+   "w": 72.91,
+   "h": 20,
+   "text": "Hiện debug",
+   "font": "\"Be Vietnam Pro\" 13px/20px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "input.toggle placeholder=\"\" type=checkbox",
+   "x": 1346,
+   "y": 257,
+   "w": 46,
+   "h": 26,
+   "bg": "rgb(243, 236, 224)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "9999px"
+  },
+  {
+   "label": "div.qbox",
+   "x": 280,
+   "y": 293,
+   "w": 845.55,
+   "h": 36,
+   "bg": "rgb(255, 253, 248)",
+   "border": "2px rgb(28, 25, 23)",
+   "shadow": "rgb(28, 25, 23) 2px 2px 0px 0px",
+   "radius": "8px"
+  },
+  {
+   "label": "icon action-filter",
+   "x": 292,
+   "y": 302,
+   "w": 18,
+   "h": 18
+  },
+  {
+   "label": "span.qph",
+   "x": 318,
+   "y": 301,
+   "w": 366.61,
+   "h": 20,
+   "text": "ví dụ: agent:kk-advisor level:error tool:Bash …",
+   "font": "\"JetBrains Mono\" 13px/20px 500 rgb(74, 68, 63)"
+  },
+  {
+   "label": "span.fchip.add",
+   "x": 1133.55,
+   "y": 297,
+   "w": 65.05,
+   "h": 28,
+   "text": "agent ▾",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "8px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.fchip.add",
+   "x": 1206.59,
+   "y": 297,
+   "w": 55.45,
+   "h": 28,
+   "text": "kind ▾",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "8px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.fchip.add",
+   "x": 1270.05,
+   "y": 297,
+   "w": 121.95,
+   "h": 28,
+   "text": "tool · skill · MCP ▾",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "8px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.lhead",
+   "x": 280,
+   "y": 337,
+   "w": 1112,
+   "h": 24,
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "8px"
+  },
+  {
+   "label": "span",
+   "x": 317,
+   "y": 341,
+   "w": 84,
+   "h": 16,
+   "text": "Thời gian",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 409,
+   "y": 341,
+   "w": 136,
+   "h": 16,
+   "text": "Agent",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 553,
+   "y": 341,
+   "w": 70,
+   "h": 16,
+   "text": "Level",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 631,
+   "y": 341,
+   "w": 150,
+   "h": 16,
+   "text": "Loại",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 789,
+   "y": 341,
+   "w": 594,
+   "h": 16,
+   "text": "Nội dung",
+   "font": "\"Be Vietnam Pro\" 12px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.mono",
+   "x": 288,
+   "y": 365.5,
+   "w": 20,
+   "h": 20,
+   "text": "▸",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.tm",
+   "x": 316,
+   "y": 365.5,
+   "w": 84,
+   "h": 20,
+   "text": "02:33:02",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 408,
+   "y": 371.5,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.sm",
+   "x": 422,
+   "y": 365.5,
+   "w": 64.81,
+   "h": 20,
+   "text": "web-fetch",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvl.info",
+   "x": 552,
+   "y": 365.5,
+   "w": 70,
+   "h": 20,
+   "text": "info",
+   "bg": "rgb(233, 228, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 11px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kind",
+   "x": 630,
+   "y": 363,
+   "w": 66.81,
+   "h": 20,
+   "text": "tool_use",
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.sm",
+   "x": 788,
+   "y": 365.5,
+   "w": 596,
+   "h": 20,
+   "text": "WebFetch https://docs.rs/egui/latest/egui/struct.Painter.html",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.mono",
+   "x": 288,
+   "y": 395.5,
+   "w": 20,
+   "h": 20,
+   "text": "▸",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.tm",
+   "x": 316,
+   "y": 395.5,
+   "w": 84,
+   "h": 20,
+   "text": "02:41:15",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 408,
+   "y": 401.5,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.sm",
+   "x": 422,
+   "y": 395.5,
+   "w": 115.2,
+   "h": 20,
+   "text": "kk-tester-writer",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvl.info",
+   "x": 552,
+   "y": 395.5,
+   "w": 70,
+   "h": 20,
+   "text": "info",
+   "bg": "rgb(233, 228, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 11px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kind",
+   "x": 630,
+   "y": 393,
+   "w": 66.81,
+   "h": 20,
+   "text": "thinking",
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.sm",
+   "x": 788,
+   "y": 395.5,
+   "w": 596,
+   "h": 20,
+   "text": "Cần ca cho khoảng chọn rỗng, khoảng ngược (kéo từ phải sang trái) và double-click đặt lại.",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.lrow.warning",
+   "x": 280,
+   "y": 421,
+   "w": 1112,
+   "h": 30,
+   "bg": "rgb(255, 243, 204)"
+  },
+  {
+   "label": "span.mono",
+   "x": 288,
+   "y": 425.5,
+   "w": 20,
+   "h": 20,
+   "text": "▸",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.tm",
+   "x": 316,
+   "y": 425.5,
+   "w": 84,
+   "h": 20,
+   "text": "02:44:52",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 408,
+   "y": 431.5,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.sm",
+   "x": 422,
+   "y": 425.5,
+   "w": 115.2,
+   "h": 20,
+   "text": "kk-tester-writer",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvl.warning",
+   "x": 552,
+   "y": 425.5,
+   "w": 70,
+   "h": 20,
+   "text": "warning",
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 11px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kind",
+   "x": 630,
+   "y": 423,
+   "w": 86.61,
+   "h": 20,
+   "text": "tool_result",
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.sm",
+   "x": 788,
+   "y": 425.5,
+   "w": 596,
+   "h": 20,
+   "text": "Bash exit 1: cargo test -p kit-app --lib timeline:: (2 failed, 14 passed)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.lrow.error",
+   "x": 280,
+   "y": 451,
+   "w": 1112,
+   "h": 30,
+   "bg": "rgb(233, 228, 255)",
+   "border": "2px rgb(28, 25, 23)",
+   "radius": "8px"
+  },
+  {
+   "label": "span.mono",
+   "x": 290,
+   "y": 457,
+   "w": 20,
+   "h": 20,
+   "text": "▾",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.tm",
+   "x": 318,
+   "y": 457,
+   "w": 84,
+   "h": 20,
+   "text": "02:46:40",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 410,
+   "y": 463,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.sm",
+   "x": 424,
+   "y": 457,
+   "w": 28.81,
+   "h": 20,
+   "text": "main",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvl.error",
+   "x": 554,
+   "y": 457,
+   "w": 70,
+   "h": 20,
+   "text": "error",
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 11px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kind",
+   "x": 632,
+   "y": 454.5,
+   "w": 86.61,
+   "h": 20,
+   "text": "tool_result",
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.sm",
+   "x": 790,
+   "y": 457,
+   "w": 592,
+   "h": 20,
+   "text": "mcp__kanban__ticket: is_error · ValidationError: 25 validation errors for TicketInput",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 280,
+   "y": 481,
+   "w": 1112,
+   "h": 188,
+   "bg": "rgb(255, 253, 248)"
+  },
+  {
+   "label": "span",
+   "x": 294,
+   "y": 491,
+   "w": 66.61,
+   "h": 22,
+   "text": "Agent",
+   "font": "\"Be Vietnam Pro\" 12px/18px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "b.mono",
+   "x": 331.8,
+   "y": 492,
+   "w": 28.81,
+   "h": 16,
+   "text": "main",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 376.61,
+   "y": 491,
+   "w": 164.7,
+   "h": 22,
+   "text": "Tool",
+   "font": "\"Be Vietnam Pro\" 12px/18px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "b.mono",
+   "x": 404.5,
+   "y": 492,
+   "w": 136.81,
+   "h": 16,
+   "text": "mcp__kanban__ticket",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 557.31,
+   "y": 491,
+   "w": 174.69,
+   "h": 22,
+   "text": "tool_use_id",
+   "font": "\"Be Vietnam Pro\" 12px/18px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "b.mono",
+   "x": 631.19,
+   "y": 492,
+   "w": 100.81,
+   "h": 16,
+   "text": "toolu_01Xq…9fE",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span",
+   "x": 748,
+   "y": 491,
+   "w": 305.91,
+   "h": 22,
+   "text": "Lý do level",
+   "font": "\"Be Vietnam Pro\" 12px/18px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "b",
+   "x": 812.5,
+   "y": 492,
+   "w": 241.41,
+   "h": 15,
+   "text": "error: is_error của tool không phải Bash",
+   "font": "\"Be Vietnam Pro\" 12px/18px 700 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.fchip.add",
+   "x": 1300.25,
+   "y": 491,
+   "w": 77.75,
+   "h": 22,
+   "text": "Sao chép",
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "8px",
+   "font": "\"Be Vietnam Pro\" 12px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.xbox",
+   "x": 294,
+   "y": 521,
+   "w": 1084,
+   "h": 112,
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "8px"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 530,
+   "w": 1050,
+   "h": 18,
+   "text": "mcp__kanban__ticket: is_error · ValidationError: 25 validation errors for TicketInput",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 548,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.0.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 566,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 584,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 602,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.1.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 620,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 638,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 656,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.2.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 674,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 692,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 710,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.3.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 728,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 746,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 764,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.4.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 782,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 800,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 818,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.5.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 836,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 854,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 872,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.6.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 890,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 908,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 926,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.7.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 944,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 962,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 980,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.8.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 998,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1016,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1034,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.9.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1052,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1070,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1088,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.10.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1106,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1124,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1142,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.11.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1160,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1178,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1196,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.12.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1214,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1232,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1250,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.13.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1268,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1286,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1304,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.14.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1322,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1340,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1358,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.15.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1376,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1394,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1412,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.16.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1430,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1448,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1466,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.17.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1484,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1502,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1520,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.18.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1538,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1556,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1574,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.19.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1592,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1610,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1628,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.20.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1646,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1664,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1682,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.21.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1700,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1718,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1736,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.22.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1754,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1772,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1790,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.23.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1808,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1826,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1844,
+   "w": 1050,
+   "h": 18,
+   "text": "acceptance_criteria.24.text",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1862,
+   "w": 1050,
+   "h": 18,
+   "text": "Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div",
+   "x": 305,
+   "y": 1880,
+   "w": 1050,
+   "h": 18,
+   "text": "For further information visit https://errors.pydantic.dev/2.9/v/string_type",
+   "font": "\"JetBrains Mono\" 12px/18px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.sbar",
+   "x": 1365,
+   "y": 528,
+   "w": 10,
+   "h": 98,
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px"
+  },
+  {
+   "label": "b",
+   "x": 1364.5,
+   "y": 527.5,
+   "w": 11,
+   "h": 7.67,
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px"
+  },
+  {
+   "label": "div.t-body-sm",
+   "x": 294,
+   "y": 637,
+   "w": 1084,
+   "h": 20,
+   "text": "5 200 ký tự · dòng 1–6 / 76 · cuộn trong khung này, trang không cuộn theo",
+   "font": "\"Be Vietnam Pro\" 12px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.lrow.warning",
+   "x": 280,
+   "y": 669,
+   "w": 1112,
+   "h": 30,
+   "bg": "rgb(255, 243, 204)"
+  },
+  {
+   "label": "span.mono",
+   "x": 288,
+   "y": 673.5,
+   "w": 20,
+   "h": 20,
+   "text": "▸",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.tm",
+   "x": 316,
+   "y": 673.5,
+   "w": 84,
+   "h": 20,
+   "text": "02:47:30",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 408,
+   "y": 679.5,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(139, 114, 255)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.sm",
+   "x": 422,
+   "y": 673.5,
+   "w": 28.81,
+   "h": 20,
+   "text": "main",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvl.warning",
+   "x": 552,
+   "y": 673.5,
+   "w": 70,
+   "h": 20,
+   "text": "warning",
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 11px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kind",
+   "x": 630,
+   "y": 671,
+   "w": 80,
+   "h": 20,
+   "text": "permission",
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.sm",
+   "x": 788,
+   "y": 673.5,
+   "w": 596,
+   "h": 20,
+   "text": "Permission rejected: Bash rm -rf target (người dùng từ chối)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.lrow.warning",
+   "x": 280,
+   "y": 699,
+   "w": 1112,
+   "h": 30,
+   "bg": "rgb(255, 243, 204)"
+  },
+  {
+   "label": "span.mono",
+   "x": 288,
+   "y": 703.5,
+   "w": 20,
+   "h": 20,
+   "text": "▸",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.tm",
+   "x": 316,
+   "y": 703.5,
+   "w": 84,
+   "h": 20,
+   "text": "02:51:10",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "i",
+   "x": 408,
+   "y": 709.5,
+   "w": 8,
+   "h": 8,
+   "bg": "rgb(255, 122, 89)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "50%"
+  },
+  {
+   "label": "span.sm",
+   "x": 422,
+   "y": 703.5,
+   "w": 115.2,
+   "h": 20,
+   "text": "kk-tester-writer",
+   "font": "\"JetBrains Mono\" 12px/20px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.lvl.warning",
+   "x": 552,
+   "y": 703.5,
+   "w": 70,
+   "h": 20,
+   "text": "warning",
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px",
+   "font": "\"Be Vietnam Pro\" 11px/16px 600 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.kind",
+   "x": 630,
+   "y": 701,
+   "w": 40.41,
+   "h": 20,
+   "text": "hook",
+   "bg": "rgb(255, 253, 248)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "6px",
+   "font": "\"JetBrains Mono\" 11px/16px 500 rgb(28, 25, 23)"
+  },
+  {
+   "label": "span.sm",
+   "x": 788,
+   "y": 703.5,
+   "w": 596,
+   "h": 20,
+   "text": "Stop · rust_lint.py · stderr 4 dòng, exit 1 · 9,8 s (không dừng lượt)",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  },
+  {
+   "label": "div.sbar",
+   "x": 1380,
+   "y": 361,
+   "w": 10,
+   "h": 379,
+   "bg": "rgb(243, 236, 224)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px"
+  },
+  {
+   "label": "b",
+   "x": 1379.5,
+   "y": 368.03,
+   "w": 11,
+   "h": 11.3,
+   "bg": "rgb(255, 216, 107)",
+   "border": "1px rgb(28, 25, 23)",
+   "radius": "9999px"
+  },
+  {
+   "label": "div.t-body-sm",
+   "x": 280,
+   "y": 746,
+   "w": 1112,
+   "h": 20,
+   "text": "Bấm lại hàng để thu gọn · phím ↑ ↓ đổi hàng · Enter mở hoặc thu",
+   "font": "\"Be Vietnam Pro\" 13px/20px 400 rgb(28, 25, 23)"
+  }
+ ]
+}

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-/// The 14 screens (the boards). Palette, Turnoff and AiRun are overlays over another screen.
+/// The 15 screens (the boards). Palette, Turnoff and AiRun are overlays over another screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Route {
     /// The Overview screen, the first board.
@@ -36,11 +36,13 @@ pub enum Route {
     Turnoff,
     /// The AI run overlay, shown over Insights.
     AiRun,
+    /// One agent of a session, opened from the Session page.
+    Agent,
 }
 
 impl Route {
     /// Every route, in the order that the screen names are listed.
-    pub const ALL: [Route; 14] = [
+    pub const ALL: [Route; 15] = [
         Route::Overview,
         Route::Projects,
         Route::Sessions,
@@ -55,6 +57,7 @@ impl Route {
         Route::Palette,
         Route::Turnoff,
         Route::AiRun,
+        Route::Agent,
     ];
 
     /// The board name: what `--screen` takes and what the board files `NAME.png` and `NAME.rects.json` are called.
@@ -63,7 +66,7 @@ impl Route {
             Route::Overview => "Overview",
             Route::Projects => "Projects",
             Route::Sessions => "Sessions",
-            Route::Session => "Session",
+            Route::Session => "SessionV2",
             Route::Usage => "Usage",
             Route::Loaded => "Loaded",
             Route::Context => "Context",
@@ -74,6 +77,7 @@ impl Route {
             Route::Palette => "Palette",
             Route::Turnoff => "Turnoff",
             Route::AiRun => "AiRun",
+            Route::Agent => "Agent",
         }
     }
 
@@ -88,7 +92,7 @@ impl Route {
             Route::Overview | Route::Palette => "Tổng quan",
             Route::Projects => "Dự án",
             Route::Sessions => "Lịch sử phiên",
-            Route::Session => "Phiên 3f9a21",
+            Route::Session => "Phiên bb4592",
             Route::Usage => "Usage & chi phí",
             Route::Loaded | Route::Turnoff => "Đã tải, chưa dùng",
             Route::Context => "Start context",
@@ -96,6 +100,7 @@ impl Route {
             Route::Live => "Live",
             Route::Settings => "Cài đặt",
             Route::States => "Các trạng thái",
+            Route::Agent => "kk-advisor",
         }
     }
 
@@ -104,7 +109,8 @@ impl Route {
         match self {
             Route::Overview => "KAK-30",
             Route::Projects => "KAK-31",
-            Route::Sessions | Route::Session => "KAK-32",
+            Route::Sessions => "KAK-32",
+            Route::Session | Route::Agent => "KAK-45",
             Route::Usage => "KAK-33",
             Route::Loaded | Route::Turnoff => "KAK-34",
             Route::Context => "KAK-35",
@@ -119,7 +125,7 @@ impl Route {
     /// Turnoff lights Loaded, AiRun lights Insights, Palette lights Overview, States none).
     pub fn rail(self) -> Option<Route> {
         match self {
-            Route::Session => Some(Route::Sessions),
+            Route::Session | Route::Agent => Some(Route::Sessions),
             Route::Turnoff => Some(Route::Loaded),
             Route::AiRun => Some(Route::Insights),
             Route::Palette => Some(Route::Overview),
@@ -200,6 +206,8 @@ pub struct State {
     pub home: Option<PathBuf>,
     /// Why `settings.json` could not be read, when it could not (the Settings screen says so).
     pub settings_problem: Option<String>,
+    /// The board state `--screen` named for the Session or Agent page, if any.
+    pub scene: Option<crate::screens::sess2::Scene>,
 }
 
 /// The most screens kept on the back stack.
@@ -217,6 +225,7 @@ impl State {
             project_dir,
             home: None,
             settings_problem: None,
+            scene: None,
         }
     }
 
@@ -285,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn routes_to_all_14_screens_by_name() {
+    fn routes_to_all_15_screens_by_name() {
         let mut s = st();
         let mut seen = std::collections::HashSet::new();
         for r in Route::ALL {
@@ -295,7 +304,7 @@ mod tests {
             assert!(!r.title().is_empty() && r.ticket().starts_with("KAK-"));
             seen.insert(r);
         }
-        assert_eq!(seen.len(), 14);
+        assert_eq!(seen.len(), 15);
         assert_eq!(Route::from_name("Nope"), None);
     }
 
