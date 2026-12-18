@@ -8,9 +8,10 @@ pull requests (see CONTRIBUTING.md).
 
 ### Added
 
-- **app:** Show the session name in the Sessions table ([#40](https://github.com/iamcaominhtien/kanban-agent-kit/pull/40))
+- **app:** Show a progress popup while the first read of a big folder runs ([#41](https://github.com/iamcaominhtien/kanban-agent-kit/pull/41))
+- **app:** Add a project filter to Usage and Overview ([#42](https://github.com/iamcaominhtien/kanban-agent-kit/pull/42))
 
-  The Sessions screen of the usage app shows the name of each session, with its id under it. `kanban-kit usage sessions --json` has a new `title` key. The first start after the update reads the transcripts again, because the saved index has a new version.
+  Usage and Overview have a project filter: choose one project to see its tokens, cost, models and agents, or all of them. The Project and Session buttons are gone from Usage.
 
 ## [0.27.0] - 2026-12-18
 
