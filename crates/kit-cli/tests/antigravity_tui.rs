@@ -242,11 +242,31 @@ fn antigravity_hooks_mcp_agents_and_bundles_tabs_work_end_to_end() {
         .read(&sb.home().join(".gemini/config/hooks.json"))
         .contains("\"enabled\": false"));
 
-    // Tab 6: Limits -> renders cleanly on Antigravity
+    // Tab 6: Limits -> renders Antigravity model families (pro, flash, flash_lite) and never Claude's
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.tab, 6);
     let limits_screen = text(&render(&mut app, 100, 24));
-    assert!(limits_screen.contains("Limits"), "{limits_screen}");
+    assert!(
+        limits_screen.contains("pro subagents at once"),
+        "{limits_screen}"
+    );
+    assert!(
+        limits_screen.contains("flash subagents at once"),
+        "{limits_screen}"
+    );
+    assert!(
+        limits_screen.contains("flash_lite subagents at once"),
+        "{limits_screen}"
+    );
+    assert!(
+        !limits_screen.contains("opus subagents at once"),
+        "{limits_screen}"
+    );
+    assert!(
+        limits_screen.contains("--agent antigravity install")
+            && limits_screen.contains("limit-agents"),
+        "{limits_screen}"
+    );
 
     // Tab 7: Bundles -> check rendering and staging `limit-agents`
     app.on_key(key(KeyCode::Tab));

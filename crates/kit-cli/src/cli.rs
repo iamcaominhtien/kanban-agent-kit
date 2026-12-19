@@ -140,6 +140,15 @@ pub struct LimitsArgs {
     pub haiku: Option<String>,
     #[arg(long)]
     pub fable: Option<String>,
+    /// Most pro subagents at once (Antigravity; 0 = none allowed, `none` = no limit)
+    #[arg(long)]
+    pub pro: Option<String>,
+    /// Most flash subagents at once (Antigravity; 0 = none allowed, `none` = no limit)
+    #[arg(long)]
+    pub flash: Option<String>,
+    /// Most flash_lite subagents at once (Antigravity; 0 = none allowed, `none` = no limit)
+    #[arg(long)]
+    pub flash_lite: Option<String>,
     /// Most subagents at once, all models together (`none` = no limit)
     #[arg(long)]
     pub total: Option<String>,
@@ -1036,8 +1045,12 @@ fn limit_value(name: &str, v: &str) -> Result<Option<u32>, KitError> {
 }
 
 /// One line that lists every model limit, the total and the stale-minutes setting.
-fn limits_line(l: &kit_core::limits::Limits) -> String {
-    let mut parts: Vec<String> = kit_core::limits::FAMILIES
+fn limits_line(l: &kit_core::limits::Limits, harness: Harness) -> String {
+    let fams: &[&str] = match harness {
+        Harness::Claude => &kit_core::limits::FAMILIES,
+        Harness::Antigravity => &kit_core::limits::AGY_FAMILIES,
+    };
+    let mut parts: Vec<String> = fams
         .iter()
         .map(|f| match l.models.get(*f) {
             Some(n) => format!("{f} {n}"),
@@ -1096,6 +1109,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         || a.sonnet.is_some()
         || a.haiku.is_some()
         || a.fable.is_some()
+        || a.pro.is_some()
+        || a.flash.is_some()
+        || a.flash_lite.is_some()
         || a.total.is_some()
         || a.stale_minutes.is_some()
         || a.recommended
@@ -1120,25 +1136,34 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
             println!("{}", serde_json::to_string_pretty(&v).expect("json"));
         } else {
             match (&shown, a.project, own) {
-                (Some(l), true, true) => {
-                    println!("limits (this project, {}): {}", path.display(), limits_line(l))
-                }
+                (Some(l), true, true) => println!(
+                    "limits (this project, {}): {}",
+                    path.display(),
+                    limits_line(l, eng.env.harness)
+                ),
                 (Some(l), true, false) => println!(
                     "limits: this project has none of its own, so the user's apply: {}",
-                    limits_line(l)
+                    limits_line(l, eng.env.harness)
                 ),
                 (None, true, false) => println!(
                     "limits: this project has none of its own and the user has none set (every spawn is allowed)"
                 ),
-                (Some(l), _, _) => println!("limits: {}", limits_line(l)),
+                (Some(l), _, _) => println!("limits: {}", limits_line(l, eng.env.harness)),
                 (None, _, _) => println!("limits: none set (every spawn is allowed)"),
             }
+            let agent_flag = if eng.env.harness == Harness::Antigravity {
+                "--agent antigravity "
+            } else {
+                ""
+            };
             println!(
                 "hook: {}",
                 if installed {
-                    "installed (kanban-kit install limit-agents)"
+                    format!("installed (kanban-kit {agent_flag}install limit-agents)")
                 } else {
-                    "not installed: run `kanban-kit install limit-agents --scope user`"
+                    format!(
+                        "not installed: run `kanban-kit {agent_flag}install limit-agents --scope user`"
+                    )
                 }
             );
         }
@@ -1150,6 +1175,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
             || a.sonnet.is_some()
             || a.haiku.is_some()
             || a.fable.is_some()
+            || a.pro.is_some()
+            || a.flash.is_some()
+            || a.flash_lite.is_some()
             || a.total.is_some()
             || a.stale_minutes.is_some())
     {
@@ -1158,7 +1186,7 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         ));
     }
     let mut l = if a.recommended {
-        kit_core::limits::Limits::recommended()
+        kit_core::limits::Limits::recommended_for(eng.env.harness)
     } else {
         current.or(inherited).unwrap_or_default()
     };
@@ -1167,6 +1195,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         ("sonnet", &a.sonnet),
         ("haiku", &a.haiku),
         ("fable", &a.fable),
+        ("pro", &a.pro),
+        ("flash", &a.flash),
+        ("flash_lite", &a.flash_lite),
     ] {
         if let Some(v) = v {
             match limit_value(name, v)? {
@@ -1200,7 +1231,12 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         );
     }
     if !before && !installed && !a.off && !cli.json {
-        println!("note: the hook is not installed yet, so nothing is limited: kanban-kit install limit-agents --scope user");
+        let agent_flag = if eng.env.harness == Harness::Antigravity {
+            "--agent antigravity "
+        } else {
+            ""
+        };
+        println!("note: the hook is not installed yet, so nothing is limited: kanban-kit {agent_flag}install limit-agents --scope user");
     }
     Ok(())
 }

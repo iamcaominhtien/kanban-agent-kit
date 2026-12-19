@@ -9,8 +9,20 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The model families a limit can name. Any other model counts as `other`.
+/// The Claude Code model families a limit can name. Any other model counts as `other`.
 pub const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+/// The Antigravity model families a limit can name. Any other model counts as `other`.
+pub const AGY_FAMILIES: [&str; 3] = ["pro", "flash", "flash_lite"];
+/// All valid model family keys across both harnesses.
+const ALL_FAMILIES: [&str; 7] = [
+    "opus",
+    "sonnet",
+    "haiku",
+    "fable",
+    "pro",
+    "flash",
+    "flash_lite",
+];
 /// Minutes before a stuck subagent slot expires, when the file sets no value.
 pub const DEFAULT_STALE_MINUTES: u64 = 60;
 /// The highest count a total or per-family limit may be set to (not stale minutes).
@@ -30,12 +42,18 @@ pub struct Limits {
 impl Limits {
     /// The example set from --recommended and the TUI r key: 6 in total, 2 opus, 4 sonnet, 8 haiku.
     pub fn recommended() -> Limits {
+        Self::recommended_for(crate::paths::Harness::Claude)
+    }
+
+    /// The example set for `harness`: Claude (`opus`/`sonnet`/`haiku`) or Antigravity (`pro`/`flash`/`flash_lite`).
+    pub fn recommended_for(harness: crate::paths::Harness) -> Limits {
+        let pairs: [(&str, u32); 3] = match harness {
+            crate::paths::Harness::Claude => [("opus", 2), ("sonnet", 4), ("haiku", 8)],
+            crate::paths::Harness::Antigravity => [("pro", 2), ("flash", 4), ("flash_lite", 8)],
+        };
         Limits {
             total: Some(6),
-            models: [("opus", 2), ("sonnet", 4), ("haiku", 8)]
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), v))
-                .collect(),
+            models: pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
             stale_minutes: None,
         }
     }
@@ -48,9 +66,9 @@ impl Limits {
     /// Checks that the families are known and the numbers are in range; returns the first problem.
     pub fn validate(&self) -> Result<(), String> {
         for (k, v) in &self.models {
-            if !FAMILIES.contains(&k.as_str()) {
+            if !ALL_FAMILIES.contains(&k.as_str()) {
                 return Err(format!(
-                    "unknown model family {k:?}: use opus, sonnet, haiku or fable"
+                    "unknown model family {k:?}: use opus, sonnet, haiku, fable (Claude) or pro, flash, flash_lite (Antigravity)"
                 ));
             }
             if u64::from(*v) > MAX_LIMIT {
@@ -77,7 +95,7 @@ impl Limits {
         if let Some(t) = self.total {
             m.insert("total".into(), json!(t));
         }
-        let models: Map<String, Value> = FAMILIES
+        let models: Map<String, Value> = ALL_FAMILIES
             .iter()
             .filter_map(|f| self.models.get(*f).map(|v| (f.to_string(), json!(v))))
             .collect();
@@ -120,7 +138,7 @@ impl Limits {
             l.stale_minutes = Some(s.as_u64().ok_or("stale_after_minutes must be a number")?);
         }
         // Unknown families are ignored by the hook (they cannot match anything).
-        l.models.retain(|k, _| FAMILIES.contains(&k.as_str()));
+        l.models.retain(|k, _| ALL_FAMILIES.contains(&k.as_str()));
         l.stale_minutes = l.stale_minutes.map(|s| s.clamp(5, 1440));
         Ok(l)
     }
@@ -202,7 +220,7 @@ pub fn valid_session_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// opus | sonnet | haiku | fable | other (maps Antigravity pro/flash/flash_lite families too).
+/// opus | sonnet | haiku | fable | other (Claude Code model families).
 pub fn family(raw: &str) -> &'static str {
     let mut s = raw.trim().to_lowercase();
     if let Some(i) = s.find('[') {
@@ -216,14 +234,30 @@ pub fn family(raw: &str) -> &'static str {
             return f;
         }
     }
-    if s == "pro" || s.contains("carbon") || s.contains("gemini-pro") {
-        return "opus";
+    "other"
+}
+
+/// pro | flash | flash_lite | other (Antigravity model families).
+pub fn agy_family(raw: &str) -> &'static str {
+    let mut s = raw.trim().to_lowercase();
+    if let Some(i) = s.find('[') {
+        s.truncate(i);
     }
-    if s == "flash_lite" || s.contains("flash-lite") || s.contains("hydrogen") {
-        return "haiku";
+    if let Some(i) = s.find('@') {
+        s.truncate(i);
     }
-    if s == "flash" || s.contains("neon") || s.contains("helium") {
-        return "sonnet";
+    if s == "flash_lite"
+        || s.contains("flash-lite")
+        || s.contains("hydrogen")
+        || s.contains("haiku")
+    {
+        return "flash_lite";
+    }
+    if s == "pro" || s.contains("carbon") || s.contains("gemini-pro") || s.contains("opus") {
+        return "pro";
+    }
+    if s == "flash" || s.contains("neon") || s.contains("helium") || s.contains("sonnet") {
+        return "flash";
     }
     "other"
 }
@@ -637,7 +671,7 @@ pub fn handle_antigravity(ctx: &HookCtx, input: &str) -> Option<String> {
                 .iter()
                 .any(|e| e["conv"].as_str() == Some(cid.as_str()));
             if !already {
-                let fam = family(agent_name);
+                let fam = agy_family(agent_name);
                 entries.push(json!({
                     "id": cid,
                     "conv": cid,
@@ -657,7 +691,7 @@ pub fn handle_antigravity(ctx: &HookCtx, input: &str) -> Option<String> {
                 return None;
             }
             let raw_model = resolve_agy_model(ctx, cwd, &v);
-            let fam = family(&raw_model);
+            let fam = agy_family(&raw_model);
             let total_now = entries.len() as u32;
             let fam_now = entries
                 .iter()

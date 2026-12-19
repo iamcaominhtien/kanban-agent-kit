@@ -512,7 +512,18 @@ impl App {
     }
 
     /// Rows of the Limits tab: opus, sonnet, haiku, fable, total, stale minutes.
-    const LIMIT_ROWS: usize = 6;
+    /// Model family rows shown on the Limits tab for the active harness.
+    fn limit_families(&self) -> &'static [&'static str] {
+        match self.engine.env.harness {
+            kit_core::Harness::Claude => &kit_core::limits::FAMILIES,
+            kit_core::Harness::Antigravity => &kit_core::limits::AGY_FAMILIES,
+        }
+    }
+
+    /// Number of rows on the Limits tab: one per model family, plus total and stale minutes.
+    fn limit_rows(&self) -> usize {
+        self.limit_families().len() + 2
+    }
 
     /// The file exists but cannot be read as limits.
     fn limits_broken(&self) -> bool {
@@ -547,28 +558,31 @@ impl App {
             return;
         }
         let mut l = self.limits_now();
-        let row = self.sel[6];
-        let fam = ["opus", "sonnet", "haiku", "fable"].get(row).copied();
+        let fams = self.limit_families();
+        let total_row = fams.len();
+        let stale_row = fams.len() + 1;
+        let row = self.sel[6].min(stale_row);
+        let fam = fams.get(row).copied();
         let cur: Option<u32> = match (fam, row) {
             (Some(f), _) => l.models.get(f).copied(),
-            (None, 4) => l.total,
+            (None, r) if r == total_row => l.total,
             _ => Some(l.stale() as u32),
         };
         let next: Option<u32> = match key {
             'r' => {
-                l = kit_core::limits::Limits::recommended();
+                l = kit_core::limits::Limits::recommended_for(self.engine.env.harness);
                 cur
             }
             'x' => None,
             '+' => Some(match cur {
                 None => 1, // 0 would mean "not allowed": reach it with `-`
                 // (stale row: always a number)
-                Some(n) if row == 5 => (n + 5).min(1440),
+                Some(n) if row == stale_row => (n + 5).min(1440),
                 Some(n) => (n + 1).min(100),
             }),
             _ => match cur {
                 None => None,
-                Some(n) if row == 5 => Some(n.saturating_sub(5).max(5)),
+                Some(n) if row == stale_row => Some(n.saturating_sub(5).max(5)),
                 Some(0) => None,
                 Some(n) => Some(n - 1),
             },
@@ -583,7 +597,7 @@ impl App {
                         l.models.remove(f);
                     }
                 },
-                (None, 4) => l.total = next,
+                (None, r) if r == total_row => l.total = next,
                 _ => {
                     l.stale_minutes = next.map(u64::from).filter(|s| *s != 60);
                 }
@@ -652,7 +666,7 @@ impl App {
     /// Rows of the current tab: settings rows, bundles, or the filtered items.
     fn row_count(&mut self) -> usize {
         match self.tab {
-            6 => Self::LIMIT_ROWS,
+            6 => self.limit_rows(),
             7 => kit_core::bundles::all().map(|b| b.len()).unwrap_or(0) + self.bundle_rows_extra(),
             8 => self.jobs_rows(),
             9 => self.inbox_rows(),
@@ -1909,15 +1923,17 @@ impl App {
                 .map(|v| v.iter().any(|(n, _, _)| n == "limit-agents"))
                 .unwrap_or(false)
         };
-        let fams = ["opus", "sonnet", "haiku", "fable"];
-        let sel = self.sel[6].min(Self::LIMIT_ROWS - 1);
+        let fams = self.limit_families();
+        let n_rows = self.limit_rows();
+        let sel = self.sel[6].min(n_rows - 1);
+        let is_agy = self.engine.env.harness == kit_core::Harness::Antigravity;
         let title = Line::from(vec![
             Span::styled(" Limits ", st_bold()),
             Span::styled(
                 format!(
                     " subagents at once, per session  row {}/{} ",
                     sel + 1,
-                    Self::LIMIT_ROWS
+                    n_rows
                 ),
                 st_dim(),
             ),
@@ -1928,6 +1944,11 @@ impl App {
         let w = inner.width.saturating_sub(2) as usize;
         // what needs the user's attention comes first
         let mut banner: Vec<Line> = Vec::new();
+        let proj_rel = if is_agy {
+            ".agents/kanban-kit/limits.json"
+        } else {
+            ".claude/kanban-kit/limits.json"
+        };
         let scope_note = if self.scope == Scope::User {
             "User limits: they apply to every project that has no limits file of its own."
                 .to_string()
@@ -1935,7 +1956,7 @@ impl App {
             "This project's own limits file will be removed: the user's limits apply again."
                 .to_string()
         } else if self.has_project_limits() {
-            "This project's own limits (.claude/kanban-kit/limits.json); the user's are ignored here. X removes them.".to_string()
+            format!("This project's own limits ({proj_rel}); the user's are ignored here. X removes them.")
         } else {
             "This project has no limits of its own, so the user's apply. A change creates its own file, starting from them.".to_string()
         };
@@ -1950,9 +1971,14 @@ impl App {
             ));
         }
         if !installed {
+            let install_cmd = if is_agy {
+                "kanban-kit --agent antigravity install limit-agents --scope user"
+            } else {
+                "kanban-kit install limit-agents --scope user"
+            };
             banner.extend(wrap_labeled(
                 "! ",
-                "The hook is not installed, so nothing is limited yet: kanban-kit install limit-agents --scope user",
+                &format!("The hook is not installed, so nothing is limited yet: {install_cmd}"),
                 w,
                 st_warn().add_modifier(Modifier::BOLD),
                 st_warn(),
@@ -1968,7 +1994,7 @@ impl App {
             .horizontal_margin(1)
             .constraints([
                 Constraint::Length(banner_h),
-                Constraint::Length(Self::LIMIT_ROWS as u16 + 1),
+                Constraint::Length(n_rows as u16 + 1),
                 Constraint::Min(0),
             ])
             .split(inner);
@@ -1976,24 +2002,25 @@ impl App {
             f.render_widget(Paragraph::new(banner), parts[0]);
         }
         let mut rows: Vec<Row> = Vec::new();
-        #[allow(clippy::needless_range_loop)]
-        for row in 0..Self::LIMIT_ROWS {
-            let (label, now, was) = match row {
-                0..=3 => (
+        for row in 0..n_rows {
+            let (label, now, was) = if row < fams.len() {
+                (
                     format!("{} subagents at once", fams[row]),
                     l.models.get(fams[row]).map(|n| n.to_string()),
                     disk.models.get(fams[row]).map(|n| n.to_string()),
-                ),
-                4 => (
+                )
+            } else if row == fams.len() {
+                (
                     "all models together".to_string(),
                     l.total.map(|n| n.to_string()),
                     disk.total.map(|n| n.to_string()),
-                ),
-                _ => (
+                )
+            } else {
+                (
                     "ignore a running one after (minutes)".to_string(),
                     Some(l.stale().to_string()),
                     Some(disk.stale().to_string()),
-                ),
+                )
             };
             let changed = now != was;
             let is_sel = row == sel;
@@ -2031,13 +2058,12 @@ impl App {
             st_dim(),
             st_dim(),
         );
-        notes.extend(wrap_labeled(
-            "",
-            "A spawn needs room in its model's limit and in the total. r sets an example (opus 2, sonnet 4, haiku 8, total 6): it was not measured.",
-            w,
-            st_dim(),
-            st_dim(),
-        ));
+        let example_note = if is_agy {
+            "A spawn needs room in its model's limit and in the total. r sets an example (pro 2, flash 4, flash_lite 8, total 6): it was not measured."
+        } else {
+            "A spawn needs room in its model's limit and in the total. r sets an example (opus 2, sonnet 4, haiku 8, total 6): it was not measured."
+        };
+        notes.extend(wrap_labeled("", example_note, w, st_dim(), st_dim()));
         let mut all = vec![Line::from("")];
         all.extend(notes);
         f.render_widget(Paragraph::new(all), parts[2]);
