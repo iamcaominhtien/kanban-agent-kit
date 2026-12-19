@@ -75,6 +75,8 @@ pub enum Action {
     OpenPrices,
     /// The price table was closed.
     ClosePrices,
+    /// The active AI agent harness was switched in real mode.
+    Agent(kit_core::Harness),
 }
 
 // ---- words ----
@@ -248,20 +250,21 @@ fn index_text(st: &State) -> String {
     if st.data.no_index {
         return "không dùng index (--no-index)".to_string();
     }
+    let home = st.home.clone().or_else(kit_core::paths::home_dir);
     let root = st
         .data
         .projects
         .clone()
-        .or_else(|| kit_core::paths::home_dir().map(|h| h.join(".claude").join("projects")));
-    let path = st
-        .data
-        .index
-        .clone()
-        .or_else(|| root.and_then(|r| crate::screens::usage::default_index_path(&r)));
-    path.map_or_else(
-        || "chưa biết HOME".to_string(),
-        |p| home_short(&p, kit_core::paths::home_dir()),
-    )
+        .or_else(|| home.as_ref().map(|h| st.default_projects_dir(h)));
+    let path = st.data.index.clone().or_else(|| match st.harness {
+        kit_core::Harness::Claude => {
+            root.and_then(|r| crate::screens::usage::default_index_path(&r))
+        }
+        kit_core::Harness::Antigravity => home
+            .as_ref()
+            .map(|h| crate::store::dir_of_for(h, st.harness).join("usage-index.json")),
+    });
+    path.map_or_else(|| "chưa biết HOME".to_string(), |p| home_short(&p, home))
 }
 
 /// `13 thg 12` of an ISO time.
@@ -309,6 +312,9 @@ pub fn data_for(ui: &Ui, st: &State) -> Data {
     if let Some(dir) = &dir {
         d.limit = store::load_limit(dir);
         d.ai_enabled = store::ai_settings(dir).enabled;
+    }
+    if st.harness == kit_core::Harness::Antigravity {
+        d.ai_model = "flash_lite".to_string();
     }
     d.ai_last = ai_last(dir.as_deref(), sandbox.map(|c| c.1));
     d
@@ -446,6 +452,16 @@ pub fn apply(ctx: &Context, st: &mut State, a: Action) {
         Action::ClosePrices => ctx.data_mut(|d| {
             d.remove_temp::<bool>(prices_id());
         }),
+        Action::Agent(harness) => {
+            if st.harness != harness {
+                st.harness = harness;
+                let home = st.home.clone().or_else(kit_core::paths::home_dir);
+                st.data.projects = home.as_ref().map(|h| st.default_projects_dir(h));
+                st.load_settings();
+                crate::screens::insights::invalidate(ctx);
+                set_note(ctx, None);
+            }
+        }
     }
 }
 
@@ -458,7 +474,14 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
     let mut settings = st.settings.clone();
     // the filter in use is the truth: another screen may have shown the sandbox sessions
     settings.sandbox_filter = !st.filters.show_sandbox;
-    let acts = draw(ui, &settings, &d, problem.as_deref(), content);
+    let acts = draw_with_agent(
+        ui,
+        &settings,
+        &d,
+        problem.as_deref(),
+        content,
+        (!st.is_sample()).then_some(st.harness),
+    );
     for a in acts {
         apply(ui.ctx(), st, a);
     }
@@ -532,6 +555,18 @@ pub fn draw(
     d: &Data,
     problem: Option<&str>,
     content: Rect,
+) -> Vec<Action> {
+    draw_with_agent(ui, s, d, problem, content, None)
+}
+
+/// Draw the screen for `d` in `content`, optionally showing the live Agent switcher (`None` in `--sample`).
+fn draw_with_agent(
+    ui: &mut Ui,
+    s: &Settings,
+    d: &Data,
+    problem: Option<&str>,
+    content: Rect,
+    agent: Option<kit_core::Harness>,
 ) -> Vec<Action> {
     let mut acts = Vec::new();
     let x0 = content.min.x + PAD;
@@ -738,6 +773,30 @@ pub fn draw(
         &theme::T_MONO,
         theme::INK,
     );
+    if let Some(current) = agent {
+        let c = cy(c3, 2.0);
+        label(ui, x, c, "Agent");
+        let agy_w = pillbtn::width(ui, "Antigravity");
+        let claude_w = pillbtn::width(ui, "Claude Code");
+        let agy_pos = Pos2::new(right - agy_w, c - 16.0);
+        let claude_pos = Pos2::new(agy_pos.x - 8.0 - claude_w, c - 16.0);
+        let claude_fill = if current == kit_core::Harness::Claude {
+            theme::BUTTER
+        } else {
+            theme::BG_SURFACE
+        };
+        let agy_fill = if current == kit_core::Harness::Antigravity {
+            theme::BUTTER
+        } else {
+            theme::BG_SURFACE
+        };
+        if pillbtn::draw(ui, "agent-claude", claude_pos, "Claude Code", claude_fill).clicked() {
+            acts.push(Action::Agent(kit_core::Harness::Claude));
+        }
+        if pillbtn::draw(ui, "agent-agy", agy_pos, "Antigravity", agy_fill).clicked() {
+            acts.push(Action::Agent(kit_core::Harness::Antigravity));
+        }
+    }
 
     // ---- Giao diện & Chuyển động
     let (x, right) = (c4.min.x + CARD_X, c4.max.x - CARD_X);
