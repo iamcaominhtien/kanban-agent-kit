@@ -149,15 +149,154 @@ pub fn price_for_in<'a>(table: &'a [Price], model: &str, day: &str) -> Option<&'
     rows.iter().rev().find(|p| p.from <= day).copied()
 }
 
+/// Gemini API standard paid-tier rates for Antigravity / Gemini models (USD per million tokens).
+///
+/// Source: https://ai.google.dev/gemini-api/docs/pricing, read on 2026-12-19.
+/// - Gemini 4 models (Carbon, Neon, Hydrogen): 95% cache read discount, 1.25x cache write.
+/// - Gemini 3.7/3.8 Flash introductory rates ($0.75/$3.75) transition to $1.50/$7.50 on 2027-01-01.
+/// - Tiered context models (e.g. Gemini 3.1 Pro) hold the standard rate up to 200K tokens.
+pub const GEMINI_PRICES: &[Price] = &[
+    Price {
+        prefix: "gemini-4-carbon",
+        from: "2026-01-01",
+        input: 4.0,
+        output: 20.0,
+        cache_read: 0.2,
+        cache_write_5m: 5.0,
+        cache_write_1h: 5.0,
+    },
+    Price {
+        prefix: "gemini-4-neon",
+        from: "2026-01-01",
+        input: 3.0,
+        output: 15.0,
+        cache_read: 0.15,
+        cache_write_5m: 3.75,
+        cache_write_1h: 3.75,
+    },
+    Price {
+        prefix: "gemini-4-hydrogen",
+        from: "2026-01-01",
+        input: 1.5,
+        output: 7.5,
+        cache_read: 0.075,
+        cache_write_5m: 1.875,
+        cache_write_1h: 1.875,
+    },
+    Price {
+        prefix: "gemini-3.8-flash",
+        from: "2026-01-01",
+        input: 0.75,
+        output: 3.75,
+        cache_read: 0.075,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.8-flash",
+        from: "2027-01-01",
+        input: 1.5,
+        output: 7.5,
+        cache_read: 0.15,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.7-flash",
+        from: "2026-01-01",
+        input: 0.75,
+        output: 3.75,
+        cache_read: 0.075,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.7-flash",
+        from: "2027-01-01",
+        input: 1.5,
+        output: 7.5,
+        cache_read: 0.15,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.5-flash-lite",
+        from: "2025-01-01",
+        input: 0.3,
+        output: 2.5,
+        cache_read: 0.03,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.5-flash",
+        from: "2025-01-01",
+        input: 1.5,
+        output: 9.0,
+        cache_read: 0.15,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.1-pro",
+        from: "2025-01-01",
+        input: 2.0,
+        output: 12.0,
+        cache_read: 0.2,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-3.1-flash-lite",
+        from: "2025-01-01",
+        input: 0.25,
+        output: 1.5,
+        cache_read: 0.025,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-2.5-pro",
+        from: "2025-01-01",
+        input: 1.25,
+        output: 10.0,
+        cache_read: 0.125,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-2.5-flash-lite",
+        from: "2025-01-01",
+        input: 0.1,
+        output: 0.4,
+        cache_read: 0.01,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+    Price {
+        prefix: "gemini-2.5-flash",
+        from: "2025-01-01",
+        input: 0.3,
+        output: 2.5,
+        cache_read: 0.03,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+    },
+];
+
 /// The price row for a model on a day (YYYY-MM-DD), or None when none matches.
 pub fn price_for(model: &str, day: &str) -> Option<&'static Price> {
-    price_for_in(PRICES, model, day)
+    price_for_in(PRICES, model, day).or_else(|| price_for_in(GEMINI_PRICES, model, day))
 }
 
 /// Where the rates of `PRICES` come from and the day they were read (shown with every estimate).
 pub const PRICE_TABLE_URL: &str = "https://platform.claude.com/docs/en/about-claude/pricing";
 /// The day the rates in PRICES were read, as YYYY-MM-DD.
 pub const PRICE_TABLE_DATE: &str = "2026-12-14";
+/// Where the rates of `GEMINI_PRICES` come from.
+pub const GEMINI_PRICE_TABLE_URL: &str = "https://ai.google.dev/gemini-api/docs/pricing";
+/// The day the rates in `GEMINI_PRICES` were read, as YYYY-MM-DD.
+pub const GEMINI_PRICE_TABLE_DATE: &str = "2026-12-19";
 
 /// Estimated cost in USD of a model's tokens on a day; None when it has no price.
 pub fn estimate_usd(model: &str, day: &str, t: &ModelTotals) -> Option<f64> {

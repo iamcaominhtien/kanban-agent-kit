@@ -95,11 +95,12 @@ fn antigravity_transcript_indexes_incrementally_and_skips_transcript_full() {
     assert_eq!(calls("kk-explorer"), 1);
     assert_eq!(calls("my-hook"), 0);
 
-    // Report sessions works and marks unpriced internal Gemini models as NOT_PRICED (None).
+    // Report sessions works and prices Gemini 4 Neon via GEMINI_PRICES (estimated).
     let sess = report::sessions(&idx, "2026-12-19T03:00:00Z", 120);
     assert_eq!(sess.len(), 1);
     assert_eq!(sess[0].session_id, "5a8a4166-test");
-    assert_eq!(sess[0].cost.usd, None);
+    assert!(sess[0].cost.usd.is_some_and(|u| u > 0.0));
+    assert!(sess[0].cost.price_table.is_some());
 
     // SessionLog loads Antigravity transcript into events for Session v2 / Event Log.
     let log = session_log::load(&tr, &mut |_| {});
