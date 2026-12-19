@@ -745,7 +745,11 @@ fn draw_with_agent(
     if button::draw_in(ui, "prices", xem, "Xem", Tint::Secondary, true).clicked() {
         acts.push(Action::OpenPrices);
     }
-    let (plabel, stale) = price_label(&d.price_date, &d.today);
+    let (plabel, stale) = if agent == Some(kit_core::Harness::Antigravity) {
+        ("Không áp dụng".to_string(), false)
+    } else {
+        price_label(&d.price_date, &d.today)
+    };
     let pw = pillbtn::width(ui, &plabel);
     pillbtn::draw(
         ui,
@@ -819,7 +823,7 @@ fn draw_with_agent(
 
     if prices_open(ui.ctx()) {
         let frame = ui.ctx().content_rect();
-        if !prices_dialog(ui, frame, d) {
+        if !prices_dialog(ui, frame, d, agent) {
             acts.push(Action::ClosePrices);
         }
     }
@@ -849,9 +853,53 @@ fn usd(v: f64) -> String {
     format!("${v:.2}")
 }
 
-/// The price table in a dialog: the rows of `kit-usage`'s table with the day they were read.
-/// False once it was closed.
-fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data) -> bool {
+/// The price table in a dialog: the rows of `kit-usage`'s table with the day they were read, or
+/// an Antigravity note when Antigravity is selected. False once it was closed.
+fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data, agent: Option<kit_core::Harness>) -> bool {
+    if agent == Some(kit_core::Harness::Antigravity) {
+        let mut closed = false;
+        let open = dialog::show(
+            ui,
+            "prices",
+            frame,
+            vec2(PRICE_DIALOG_W, 240.0),
+            |ui, inner| {
+                let mut y = inner.min.y;
+                text::left(
+                    ui,
+                    Pos2::new(inner.min.x, y),
+                    "Bảng giá model (Antigravity)",
+                    &theme::T_H3,
+                    theme::INK,
+                );
+                y += 34.0;
+                paragraph(
+                    ui,
+                    Pos2::new(inner.min.x, y),
+                    inner.width(),
+                    "Antigravity không ghi số token hay chi phí USD trong transcript.jsonl, nên bảng giá không được dùng để tính tiền ở chế độ Antigravity.",
+                    &theme::T_BODY,
+                );
+                y += 60.0;
+                text::left(
+                    ui,
+                    Pos2::new(inner.min.x, y),
+                    "Các nhóm model Antigravity: pro, flash, flash_lite",
+                    &theme::T_MONO,
+                    theme::INK_SECONDARY,
+                );
+                let b = Rect::from_min_size(
+                    Pos2::new(inner.max.x - 80.0, inner.max.y - 40.0),
+                    vec2(80.0, 40.0),
+                );
+                if button::draw_in(ui, "prices-close", b, "Đóng", Tint::Secondary, true).clicked()
+                {
+                    closed = true;
+                }
+            },
+        );
+        return open && !closed;
+    }
     let rows: &[PriceRow] = &d.prices;
     let h = 48.0 + 30.0 + 26.0 + 30.0 + rows.len() as f32 * 26.0 + 16.0 + 40.0;
     let mut closed = false;
