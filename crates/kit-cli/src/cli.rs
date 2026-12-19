@@ -933,12 +933,12 @@ pub fn install_op(
         .files
         .iter()
         .any(|f| f.content.contains(kit_core::install::KIT_PLACEHOLDER));
-    // A prompt hook runs no command, so a bundle of only prompt hooks needs no binary.
+    // On Claude Code a prompt hook runs no command; on Antigravity all hooks run a command.
     let runs_command = bundle
         .hooks
         .iter()
         .any(|h| h.kind == kit_core::install::HookKind::Command);
-    let hook_binary = if !runs_command && names_kit {
+    let hook_binary = if !runs_command && (names_kit || !bundle.hooks.is_empty()) {
         skill_binary(hook_command)?
     } else if !runs_command {
         std::path::PathBuf::new()
@@ -1055,11 +1055,6 @@ fn limits_line(l: &kit_core::limits::Limits) -> String {
 /// Shows or changes the subagent limits, for the user or for this project only.
 pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
     let eng = engine(cli)?;
-    if eng.env.harness == Harness::Antigravity {
-        return Err(KitError::User(
-            "`limits` requires the `limit-agents` hook bundle, which is Claude Code only (Antigravity lacks SubagentStop/SessionEnd hook events)".into(),
-        ));
-    }
     if a.project {
         guard_project(
             &eng,
@@ -1067,9 +1062,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
             "run kanban-kit inside a project to set its own limits, or drop --project for the user's",
         )?;
     }
-    let user_path = kit_core::limits::limits_path(&eng.env.home);
+    let user_path = kit_core::limits::limits_path_for(&eng.env);
     let path = if a.project {
-        kit_core::limits::project_limits_path(&eng.env.project_top)
+        kit_core::limits::project_limits_path_for(&eng.env)
     } else {
         user_path.clone()
     };

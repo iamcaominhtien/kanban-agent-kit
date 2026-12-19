@@ -64,7 +64,10 @@ From highest to lowest [V-doc]:
 
 - **`kanban-ticket`**: Installs as a native Antigravity plugin (`~/.gemini/config/plugins/kanban-ticket/` or `<proj>/.agents/plugins/kanban-ticket/`) with generated `plugin.json` and `skills/kanban-ticket/{SKILL.md,docs-guide.md,diagram-guide.md}` (`{{KANBAN_KIT}}` substituted).
 - **`lean-agents`**: Installs as a native Antigravity plugin with generated `plugin.json`, its 4 skills, its rule file, and its 5 subagents automatically adapted from Claude Code frontmatter (`haiku` -> `flash_lite`, `sonnet` -> `flash`, `opus` -> `pro`, `subagent: true`, `mainAgent: false`, `tools: [read_file, run_command]`, prompt body preserved).
-- **`limit-agents`, `end-check`, `session-tick`**: Claude Code only (`settings.json` hook bundles). Antigravity's `hooks.json` has `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, and `Stop`, but lacks `SubagentStop` and `SessionEnd` [V-doc]; because `invoke_subagent` runs asynchronously in the background, `PostToolUse` fires on launch rather than completion, so a per-session parallel subagent cap cannot decrement reliably.
+- **`limit-agents`, `end-check`, `session-tick`**: Install as native Antigravity plugins with generated `<plugin>/hooks.json`:
+  - `session-tick`: `SessionStart` command hook running `kanban-kit --agent antigravity jobs tick --quiet || true`.
+  - `end-check`: `Stop` command hook running `kanban-kit --agent antigravity hook end-check || true` (reads the last `PLANNER_RESPONSE` from `transcriptPath`, evaluates with `agy -p --model flash_lite`, and emits `{"decision": "continue", "reason": ...}` when needed; fails open on errors or `continuationActive: true`).
+  - `limit-agents`: `PreToolUse` (`invoke_subagent`), `PostToolUse` (`invoke_subagent|manage_subagents`), and `Stop` command hooks running `kanban-kit --agent antigravity hook agent-limit || true`. Reconciles live `CASCADE_RUN_STATUS_RUNNING` child rows from `conversation_summaries.db` with per-turn pending slots, and emits `{"decision": "deny", "reason": ...}` when over limit.
 - **Rule & skill bundles (`finish-rule`, `ownership`, `test-scope`, `kk-setup`)**: Install as native Antigravity plugins with generated `plugin.json` and `rules/` or `skills/`.
 
 ## 6. Transcripts, usage & headless automation (`kit-usage`, `kit-app`, `runner`)

@@ -351,7 +351,7 @@ impl App {
     fn active_tabs(&self) -> &'static [usize] {
         match self.engine.env.harness {
             kit_core::Harness::Claude => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-            kit_core::Harness::Antigravity => &[0, 1, 2, 3, 5, 7, 8, 9],
+            kit_core::Harness::Antigravity => &[0, 1, 2, 3, 5, 6, 7, 8, 9],
         }
     }
 
@@ -482,17 +482,17 @@ impl App {
     /// uses the user's limits, and its first change starts from them).
     fn limits_file(&self) -> std::path::PathBuf {
         if self.scope == Scope::Project {
-            let p = kit_core::limits::project_limits_path(&self.engine.env.project_top);
+            let p = kit_core::limits::project_limits_path_for(&self.engine.env);
             if p.exists() {
                 return p;
             }
         }
-        kit_core::limits::limits_path(&self.engine.env.home)
+        kit_core::limits::limits_path_for(&self.engine.env)
     }
 
     /// Does this project have a limits file of its own?
     fn has_project_limits(&self) -> bool {
-        kit_core::limits::project_limits_path(&self.engine.env.project_top).exists()
+        kit_core::limits::project_limits_path_for(&self.engine.env).exists()
     }
 
     /// The limits in the scope's file (project's if it has one, else user's); none set if missing or bad.
@@ -1256,25 +1256,9 @@ impl App {
                         }
                     }
                     KeyCode::Char('F') if tab == 3 => self.cycle_force(),
-                    KeyCode::Char('X') if tab == 6 => {
-                        if self.engine.env.harness == kit_core::Harness::Antigravity {
-                            self.mode = Mode::Message(
-                                "Limits require the `limit-agents` hook bundle (Claude Code only)"
-                                    .into(),
-                            );
-                        } else {
-                            self.limits_drop_project();
-                        }
-                    }
+                    KeyCode::Char('X') if tab == 6 => self.limits_drop_project(),
                     KeyCode::Char(c @ ('+' | '=' | '-' | 'x' | 'r')) if tab == 6 => {
-                        if self.engine.env.harness == kit_core::Harness::Antigravity {
-                            self.mode = Mode::Message(
-                                "Limits require the `limit-agents` hook bundle (Claude Code only)"
-                                    .into(),
-                            );
-                        } else {
-                            self.limits_adjust(if c == '=' { '+' } else { c });
-                        }
+                        self.limits_adjust(if c == '=' { '+' } else { c });
                     }
                     KeyCode::Char('a') => self.switch_harness(),
                     KeyCode::Char('u') => self.scope = Scope::User,

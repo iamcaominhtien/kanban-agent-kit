@@ -310,26 +310,65 @@ fn bundles_install_uninstall_agent_model_and_kanban_mode() {
     let sb = Sb::new();
     setup_agy_sandbox(&sb);
 
-    // `bundles` marks limit-agents as unsupported on Antigravity
+    // All bundles (including limit-agents, end-check, session-tick) are supported on Antigravity
     let b = sb.json(&["--agent", "antigravity", "bundles", "--json"]);
     let barr = b.as_array().unwrap();
-    let kt = barr.iter().find(|x| x["name"] == "kanban-ticket").unwrap();
-    let la = barr.iter().find(|x| x["name"] == "lean-agents").unwrap();
-    let lim = barr.iter().find(|x| x["name"] == "limit-agents").unwrap();
-    assert_eq!(kt["supported"], true);
-    assert_eq!(la["supported"], true);
-    assert_eq!(lim["supported"], false);
+    for name in [
+        "kanban-ticket",
+        "lean-agents",
+        "limit-agents",
+        "end-check",
+        "session-tick",
+    ] {
+        let entry = barr.iter().find(|x| x["name"] == name).unwrap();
+        assert_eq!(entry["supported"], true, "{name} should be supported");
+    }
 
-    // Refuses limit-agents cleanly
-    let err = sb.fail(&[
+    // Installs limit-agents as a native Antigravity plugin with hooks.json and sets limits
+    let fake_bin = sb.home().join("bin/kanban-kit");
+    sb.write(&fake_bin, "#!/bin/sh\nexit 0\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    sb.ok(&[
         "--agent",
         "antigravity",
         "install",
         "limit-agents",
         "--scope",
         "user",
+        "--hook-command",
+        fake_bin.to_str().unwrap(),
     ]);
-    assert!(err.contains("Claude Code only"));
+    let lim_hooks = sb.read(
+        &sb.home()
+            .join(".gemini/config/plugins/limit-agents/hooks.json"),
+    );
+    assert!(lim_hooks.contains("invoke_subagent"), "{lim_hooks}");
+    assert!(lim_hooks.contains("hook agent-limit"), "{lim_hooks}");
+
+    sb.ok(&["--agent", "antigravity", "limits", "--total", "1"]);
+    assert!(sb
+        .home()
+        .join(".gemini/config/kanban-kit/limits.json")
+        .is_file());
+
+    // Antigravity PreToolUse hook enforces total=1: 1st invoke_subagent allowed, 2nd denied
+    let ctx = kit_core::limits::HookCtx {
+        home: sb.home().to_path_buf(),
+        project_dir: Some(sb.proj().to_path_buf()),
+        env_model: None,
+        env_force: false,
+        now: 1_700_000_000,
+    };
+    let call1 = r#"{"hookEventName":"PreToolUse","conversationId":"conv-parent-1","modelName":"gemini-4-neon-medium","toolCall":{"id":"tc-1","name":"invoke_subagent","args":{"Model":"flash","TypeName":"research"}}}"#;
+    let call2 = r#"{"hookEventName":"PreToolUse","conversationId":"conv-parent-1","modelName":"gemini-4-neon-medium","toolCall":{"id":"tc-2","name":"invoke_subagent","args":{"Model":"flash","TypeName":"research"}}}"#;
+    let r1 = kit_core::limits::handle_antigravity(&ctx, call1).unwrap();
+    assert!(r1.contains("\"decision\":\"allow\""), "{r1}");
+    let r2 = kit_core::limits::handle_antigravity(&ctx, call2).unwrap();
+    assert!(r2.contains("\"decision\":\"deny\""), "{r2}");
 
     // Installs lean-agents as native Antigravity plugin with adapted subagent frontmatter
     sb.ok(&[
@@ -371,10 +410,10 @@ fn bundles_install_uninstall_agent_model_and_kanban_mode() {
     );
     assert!(explorer2.contains("model: pro"));
 
-    // doctor reports clean install
+    // doctor reports clean install (limit-agents + lean-agents)
     let doc = sb.json(&["--agent", "antigravity", "doctor", "--json"]);
     assert_eq!(doc["orphans"], 0);
-    assert_eq!(doc["records"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["records"].as_array().unwrap().len(), 2);
 
     // kanban skill --mcp-off installs kanban-ticket plugin and disables kanban MCP
     sb.ok(&["--agent", "antigravity", "kanban", "skill", "--mcp-off"]);
@@ -499,7 +538,7 @@ fn antigravity_usage_setups_and_new_bundles_work_in_isolation() {
     ]);
     assert_eq!(rep["groups"]["gemini-4-neon-medium"]["output"], 250);
 
-    // 2. Rule bundles install as native Antigravity plugins; hook bundles are refused cleanly.
+    // 2. Rule and hook bundles install as native Antigravity plugins with rules/ and hooks.json.
     sb.ok(&[
         "--agent",
         "antigravity",
@@ -512,18 +551,45 @@ fn antigravity_usage_setups_and_new_bundles_work_in_isolation() {
         .home()
         .join(".gemini/config/plugins/finish-rule/rules/finish-rule.md")
         .is_file());
-    for hook_bundle in ["end-check", "session-tick"] {
-        let out = sb.run(&[
-            "--agent",
-            "antigravity",
-            "install",
-            hook_bundle,
-            "--scope",
-            "user",
-        ]);
-        assert_eq!(out.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("not supported for Antigravity"));
+    let fake_bin = sb.home().join("bin/kanban-kit");
+    sb.write(&fake_bin, "#!/bin/sh\nexit 0\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    sb.ok(&[
+        "--agent",
+        "antigravity",
+        "install",
+        "end-check",
+        "--scope",
+        "user",
+        "--hook-command",
+        fake_bin.to_str().unwrap(),
+    ]);
+    assert!(sb
+        .read(
+            &sb.home()
+                .join(".gemini/config/plugins/end-check/hooks.json")
+        )
+        .contains("hook end-check"));
+    sb.ok(&[
+        "--agent",
+        "antigravity",
+        "install",
+        "session-tick",
+        "--scope",
+        "user",
+        "--hook-command",
+        fake_bin.to_str().unwrap(),
+    ]);
+    assert!(sb
+        .read(
+            &sb.home()
+                .join(".gemini/config/plugins/session-tick/hooks.json")
+        )
+        .contains("jobs tick --quiet"));
 
     // 3. Setups route personal-all blocks to ~/.gemini/GEMINI.md and keep state in ~/.gemini/config/kanban-kit/
     let setup_file = sb.proj().join("agy-setup.json");

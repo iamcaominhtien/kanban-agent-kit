@@ -100,7 +100,7 @@ fn switch_harness_key_toggles_claude_and_antigravity_and_adapts_tabs() {
     assert!(t_agy.contains("Hooks"), "{t_agy}");
     assert!(t_agy.contains("Bundles"), "{t_agy}");
     assert!(!t_agy.contains("Desktop"), "Desktop tab leaked:\n{t_agy}");
-    assert!(!t_agy.contains("Limits"), "Limits tab leaked:\n{t_agy}");
+    assert!(t_agy.contains("Limits"), "Limits tab missing:\n{t_agy}");
     assert!(!t_agy.contains("200k"), "200k leaked:\n{t_agy}");
     assert!(
         !t_agy.contains("no transcripts found"),
@@ -111,19 +111,14 @@ fn switch_harness_key_toggles_claude_and_antigravity_and_adapts_tabs() {
         "{t_agy}"
     );
 
-    // Cycle all 8 Antigravity tabs and verify each renders cleanly with no Claude-only tab visited
+    // Cycle all 9 Antigravity tabs (all except Claude Desktop tools tab 4)
     let mut visited = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..9 {
         visited.push(app.tab);
-        let screen = text(&render(&mut app, 100, 24));
-        assert!(
-            !screen.contains("opus subagents at once"),
-            "Claude limits leaked on tab {}:\n{screen}",
-            app.tab
-        );
+        let _screen = text(&render(&mut app, 100, 24));
         app.on_key(key(KeyCode::Tab));
     }
-    assert_eq!(visited, vec![0, 1, 2, 3, 5, 7, 8, 9]);
+    assert_eq!(visited, vec![0, 1, 2, 3, 5, 6, 7, 8, 9]);
     assert_eq!(app.tab, 0); // wrapped cleanly back to Plugins
 
     // Stage a pending toggle on Plugins (`demo`), then `a` must refuse switching
@@ -247,21 +242,22 @@ fn antigravity_hooks_mcp_agents_and_bundles_tabs_work_end_to_end() {
         .read(&sb.home().join(".gemini/config/hooks.json"))
         .contains("\"enabled\": false"));
 
-    // Tab 7: Bundles -> check rendering and immediate refusal of `limit-agents`
+    // Tab 6: Limits -> renders cleanly on Antigravity
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.tab, 6);
+    let limits_screen = text(&render(&mut app, 100, 24));
+    assert!(limits_screen.contains("Limits"), "{limits_screen}");
+
+    // Tab 7: Bundles -> check rendering and staging `limit-agents`
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.tab, 7);
     let bundles_screen = text(&render(&mut app, 100, 24));
     assert!(bundles_screen.contains("kanban-ticket"), "{bundles_screen}");
     assert!(bundles_screen.contains("lean-agents"), "{bundles_screen}");
     assert!(bundles_screen.contains("limit-agents"), "{bundles_screen}");
-    // Move to limit-agents (3rd bundle) and press space -> immediate message, not staged
+    // Move to limit-agents (3rd bundle) and press space -> staged cleanly
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Down));
     press(&mut app, " ");
-    let lim_msg = text(&render(&mut app, 100, 24));
-    assert!(
-        lim_msg.contains("not supported for Antigravity"),
-        "{lim_msg}"
-    );
-    assert_eq!(app.pending_count(), 0);
+    assert_eq!(app.pending_count(), 1);
 }

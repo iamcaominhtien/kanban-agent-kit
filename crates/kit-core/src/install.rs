@@ -244,7 +244,7 @@ impl Bundle {
         Ok(b)
     }
 
-    /// Check whether this bundle can be installed for `harness` (hook bundles are Claude Code only).
+    /// Check whether this bundle can be installed for `harness`.
     pub fn supports_harness(
         &self,
         harness: crate::paths::Harness,
@@ -252,10 +252,12 @@ impl Bundle {
         match harness {
             crate::paths::Harness::Claude => Ok(()),
             crate::paths::Harness::Antigravity => {
-                if self.hooks.is_empty() {
+                if self.hooks.is_empty()
+                    || crate::antigravity::bundle_hooks_json(&self.name, "kanban-kit").is_some()
+                {
                     Ok(())
                 } else {
-                    Err("Claude Code hook bundles (`settings.json` hooks) are not installed into Antigravity `hooks.json`; this bundle is Claude Code only")
+                    Err("this hook bundle has no Antigravity hooks.json adapter")
                 }
             }
         }
@@ -900,6 +902,27 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
                 file: adapted,
             });
         }
+        if !b.hooks.is_empty() {
+            let cmd_bin = if i.hook_binary.as_os_str().is_empty() {
+                "kanban-kit".to_string()
+            } else {
+                shell_word(&i.hook_binary)
+            };
+            if let Some(hooks_json) = crate::antigravity::bundle_hooks_json(&b.name, &cmd_bin) {
+                want.push(Want {
+                    path: plugin_root.join("hooks.json"),
+                    root_existed,
+                    root: plugins_root.clone(),
+                    sha: sha_hex(&hooks_json),
+                    file: BundleFile {
+                        dest: Dest::Rules,
+                        path: "hooks.json".into(),
+                        content: hooks_json,
+                        mode: None,
+                    },
+                });
+            }
+        }
     } else {
         for f in &b.files {
             let root = root_for(docs, t, f.dest)?;
@@ -914,16 +937,20 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
         }
     }
     let settings = target_path(docs.env, t);
-    let want_hooks: Vec<WantHook> = b
-        .hooks
-        .iter()
-        .map(|h| WantHook {
-            file: settings.clone(),
-            event: h.event.clone(),
-            matcher: h.matcher.clone(),
-            handler: handler_json(h, &i.hook_binary),
-        })
-        .collect();
+    let want_hooks: Vec<WantHook> = if docs.env.harness == crate::paths::Harness::Antigravity {
+        // Antigravity hooks live in `<plugin>/hooks.json` (already in `want`), not Claude settings.json.
+        Vec::new()
+    } else {
+        b.hooks
+            .iter()
+            .map(|h| WantHook {
+                file: settings.clone(),
+                event: h.event.clone(),
+                matcher: h.matcher.clone(),
+                handler: handler_json(h, &i.hook_binary),
+            })
+            .collect()
+    };
 
     let project = project_of(docs, t);
     let mut records = installs(docs)?;

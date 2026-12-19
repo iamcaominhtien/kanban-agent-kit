@@ -310,22 +310,12 @@ impl Engine {
                 }
                 Op::LessonRemove(r) => crate::lesson::remove(&mut docs, r, &mut notes, &mut kept)?,
                 Op::ProjectLimits(l) => {
-                    if docs.env.harness == crate::paths::Harness::Antigravity {
-                        return Err(KitError::User(
-                            "`limits` is Claude Code only (Antigravity lacks SubagentStop/SessionEnd hook events)".into(),
-                        ));
-                    }
-                    let path = crate::limits::project_limits_path(&docs.env.project_top);
+                    let path = crate::limits::project_limits_path_for(docs.env);
                     let td = docs.text(&path)?;
                     td.new = l.as_ref().map(|l| l.to_json());
                 }
                 Op::Limits(l) => {
-                    if docs.env.harness == crate::paths::Harness::Antigravity {
-                        return Err(KitError::User(
-                            "`limits` is Claude Code only (Antigravity lacks SubagentStop/SessionEnd hook events)".into(),
-                        ));
-                    }
-                    let path = crate::limits::limits_path(&docs.env.home);
+                    let path = crate::limits::limits_path_for(docs.env);
                     let td = docs.text(&path)?;
                     td.new = l.as_ref().map(|l| l.to_json());
                     if td.orig.is_none() {

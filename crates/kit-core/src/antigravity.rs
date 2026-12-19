@@ -1423,6 +1423,151 @@ pub fn edit_agent(docs: &mut Docs, e: &AgentEdit, notes: &mut Vec<String>) -> Re
     crate::install::refresh_recorded_hash(docs, &path, &before, &text)
 }
 
+/// Generate Antigravity `<plugin>/hooks.json` content for a bundle that declares hooks.
+pub fn bundle_hooks_json(bundle_name: &str, hook_cmd: &str) -> Option<String> {
+    let v = match bundle_name {
+        "session-tick" => json!({
+            "session-tick": {
+                "SessionStart": [
+                    {
+                        "type": "command",
+                        "command": format!("{hook_cmd} --agent antigravity jobs tick --quiet || true"),
+                        "timeout": 5
+                    }
+                ]
+            }
+        }),
+        "end-check" => json!({
+            "end-check": {
+                "Stop": [
+                    {
+                        "type": "command",
+                        "command": format!("{hook_cmd} --agent antigravity hook end-check || true"),
+                        "timeout": 30
+                    }
+                ]
+            }
+        }),
+        "limit-agents" => json!({
+            "limit-agents": {
+                "PreToolUse": [
+                    {
+                        "matcher": "invoke_subagent",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": format!("{hook_cmd} --agent antigravity hook agent-limit || true"),
+                                "timeout": 5
+                            }
+                        ]
+                    }
+                ],
+                "PostToolUse": [
+                    {
+                        "matcher": "invoke_subagent|manage_subagents",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": format!("{hook_cmd} --agent antigravity hook agent-limit || true"),
+                                "timeout": 5
+                            }
+                        ]
+                    }
+                ],
+                "Stop": [
+                    {
+                        "type": "command",
+                        "command": format!("{hook_cmd} --agent antigravity hook agent-limit || true"),
+                        "timeout": 5
+                    }
+                ]
+            }
+        }),
+        _ => return None,
+    };
+    let mut s = serde_json::to_string_pretty(&v).ok()?;
+    s.push('\n');
+    Some(s)
+}
+
+/// Extract the last assistant reply text from an Antigravity `transcript.jsonl` file.
+fn last_assistant_reply(transcript_path: &Path) -> Option<String> {
+    let text = read_bounded(transcript_path, 4 * 1024 * 1024).ok()?;
+    for line in text.lines().rev() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if v.get("type").and_then(Value::as_str) == Some("PLANNER_RESPONSE") {
+            if let Some(c) = v
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return Some(c.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Handle an Antigravity `Stop` hook for `end-check`: reads the last reply and asks `agy -p`.
+/// Always fails open (returns `None` on any error or when continuation is already active).
+pub fn handle_end_check(input: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(input).ok()?;
+    if v.get("continuationActive").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    if let Some(reason) = v.get("terminationReason").and_then(Value::as_str) {
+        if reason != "NO_TOOL_CALL" {
+            return None;
+        }
+    }
+    let transcript = v.get("transcriptPath").and_then(Value::as_str)?;
+    let last_msg = last_assistant_reply(Path::new(transcript))?;
+    let bundle = crate::bundles::find("end-check").ok()?;
+    let prompt = bundle.hooks.first()?.prompt.as_deref()?;
+    let payload = json!({
+        "stop_hook_active": false,
+        "last_assistant_message": last_msg,
+    })
+    .to_string();
+    let instructions = prompt.replace("$ARGUMENTS", "");
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "ok": { "type": "boolean" },
+            "reason": { "type": "string" }
+        },
+        "required": ["ok"]
+    });
+    let call = crate::runner::Call {
+        binary: crate::runner::agy_binary(),
+        model: "flash_lite",
+        instructions: &instructions,
+        schema: &schema,
+        stdin: &payload,
+        max_budget_usd: 0.05,
+        timeout_secs: 25,
+    };
+    let reply = crate::runner::call_for(crate::paths::Harness::Antigravity, &call).ok()?;
+    if reply.value.get("ok").and_then(Value::as_bool) == Some(false) {
+        let reason = reply
+            .value
+            .get("reason")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())?;
+        return Some(
+            json!({
+                "decision": "continue",
+                "reason": reason,
+            })
+            .to_string(),
+        );
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
