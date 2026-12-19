@@ -862,7 +862,7 @@ fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data, agent: Option<kit_core::Har
             ui,
             "prices",
             frame,
-            vec2(PRICE_DIALOG_W, 240.0),
+            vec2(PRICE_DIALOG_W, 260.0),
             |ui, inner| {
                 let mut y = inner.min.y;
                 text::left(
@@ -877,10 +877,10 @@ fn prices_dialog(ui: &mut Ui, frame: Rect, d: &Data, agent: Option<kit_core::Har
                     ui,
                     Pos2::new(inner.min.x, y),
                     inner.width(),
-                    "Antigravity không ghi số token hay chi phí USD trong transcript.jsonl, nên bảng giá không được dùng để tính tiền ở chế độ Antigravity.",
+                    "Antigravity có ghi đầy đủ số token (input, output, cache đọc) và tên model trong transcript.jsonl nên các số liệu token là số thật. Tuy nhiên bảng giá tích hợp hiện chưa có đơn giá USD cho các model Antigravity/Gemini nên phần chi phí USD chưa được ước tính.",
                     &theme::T_BODY,
                 );
-                y += 60.0;
+                y += 78.0;
                 text::left(
                     ui,
                     Pos2::new(inner.min.x, y),

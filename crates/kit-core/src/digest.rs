@@ -359,7 +359,8 @@ pub fn from_text(session: &str, raw: &str) -> Digest {
             }
             "PLANNER_RESPONSE" => {
                 let mut text = r
-                    .get("response")
+                    .get("content")
+                    .or_else(|| r.get("response"))
                     .or_else(|| r.get("text"))
                     .and_then(Value::as_str)
                     .unwrap_or("")
