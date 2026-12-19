@@ -428,6 +428,9 @@ impl SessionAgg {
                     self.ai_title = Some(t);
                 }
             }
+            "USER_INPUT" | "PLANNER_RESPONSE" | "GENERIC" => {
+                crate::antigravity::feed_record(self, v);
+            }
             _ => {}
         }
     }

@@ -21,9 +21,17 @@ pub const RUNS_FILE: &str = "start-context-runs.json";
 /// The usage settings file, which holds the AI opt-in.
 pub const USAGE_SETTINGS_FILE: &str = "usage-settings.json";
 
-/// `<home>/.claude/kanban-kit`.
+/// `<home>/.claude/kanban-kit` (Claude Code default).
 pub fn dir_of(home: &Path) -> PathBuf {
-    home.join(".claude").join("kanban-kit")
+    dir_of_for(home, kit_core::Harness::Claude)
+}
+
+/// Harness-specific state folder (`~/.claude/kanban-kit` or `~/.gemini/config/kanban-kit`).
+pub fn dir_of_for(home: &Path, harness: kit_core::Harness) -> PathBuf {
+    match harness {
+        kit_core::Harness::Claude => home.join(".claude").join("kanban-kit"),
+        kit_core::Harness::Antigravity => home.join(".gemini").join("config").join("kanban-kit"),
+    }
 }
 
 /// Write `bytes` to `path`: the old file is kept as `<path>.bak`, the new bytes go to a temp file

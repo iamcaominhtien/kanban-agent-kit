@@ -597,7 +597,7 @@ fn empty_card(ui: &mut Ui, pos: Pos2) {
         ui,
         egui::pos2(rect.min.x + CARD_X, y),
         233.0,
-        "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới.",
+        crate::widgets::statecard::empty_project_body(ui),
         &theme::T_BODY_SM,
         theme::INK,
     );

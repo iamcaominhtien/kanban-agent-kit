@@ -292,3 +292,25 @@ Full key map and its limits: `docs/research/05-claude-code-config-map.md`.
 - Plugin skills follow their plugin. Subagents can only be blocked with a deny rule, not hidden.
 - Claude Code rewrites `~/.claude.json` itself. The tool warns when a `claude` process is running, but cannot stop it from overwriting a change made while it runs.
 - Which `~/.claude.json` project key Claude Code uses for a git worktree is not verified; the tool uses the main checkout's path and warns when it has to add a new entry.
+
+## Antigravity (`--agent antigravity`)
+
+Pass `--agent antigravity` (or set `KANBAN_KIT_AGENT=antigravity`), or press `a` inside `kanban-kit tui`, to manage Antigravity alongside Claude Code:
+
+```bash
+kanban-kit --agent antigravity status --scope user
+kanban-kit --agent antigravity context --scope user
+kanban-kit --agent antigravity disable plugin NAME --scope user
+kanban-kit --agent antigravity disable mcp kanban --scope user
+kanban-kit --agent antigravity disable hook NAME --scope user
+kanban-kit --agent antigravity install lean-agents --scope user
+kanban-kit --agent antigravity agent kk-explorer --model pro --scope user
+kanban-kit --agent antigravity usage sessions
+kanban-kit --agent antigravity app
+```
+
+- **State & backups**: isolated under `~/.gemini/config/kanban-kit/` (`manifest.json`, `jobs/`, `inbox/`, `usage-index.json`, `disabled-skills/`) and `~/.gemini/config/backups/kanban-kit/`.
+- **Bundles**: all 9 bundles install as native Antigravity plugins (`~/.gemini/config/plugins/` or `.agents/plugins/` with `--shared`): file bundles (`kanban-ticket`, `lean-agents`, `kk-setup`, `finish-rule`, `ownership`, `test-scope`) adapt `lean-agents` subagents (`haiku` -> `flash_lite`, `sonnet` -> `flash`, `opus` -> `pro`, `tools: [read_file, run_command]`), and hook bundles (`limit-agents`, `end-check`, `session-tick`) generate native `<plugin>/hooks.json` handlers backed by `kanban-kit --agent antigravity hook` (`limit-agents` reconciles live running subagents from `conversation_summaries.db`, `end-check` evaluates the last reply with `agy -p --model flash_lite`).
+- **Usage & monitor**: `usage` and `kanban-kit-app --agent antigravity` read `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` (with optional read-only metadata from `conversation_summaries.db`).
+- **Setups, jobs & inbox**: route personal notes to `~/.gemini/GEMINI.md` and `.agents/rules/kanban-kit-local.md`, and run model jobs via `agy -p`.
+- Full config & transcript map: `docs/research/11-antigravity-config-map.md`.

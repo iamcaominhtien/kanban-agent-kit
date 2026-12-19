@@ -224,7 +224,11 @@ pub fn save_run(ui: &Ui, st: &State, d: &Data) -> Result<(String, u32), String> 
         .clone()
         .or_else(kit_core::paths::home_dir)
         .ok_or("Không tìm thấy thư mục home. Chưa lưu gì.")?;
-    let engine = kit_core::plan::Engine::new(kit_core::paths::Env::new(home, &st.project_dir));
+    let engine = kit_core::plan::Engine::new(kit_core::paths::Env::with_harness(
+        home,
+        &st.project_dir,
+        st.harness,
+    ));
     let r =
         kit_core::context::report(&engine, kit_core::Scope::Project, &[], None).map_err(|e| {
             format!(

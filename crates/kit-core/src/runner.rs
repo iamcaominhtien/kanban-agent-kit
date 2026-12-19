@@ -88,6 +88,178 @@ fn neutral_dir() -> PathBuf {
     d
 }
 
+/// The program to start for Antigravity: `KANBAN_KIT_AGY` (tests) or `agy`.
+pub fn agy_binary() -> PathBuf {
+    std::env::var_os("KANBAN_KIT_AGY")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("agy"))
+}
+
+/// The model-runner binary for the chosen harness (`claude` or `agy`).
+pub fn binary_for(harness: crate::paths::Harness) -> PathBuf {
+    match harness {
+        crate::paths::Harness::Claude => claude_binary(),
+        crate::paths::Harness::Antigravity => agy_binary(),
+    }
+}
+
+/// Map a Claude model alias to an Antigravity alias when invoking `agy -p`.
+fn agy_model(model: &str) -> &str {
+    match model {
+        "haiku" => "flash_lite",
+        "sonnet" => "flash",
+        "opus" => "pro",
+        other => other,
+    }
+}
+
+/// The exact argument list for `harness` (`claude -p` or `agy -p`).
+pub fn args_for(harness: crate::paths::Harness, c: &Call) -> Vec<String> {
+    match harness {
+        crate::paths::Harness::Claude => args(c),
+        crate::paths::Harness::Antigravity => vec![
+            "-p".into(),
+            "--output-format".into(),
+            "json".into(),
+            "--json-schema".into(),
+            c.schema.to_string(),
+            "--model".into(),
+            agy_model(c.model).into(),
+            "--disable-slash-commands".into(),
+            "--print-timeout".into(),
+            format!("{}s", c.timeout_secs),
+        ],
+    }
+}
+
+/// Runs one model call using the chosen harness (`claude -p` or `agy -p`).
+pub fn call_for(harness: crate::paths::Harness, c: &Call) -> Result<Reply, CallError> {
+    if harness == crate::paths::Harness::Claude {
+        return call(c);
+    }
+    let prompt = format!("{}\n\n---\n\n{}", c.instructions, c.stdin);
+    let mut cmd = Command::new(&c.binary);
+    cmd.args(args_for(harness, c))
+        .current_dir(neutral_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| CallError::Failed(format!("could not start {}: {e}", c.binary.display())))?;
+    let mut stdin = child.stdin.take().expect("piped");
+    let data = prompt.into_bytes();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&data);
+    });
+    let drain = |mut r: Box<dyn std::io::Read + Send>| {
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            let mut over = false;
+            let mut buf = [0u8; 16 * 1024];
+            loop {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if kept.len() < MAX_OUTPUT {
+                            let take = n.min(MAX_OUTPUT - kept.len());
+                            kept.extend_from_slice(&buf[..take]);
+                            over |= take < n;
+                        } else {
+                            over = true;
+                        }
+                    }
+                }
+            }
+            (kept, over)
+        })
+    };
+    let out_t = drain(Box::new(child.stdout.take().expect("piped")));
+    let err_t = drain(Box::new(child.stderr.take().expect("piped")));
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {}
+            Err(e) => return Err(CallError::Failed(e.to_string())),
+        }
+        if start.elapsed() > Duration::from_secs(c.timeout_secs) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CallError::Failed(format!(
+                "timed out after {} s",
+                c.timeout_secs
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    let _ = writer.join();
+    let (out_bytes, out_over) = out_t.join().unwrap_or_default();
+    let (err_bytes, _) = err_t.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&out_bytes).into_owned();
+    let stderr = String::from_utf8_lossy(&err_bytes).into_owned();
+    if out_over && status.success() {
+        return Err(CallError::Malformed(format!(
+            "the program printed more than {} MB",
+            MAX_OUTPUT / (1024 * 1024)
+        )));
+    }
+    if !status.success() {
+        let line = stderr
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .or_else(|| stdout.lines().find(|l| !l.trim().is_empty()))
+            .unwrap_or("no message");
+        return Err(CallError::Failed(format!(
+            "exit {}: {}",
+            status.code().unwrap_or(-1),
+            line.trim()
+        )));
+    }
+    parse_agy_envelope(&stdout)
+}
+
+/// Read what `agy -p --output-format json` printed (envelope or direct structured JSON).
+pub fn parse_agy_envelope(text: &str) -> Result<Reply, CallError> {
+    if text.trim().is_empty() {
+        return Err(CallError::Malformed("the program printed nothing".into()));
+    }
+    // Try standard Claude-like envelope first; fall back to direct JSON object/array from agy.
+    if let Ok(r) = parse_envelope(text) {
+        return Ok(r);
+    }
+    let v: Value = serde_json::from_str(text.trim())
+        .map_err(|e| CallError::Malformed(format!("not JSON ({e})")))?;
+    if v.get("is_error").and_then(Value::as_bool).unwrap_or(false) {
+        let msg = v
+            .get("error")
+            .or_else(|| v.get("result"))
+            .and_then(Value::as_str)
+            .unwrap_or("error");
+        return Err(CallError::Failed(
+            msg.lines().next().unwrap_or("error").into(),
+        ));
+    }
+    let value = v
+        .get("response")
+        .or_else(|| v.get("output"))
+        .or_else(|| v.get("content"))
+        .and_then(|x| {
+            if x.is_object() || x.is_array() {
+                Some(x.clone())
+            } else {
+                x.as_str()
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            }
+        })
+        .unwrap_or(v);
+    Ok(Reply {
+        value,
+        cost_usd: None,
+    })
+}
+
 /// The exact argument list (also what tests and `jobs show` display).
 pub fn args(c: &Call) -> Vec<String> {
     let mut v: Vec<String> = vec![

@@ -188,9 +188,9 @@ pub enum InboxCmd {
     },
 }
 
-/// The kanban-kit environment (home folder and project), detected now.
-fn env() -> Result<Env, KitError> {
-    Env::detect()
+/// The kanban-kit environment (home folder, project, harness), detected now.
+fn env(cli: &Cli) -> Result<Env, KitError> {
+    Env::detect_for(cli.harness())
 }
 
 /// Prints a JSON value, pretty-printed, on stdout.
@@ -308,7 +308,7 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
             matches!(c, SetupsCmd::Update { .. }),
         ),
         SetupsCmd::List => {
-            let env = env()?;
+            let env = env(cli)?;
             let recs = setup::read_records(&env)?;
             let unfinished = setup::unfinished(&env);
             if cli.json {
@@ -347,7 +347,7 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
             Ok(())
         }
         SetupsCmd::Show { id } => {
-            let env = env()?;
+            let env = env(cli)?;
             let recs = setup::read_records(&env)?;
             let r = recs.iter().find(|r| r["id"] == id.as_str()).cloned().ok_or_else(|| {
                 KitError::User(format!(
@@ -495,7 +495,7 @@ pub fn run_setups(cli: &Cli, c: &SetupsCmd) -> R {
             Ok(())
         }
         SetupsCmd::Purge { yes } => {
-            let env = env()?;
+            let env = env(cli)?;
             if !setup::read_records(&env)?.is_empty()
                 || !kit_core::lesson::read_records(&env).is_empty()
             {
@@ -548,7 +548,7 @@ fn install_file(
     hook_command: &Option<PathBuf>,
     replace: bool,
 ) -> R {
-    let text = setup::read_setup_text(&file.to_string_lossy())?;
+    let text = setup::read_setup_text_for(&file.to_string_lossy(), cli.harness())?;
     let mut def = SetupDef::parse(&text)?;
     if allow_remote {
         for a in &mut def.artifacts {
@@ -633,7 +633,7 @@ fn cost_text(r: &RunRecord) -> String {
 
 /// Runs one `jobs` command: list, show, run, enable, disable, budget, history, rm, fire or tick.
 pub fn run_jobs(cli: &Cli, c: &JobsCmd) -> R {
-    let env = env()?;
+    let env = env(cli)?;
     match c {
         JobsCmd::List => {
             note_unreadable_history(&env);
@@ -1012,7 +1012,7 @@ fn run_job(
             }
         }
     }
-    let mut o = RunOpts::manual();
+    let mut o = RunOpts::manual_for(cli.harness());
     o.trigger = trigger.to_string();
     o.since = since;
     o.all = all;
@@ -1107,7 +1107,7 @@ fn print_item(env: &Env, it: &inbox::Item) {
 
 /// Runs one `inbox` command: list, show, apply, edit, reject, done or forget.
 pub fn run_inbox(cli: &Cli, c: &InboxCmd) -> R {
-    let env = env()?;
+    let env = env(cli)?;
     match c {
         InboxCmd::List { all } => {
             let mut items = inbox::list(&env)?;

@@ -718,8 +718,7 @@ fn empty_card(ui: &mut Ui, pos: Pos2, what: Empty) -> Action {
     let (title, body): (&str, String) = match &what {
         Empty::NoSessions => (
             "Dự án trống",
-            "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
-                .to_string(),
+            crate::widgets::statecard::empty_project_body(ui).to_string(),
         ),
         Empty::Hidden(n) => (
             "Không khớp bộ lọc",

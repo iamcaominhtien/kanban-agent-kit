@@ -9,8 +9,20 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The model families a limit can name. Any other model counts as `other`.
+/// The Claude Code model families a limit can name. Any other model counts as `other`.
 pub const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+/// The Antigravity model families a limit can name. Any other model counts as `other`.
+pub const AGY_FAMILIES: [&str; 3] = ["pro", "flash", "flash_lite"];
+/// All valid model family keys across both harnesses.
+const ALL_FAMILIES: [&str; 7] = [
+    "opus",
+    "sonnet",
+    "haiku",
+    "fable",
+    "pro",
+    "flash",
+    "flash_lite",
+];
 /// Minutes before a stuck subagent slot expires, when the file sets no value.
 pub const DEFAULT_STALE_MINUTES: u64 = 60;
 /// The highest count a total or per-family limit may be set to (not stale minutes).
@@ -30,12 +42,18 @@ pub struct Limits {
 impl Limits {
     /// The example set from --recommended and the TUI r key: 6 in total, 2 opus, 4 sonnet, 8 haiku.
     pub fn recommended() -> Limits {
+        Self::recommended_for(crate::paths::Harness::Claude)
+    }
+
+    /// The example set for `harness`: Claude (`opus`/`sonnet`/`haiku`) or Antigravity (`pro`/`flash`/`flash_lite`).
+    pub fn recommended_for(harness: crate::paths::Harness) -> Limits {
+        let pairs: [(&str, u32); 3] = match harness {
+            crate::paths::Harness::Claude => [("opus", 2), ("sonnet", 4), ("haiku", 8)],
+            crate::paths::Harness::Antigravity => [("pro", 2), ("flash", 4), ("flash_lite", 8)],
+        };
         Limits {
             total: Some(6),
-            models: [("opus", 2), ("sonnet", 4), ("haiku", 8)]
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), v))
-                .collect(),
+            models: pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
             stale_minutes: None,
         }
     }
@@ -48,9 +66,9 @@ impl Limits {
     /// Checks that the families are known and the numbers are in range; returns the first problem.
     pub fn validate(&self) -> Result<(), String> {
         for (k, v) in &self.models {
-            if !FAMILIES.contains(&k.as_str()) {
+            if !ALL_FAMILIES.contains(&k.as_str()) {
                 return Err(format!(
-                    "unknown model family {k:?}: use opus, sonnet, haiku or fable"
+                    "unknown model family {k:?}: use opus, sonnet, haiku, fable (Claude) or pro, flash, flash_lite (Antigravity)"
                 ));
             }
             if u64::from(*v) > MAX_LIMIT {
@@ -77,7 +95,7 @@ impl Limits {
         if let Some(t) = self.total {
             m.insert("total".into(), json!(t));
         }
-        let models: Map<String, Value> = FAMILIES
+        let models: Map<String, Value> = ALL_FAMILIES
             .iter()
             .filter_map(|f| self.models.get(*f).map(|v| (f.to_string(), json!(v))))
             .collect();
@@ -120,7 +138,7 @@ impl Limits {
             l.stale_minutes = Some(s.as_u64().ok_or("stale_after_minutes must be a number")?);
         }
         // Unknown families are ignored by the hook (they cannot match anything).
-        l.models.retain(|k, _| FAMILIES.contains(&k.as_str()));
+        l.models.retain(|k, _| ALL_FAMILIES.contains(&k.as_str()));
         l.stale_minutes = l.stale_minutes.map(|s| s.clamp(5, 1440));
         Ok(l)
     }
@@ -134,15 +152,35 @@ pub fn kit_dir(home: &Path) -> PathBuf {
 pub fn limits_path(home: &Path) -> PathBuf {
     kit_dir(home).join("limits.json")
 }
+/// Harness-aware user `limits.json` (`~/.claude/kanban-kit/` or `~/.gemini/config/kanban-kit/`).
+pub fn limits_path_for(env: &crate::paths::Env) -> PathBuf {
+    env.kit_state_dir().join("limits.json")
+}
 /// A project's own limits: `<project>/.claude/kanban-kit/limits.json`. When it exists it is used
 /// instead of the user's file for sessions in that project (nothing is merged).
 pub fn project_limits_path(top: &Path) -> PathBuf {
     top.join(".claude/kanban-kit/limits.json")
 }
+/// Harness-aware project `limits.json` (`.claude/kanban-kit/` or `.agents/kanban-kit/`).
+pub fn project_limits_path_for(env: &crate::paths::Env) -> PathBuf {
+    match env.harness {
+        crate::paths::Harness::Claude => project_limits_path(&env.project_top),
+        crate::paths::Harness::Antigravity => env.agy_project_dir().join("kanban-kit/limits.json"),
+    }
+}
 
 /// The project limits file that applies to a session started in `start`: the nearest one in
 /// `start` or a folder above it, never looking in or above the home folder.
 pub fn find_project_limits(start: &Path, home: &Path) -> Option<PathBuf> {
+    find_project_limits_for(start, home, crate::paths::Harness::Claude)
+}
+
+/// Harness-aware lookup for the nearest project `limits.json` above `start`.
+pub fn find_project_limits_for(
+    start: &Path,
+    home: &Path,
+    harness: crate::paths::Harness,
+) -> Option<PathBuf> {
     if !start.is_absolute() {
         return None;
     }
@@ -150,7 +188,10 @@ pub fn find_project_limits(start: &Path, home: &Path) -> Option<PathBuf> {
         if dir == home || dir.parent().is_none() {
             return None;
         }
-        let p = project_limits_path(dir);
+        let p = match harness {
+            crate::paths::Harness::Claude => project_limits_path(dir),
+            crate::paths::Harness::Antigravity => dir.join(".agents/kanban-kit/limits.json"),
+        };
         if fs::symlink_metadata(&p).is_ok() {
             return Some(p);
         }
@@ -163,6 +204,14 @@ pub fn state_dir(home: &Path) -> PathBuf {
     kit_dir(home).join("agents")
 }
 
+/// Harness-aware folder where the hook keeps per-session subagent state files.
+pub fn state_dir_for(home: &Path, harness: crate::paths::Harness) -> PathBuf {
+    match harness {
+        crate::paths::Harness::Claude => state_dir(home),
+        crate::paths::Harness::Antigravity => home.join(".gemini/config/kanban-kit/agents"),
+    }
+}
+
 /// True if the id is short and has only letters, digits, `-` and `_`, so it is safe in a file name.
 pub fn valid_session_id(s: &str) -> bool {
     !s.is_empty()
@@ -171,7 +220,7 @@ pub fn valid_session_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// opus | sonnet | haiku | fable | other
+/// opus | sonnet | haiku | fable | other (Claude Code model families).
 pub fn family(raw: &str) -> &'static str {
     let mut s = raw.trim().to_lowercase();
     if let Some(i) = s.find('[') {
@@ -184,6 +233,31 @@ pub fn family(raw: &str) -> &'static str {
         if s.contains(f) {
             return f;
         }
+    }
+    "other"
+}
+
+/// pro | flash | flash_lite | other (Antigravity model families).
+pub fn agy_family(raw: &str) -> &'static str {
+    let mut s = raw.trim().to_lowercase();
+    if let Some(i) = s.find('[') {
+        s.truncate(i);
+    }
+    if let Some(i) = s.find('@') {
+        s.truncate(i);
+    }
+    if s == "flash_lite"
+        || s.contains("flash-lite")
+        || s.contains("hydrogen")
+        || s.contains("haiku")
+    {
+        return "flash_lite";
+    }
+    if s == "pro" || s.contains("carbon") || s.contains("gemini-pro") || s.contains("opus") {
+        return "pro";
+    }
+    if s == "flash" || s.contains("neon") || s.contains("helium") || s.contains("sonnet") {
+        return "flash";
     }
     "other"
 }
@@ -459,6 +533,254 @@ fn read_limits(ctx: &HookCtx, cwd: Option<&Path>) -> Option<Limits> {
             None
         }
     }
+}
+
+/// Live and finished child subagents read from Antigravity's `conversation_summaries.db`.
+struct AgyChildren {
+    /// Currently running `(conversation_id, agent_name)` pairs.
+    running: Vec<(String, String)>,
+    /// Conversation ids of children that are idle or killed.
+    finished: Vec<String>,
+}
+
+/// Query Antigravity's `conversation_summaries.db` (read-only) for children of `parent_conv`.
+fn query_agy_children(home: &Path, parent_conv: &str) -> Option<AgyChildren> {
+    if !valid_session_id(parent_conv) {
+        return None;
+    }
+    let db = home.join(".gemini/antigravity/conversation_summaries.db");
+    if !db.is_file() {
+        return None;
+    }
+    let sql = format!(
+        "SELECT conversation_id, agent_name, status, killed FROM conversation_summaries WHERE parent_conversation_id = '{parent_conv}'"
+    );
+    let out = std::process::Command::new("sqlite3")
+        .args(["-readonly", "-json"])
+        .arg(&db)
+        .arg(&sql)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let rows: Vec<Value> = serde_json::from_slice(&out.stdout).ok()?;
+    let mut running = Vec::new();
+    let mut finished = Vec::new();
+    for r in rows {
+        let Some(cid) = r.get("conversation_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let status = r.get("status").and_then(Value::as_str).unwrap_or("");
+        let killed = r.get("killed").and_then(Value::as_i64).unwrap_or(0) != 0;
+        let agent = r
+            .get("agent_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if status == "CASCADE_RUN_STATUS_RUNNING" && !killed {
+            running.push((cid.to_string(), agent));
+        } else {
+            finished.push(cid.to_string());
+        }
+    }
+    Some(AgyChildren { running, finished })
+}
+
+/// Resolve an Antigravity subagent's model from `toolCall.args.Model`, agent `.md`, or parent model.
+fn resolve_agy_model(ctx: &HookCtx, cwd: Option<&Path>, v: &Value) -> String {
+    let args = &v["toolCall"]["args"];
+    let explicit = args["Model"].as_str().unwrap_or("").trim();
+    if !explicit.is_empty() && !explicit.eq_ignore_ascii_case("inherit") {
+        return explicit.to_string();
+    }
+    if let Some(type_name) = args["TypeName"].as_str().filter(|s| !s.is_empty()) {
+        let env = crate::paths::Env::with_harness(
+            ctx.home.clone(),
+            cwd.unwrap_or(&ctx.home),
+            crate::paths::Harness::Antigravity,
+        );
+        for target in [crate::changes::Target::Shared, crate::changes::Target::User] {
+            if let Ok((Some(m), _, _)) = crate::antigravity::current_agent(&env, type_name, target)
+            {
+                if !m.eq_ignore_ascii_case("inherit") {
+                    return m;
+                }
+            }
+        }
+    }
+    v["modelName"].as_str().unwrap_or("").to_string()
+}
+
+/// Read Antigravity limits: nearest `<project>/.agents/kanban-kit/limits.json`, else user's.
+fn read_agy_limits(ctx: &HookCtx, cwd: Option<&Path>) -> Option<Limits> {
+    let p = cwd
+        .or(ctx.project_dir.as_deref())
+        .and_then(|c| find_project_limits_for(c, &ctx.home, crate::paths::Harness::Antigravity))
+        .unwrap_or_else(|| ctx.home.join(".gemini/config/kanban-kit/limits.json"));
+    if fs::metadata(&p).map(|m| !m.is_file()).unwrap_or(false) {
+        return None;
+    }
+    let text = fs::read_to_string(&p).ok()?;
+    Limits::parse(&text).ok()
+}
+
+/// Handle one Antigravity `limit-agents` hook event (`PreToolUse`, `PostToolUse`, `Stop`).
+/// Uses live `conversation_summaries.db` subagent status plus per-turn pending slots.
+pub fn handle_antigravity(ctx: &HookCtx, input: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(input).ok()?;
+    let event = v["hookEventName"].as_str()?;
+    let conv = v["conversationId"]
+        .as_str()
+        .filter(|s| valid_session_id(s))?;
+    let cwd = v["cwd"].as_str().map(Path::new);
+    let dir = state_dir_for(&ctx.home, crate::paths::Harness::Antigravity);
+    let _ = fs::create_dir_all(&dir);
+    let file = dir.join(format!("agy-{conv}.json"));
+    let limits = read_agy_limits(ctx, cwd).unwrap_or_default();
+    let stale_secs = limits.stale().saturating_mul(60);
+
+    // State entries: [{"id": "<tool_call_id or conv_id>", "conv": "<child_conv_id>", "family": "opus", "at": 123}]
+    let mut entries: Vec<Value> = fs::read_to_string(&file)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default();
+
+    // Prune stale entries first.
+    entries.retain(|e| {
+        let at = e["at"].as_u64().unwrap_or(0);
+        ctx.now.saturating_sub(at) < stale_secs
+    });
+
+    // Reconcile against live Antigravity DB when available.
+    if let Some(AgyChildren { running, finished }) = query_agy_children(&ctx.home, conv) {
+        // Remove any slot whose child conversation has finished or been killed.
+        entries.retain(|e| {
+            let child = e["conv"].as_str().unwrap_or("");
+            child.is_empty() || !finished.iter().any(|f| f == child)
+        });
+        // Also drop unlinked pending slots older than 15s once DB reconciliation runs.
+        entries.retain(|e| {
+            let child = e["conv"].as_str().unwrap_or("");
+            let at = e["at"].as_u64().unwrap_or(0);
+            !child.is_empty() || ctx.now.saturating_sub(at) < 15
+        });
+        // Ensure every live RUNNING child in DB is counted at least once.
+        for (cid, agent_name) in &running {
+            let already = entries
+                .iter()
+                .any(|e| e["conv"].as_str() == Some(cid.as_str()));
+            if !already {
+                let fam = agy_family(agent_name);
+                entries.push(json!({
+                    "id": cid,
+                    "conv": cid,
+                    "family": fam,
+                    "at": ctx.now,
+                }));
+            }
+        }
+    }
+
+    match event {
+        "PreToolUse" => {
+            if v["toolCall"]["name"].as_str() != Some("invoke_subagent") {
+                return None;
+            }
+            if limits.total.is_none() && limits.models.is_empty() {
+                return None;
+            }
+            let raw_model = resolve_agy_model(ctx, cwd, &v);
+            let fam = agy_family(&raw_model);
+            let total_now = entries.len() as u32;
+            let fam_now = entries
+                .iter()
+                .filter(|e| e["family"].as_str() == Some(fam))
+                .count() as u32;
+            if let Some(lim) = limits.models.get(fam).copied() {
+                if fam_now >= lim {
+                    let _ = fs::write(&file, serde_json::to_string(&entries).unwrap_or_default());
+                    return Some(
+                        json!({
+                            "decision": "deny",
+                            "reason": format!(
+                                "limit-agents: {fam_now} {fam} subagent(s) already running (limit {lim} for model {}). Wait for one to finish or raise limits with `kanban-kit --agent antigravity limits`.",
+                                shorten(&raw_model)
+                            )
+                        })
+                        .to_string(),
+                    );
+                }
+            }
+            if let Some(lim) = limits.total {
+                if total_now >= lim {
+                    let _ = fs::write(&file, serde_json::to_string(&entries).unwrap_or_default());
+                    return Some(
+                        json!({
+                            "decision": "deny",
+                            "reason": format!(
+                                "limit-agents: {total_now} subagent(s) already running (total limit {lim}). Wait for one to finish or raise limits with `kanban-kit --agent antigravity limits`."
+                            )
+                        })
+                        .to_string(),
+                    );
+                }
+            }
+            let call_id = v["toolCall"]["id"]
+                .as_str()
+                .unwrap_or("pending")
+                .to_string();
+            entries.push(json!({
+                "id": call_id,
+                "conv": "",
+                "family": fam,
+                "at": ctx.now,
+            }));
+            let _ = fs::write(&file, serde_json::to_string(&entries).unwrap_or_default());
+            Some(json!({"decision": "allow"}).to_string())
+        }
+        "PostToolUse" => {
+            let name = v["toolCall"]["name"].as_str().unwrap_or("");
+            if name == "invoke_subagent" {
+                let call_id = v["toolCall"]["id"].as_str().unwrap_or("");
+                // Extract returned conversationId from toolResult if present.
+                let res_str = v["toolResult"].to_string();
+                if let Some(cid) = extract_uuid_after(&res_str, "conversationId") {
+                    if let Some(slot) = entries
+                        .iter_mut()
+                        .rev()
+                        .find(|e| e["id"].as_str() == Some(call_id))
+                    {
+                        slot["conv"] = json!(cid);
+                    }
+                }
+            }
+            let _ = fs::write(&file, serde_json::to_string(&entries).unwrap_or_default());
+            None
+        }
+        "Stop" => {
+            let _ = fs::write(&file, serde_json::to_string(&entries).unwrap_or_default());
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Extract a UUID-like token appearing shortly after `needle` in a serialized tool result.
+fn extract_uuid_after(haystack: &str, needle: &str) -> Option<String> {
+    let idx = haystack.find(needle)?;
+    let tail = &haystack[idx + needle.len()..];
+    let mut cur = String::new();
+    for ch in tail.chars().take(120) {
+        if ch.is_ascii_hexdigit() || ch == '-' {
+            cur.push(ch);
+        } else if cur.len() >= 32 && cur.contains('-') {
+            return Some(cur);
+        } else {
+            cur.clear();
+        }
+    }
+    (cur.len() >= 32 && cur.contains('-')).then_some(cur)
 }
 
 /// Handle one hook event. Returns the text to print on stdout (a deny decision), if any.

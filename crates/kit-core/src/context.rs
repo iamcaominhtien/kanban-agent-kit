@@ -369,6 +369,9 @@ fn newest_first(dir: &Path) -> Vec<(std::time::SystemTime, PathBuf)> {
 impl Calibration {
     /// Read the newest usable sessions of this project, or of all projects if none is usable.
     pub fn load(env: &Env) -> Calibration {
+        if env.harness == crate::paths::Harness::Antigravity {
+            return Calibration::default();
+        }
         let root = env.home.join(".claude/projects");
         // This project's sessions first; when none of them is usable, every project's.
         let mut preferred: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
@@ -1088,6 +1091,9 @@ pub fn report(
     what: &[WhatIf],
     extra_window: Option<u64>,
 ) -> Result<Report> {
+    if engine.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::context_report(engine, scope, what, extra_window);
+    }
     let cal = Calibration::load(&engine.env);
     let items = crate::items::load_with(engine, scope, &cal)?;
     let (now, method) = baseline(&items, &cal, desktop_app_present(&engine.env));

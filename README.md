@@ -3,7 +3,7 @@
 
 ---
 
-<p align="center"><b>See what Claude Code loads at the start of a session, and switch it on or off.</b></p>
+<p align="center"><b>See what Claude Code and Antigravity load at the start of a session, and switch it on or off.</b></p>
 
 <p align="center">
   <a href="https://github.com/iamcaominhtien/kanban-agent-kit/releases"><img alt="release" src="https://img.shields.io/github/v/release/iamcaominhtien/kanban-agent-kit"></a>
@@ -12,15 +12,15 @@
   <a href="https://github.com/iamcaominhtien/kanban-agent-kit/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/iamcaominhtien/kanban-agent-kit"></a>
 </p>
 
-`kanban-kit` is a terminal tool (CLI and TUI) for [Claude Code](https://claude.com/claude-code).
+`kanban-kit` is a terminal tool (CLI and TUI) for [Claude Code](https://claude.com/claude-code) and **Antigravity** (`--agent antigravity` or `KANBAN_KIT_AGENT=antigravity`, or press `a` in the TUI).
 
-- It shows what a session loads at the start: plugins, MCP servers, skills, agents, desktop-app tools and built-in tools.
+- It shows what a session loads at the start: plugins, MCP servers, skills, agents, hooks (Antigravity), desktop-app tools and built-in tools (Claude Code).
 - It switches them on or off, for you or for one project. The switch for desktop-app tools is experimental.
 - It installs skills, subagents, rules and hooks (see Bundles).
-- It reads your session transcripts for tokens and cost (`usage`).
+- It reads your session transcripts for tokens and cost (`usage`, `app`).
 - It works a [Kanban Board MCP](https://github.com/iamcaominhtien/kanban-board-mcp) board with short commands (`kb`).
 
-> **Status:** early. Claude Code is the only supported agent. Codex, Antigravity and others are plans only; the bundle sources in `bundles/` are plain text so versions for them can be generated later.
+> **Status:** Claude Code and Antigravity are supported (`--agent claude|antigravity`, default `claude`). Codex and other agents are planned; the bundle sources in `bundles/` are plain text so versions for them can be generated later.
 
 ## Why
 
@@ -45,7 +45,8 @@ npx kanban-kit tui       # or just try it, without installing
 ## Use
 
 ```bash
-kanban-kit tui                                       # the interactive screen (most people only need this)
+kanban-kit tui                                       # the interactive screen (press `a` to switch Claude Code / Antigravity)
+kanban-kit --agent antigravity status --scope user   # inspect Antigravity plugins, MCP, skills, agents, hooks
 kanban-kit list --scope project                      # what is on, with estimated tokens
 kanban-kit disable plugin NAME --scope project       # turn one piece off for this project (NAME from `list`; add --dry-run to see the edit)
 kanban-kit usage report --by model                   # tokens and cost per model, from your transcripts

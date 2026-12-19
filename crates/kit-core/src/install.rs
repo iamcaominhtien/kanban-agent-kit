@@ -244,6 +244,25 @@ impl Bundle {
         Ok(b)
     }
 
+    /// Check whether this bundle can be installed for `harness`.
+    pub fn supports_harness(
+        &self,
+        harness: crate::paths::Harness,
+    ) -> std::result::Result<(), &'static str> {
+        match harness {
+            crate::paths::Harness::Claude => Ok(()),
+            crate::paths::Harness::Antigravity => {
+                if self.hooks.is_empty()
+                    || crate::antigravity::bundle_hooks_json(&self.name, "kanban-kit").is_some()
+                {
+                    Ok(())
+                } else {
+                    Err("this hook bundle has no Antigravity hooks.json adapter")
+                }
+            }
+        }
+    }
+
     /// Check the name, version, files and hooks; the first problem found is the error.
     pub fn validate(&self) -> Result<()> {
         names::validate(Kind::Skill, &self.name)?;
@@ -365,6 +384,29 @@ impl Bundle {
             }
         }
         Ok(())
+    }
+
+    /// Human-readable description adapted for `harness` (replaces Claude-specific terms on Antigravity).
+    pub fn description_for(&self, harness: crate::paths::Harness) -> String {
+        if harness == crate::paths::Harness::Claude {
+            return self.description.clone();
+        }
+        match self.name.as_str() {
+            "end-check" => "After each reply, a second, smaller model (flash_lite) reads how it ends. If the agent asks permission for work you already asked for, or leaves parts of the task undone, it can send the agent back once to do them. Questions about saving, deleting or spending are let through. It adds one `agy -p` call and up to 30 seconds per reply, in every project. Off by default. Not proven to help".into(),
+            "finish-rule" => "Tells Antigravity to finish the work it was given instead of asking whether it may fix its own unfinished parts. It still asks before saving or sharing your work, deleting, spending money, when two approaches really differ, or when only you know the answer. It must show how it checked each thing you asked for, and not shrink a request you worded as \"all\". Off by default. Not proven to change behaviour".into(),
+            "lean-agents" => "Subagents and skills for work that floods the main context: test and build runs on a cheap model (flash_lite), a pro adviser with the review views in its prompt, a test writer and a separate test executor, a wide-search agent, a short rule on when to delegate, and skills to ship a ticket, delegate, verify, write for a reader, develop an idea and break a ready ticket into pieces".into(),
+            "limit-agents" => "Limit how many subagents run at once in one session, per model (set the numbers with `kanban-kit --agent antigravity limits`). Over the limit, a spawn is refused at once with a message that says what to do".into(),
+            "ownership" => "Adds one sentence for Antigravity to read: it is the owner and long-term maintainer of the code, and the design is up to it. The agent may then combine duplicated code and add tests or notes you did not ask for; your instructions and rules files still come first. In every project. Off by default".into(),
+            "session-tick" => "When an Antigravity session opens, start the jobs of yours that are set to run then (at most once a day each, in the background) and say how many proposals wait in the inbox. Nothing runs until you install this and a job is enabled".into(),
+            "test-scope" => "Tells Antigravity to run only the tests of what it changed, to run none after an edit to a changelog or docs, and not to repeat a green run when nothing changed since. The whole suite is left to CI, or run once at the end. Every claim still needs a run that covers it. Off by default. Not proven to change behaviour".into(),
+            _ => self
+                .description
+                .replace("Claude Code", "Antigravity")
+                .replace("Claude", "Antigravity")
+                .replace("Haiku", "flash_lite")
+                .replace("Sonnet", "flash")
+                .replace("Opus", "pro"),
+        }
     }
 }
 
@@ -820,6 +862,13 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
     }
     let b = &bundle;
     b.validate()?;
+    if let Err(why) = b.supports_harness(docs.env.harness) {
+        return Err(KitError::User(format!(
+            "bundle {} is not supported for {}: {why}",
+            b.name,
+            docs.env.harness.display_name()
+        )));
+    }
     let t = i.target;
     // Load the manifest first so that overwriting it keeps a backup of the old one.
     open_manifest(docs, true)?;
@@ -835,28 +884,94 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
     }
 
     let mut want: Vec<Want> = Vec::new();
-    for f in &b.files {
-        let root = root_for(docs, t, f.dest)?;
-        no_symlinks(&root, &f.path)?;
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        let plugins_root = match t {
+            Target::User => docs.env.agy_user_plugins(),
+            Target::Shared => docs.env.agy_project_plugins(),
+            Target::Local => {
+                return Err(KitError::User(
+                    "Antigravity plugins have no git-ignored project folder: use --shared (committed .agents/plugins/) or --scope user".into(),
+                ));
+            }
+        };
+        let plugin_root = plugins_root.join(&b.name);
+        let root_existed = plugins_root.exists();
+        no_symlinks(&plugins_root, &b.name)?;
+        let plugin_json = format!("{{\n  \"name\": {}\n}}\n", json!(b.name));
         want.push(Want {
-            path: root.join(&f.path),
-            root_existed: root.exists(),
-            root,
-            sha: sha_hex(&f.content),
-            file: f.clone(),
+            path: plugin_root.join("plugin.json"),
+            root_existed,
+            root: plugins_root.clone(),
+            sha: sha_hex(&plugin_json),
+            file: BundleFile {
+                dest: Dest::Rules,
+                path: "plugin.json".into(),
+                content: plugin_json,
+                mode: None,
+            },
         });
+        for f in &b.files {
+            let rel = format!("{}/{}", f.dest.as_str(), f.path);
+            no_symlinks(&plugin_root, &rel)?;
+            let mut adapted = f.clone();
+            adapted.content = crate::antigravity::adapt_bundle_text(f.dest, &f.path, &f.content);
+            want.push(Want {
+                path: plugin_root.join(&rel),
+                root_existed,
+                root: plugins_root.clone(),
+                sha: sha_hex(&adapted.content),
+                file: adapted,
+            });
+        }
+        if !b.hooks.is_empty() {
+            let cmd_bin = if i.hook_binary.as_os_str().is_empty() {
+                "kanban-kit".to_string()
+            } else {
+                shell_word(&i.hook_binary)
+            };
+            if let Some(hooks_json) = crate::antigravity::bundle_hooks_json(&b.name, &cmd_bin) {
+                want.push(Want {
+                    path: plugin_root.join("hooks.json"),
+                    root_existed,
+                    root: plugins_root.clone(),
+                    sha: sha_hex(&hooks_json),
+                    file: BundleFile {
+                        dest: Dest::Rules,
+                        path: "hooks.json".into(),
+                        content: hooks_json,
+                        mode: None,
+                    },
+                });
+            }
+        }
+    } else {
+        for f in &b.files {
+            let root = root_for(docs, t, f.dest)?;
+            no_symlinks(&root, &f.path)?;
+            want.push(Want {
+                path: root.join(&f.path),
+                root_existed: root.exists(),
+                root,
+                sha: sha_hex(&f.content),
+                file: f.clone(),
+            });
+        }
     }
     let settings = target_path(docs.env, t);
-    let want_hooks: Vec<WantHook> = b
-        .hooks
-        .iter()
-        .map(|h| WantHook {
-            file: settings.clone(),
-            event: h.event.clone(),
-            matcher: h.matcher.clone(),
-            handler: handler_json(h, &i.hook_binary),
-        })
-        .collect();
+    let want_hooks: Vec<WantHook> = if docs.env.harness == crate::paths::Harness::Antigravity {
+        // Antigravity hooks live in `<plugin>/hooks.json` (already in `want`), not Claude settings.json.
+        Vec::new()
+    } else {
+        b.hooks
+            .iter()
+            .map(|h| WantHook {
+                file: settings.clone(),
+                event: h.event.clone(),
+                matcher: h.matcher.clone(),
+                handler: handler_json(h, &i.hook_binary),
+            })
+            .collect()
+    };
 
     let project = project_of(docs, t);
     let mut records = installs(docs)?;
@@ -1010,7 +1125,7 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
         // A model or deny list you set on an installed agent with `kanban-kit agent` survives
         // the upgrade: the new file keeps those two lines as they are now.
         for w in want.iter_mut() {
-            if !w.root.ends_with("agents") {
+            if w.file.dest != Dest::Agents {
                 continue;
             }
             let Disk::Text(cur) = Docs::disk(&w.path) else {
@@ -1028,9 +1143,11 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
                     txt = fm.set(&txt, "model", Some(&m));
                 }
             }
-            if let Some(d) = old.deny(&cur).filter(|d| !d.is_empty()) {
-                if let Ok(fm) = crate::agentcfg::parse(&txt) {
-                    txt = fm.set(&txt, "disallowedTools", Some(&d.join(", ")));
+            if docs.env.harness == crate::paths::Harness::Claude {
+                if let Some(d) = old.deny(&cur).filter(|d| !d.is_empty()) {
+                    if let Ok(fm) = crate::agentcfg::parse(&txt) {
+                        txt = fm.set(&txt, "disallowedTools", Some(&d.join(", ")));
+                    }
                 }
             }
             if txt != w.file.content {

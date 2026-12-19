@@ -118,6 +118,40 @@ pub fn fmt_k(n: u64) -> String {
     format!("{}k", s.strip_suffix(".0").unwrap_or(&s))
 }
 
+/// Store the active UI harness in `ctx` so state cards and labels adapt without changing `--sample`.
+pub fn set_harness(ctx: &egui::Context, harness: kit_core::Harness) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ui-harness"), harness));
+}
+
+/// Active UI harness stored in `ui`'s context (defaults to Claude Code).
+pub fn harness(ui: &Ui) -> kit_core::Harness {
+    ui.ctx()
+        .data(|d| d.get_temp::<kit_core::Harness>(egui::Id::unique("ui-harness")))
+        .unwrap_or(kit_core::Harness::Claude)
+}
+
+/// Empty-project body text adapted for the active harness.
+pub fn empty_project_body(ui: &Ui) -> &'static str {
+    match harness(ui) {
+        kit_core::Harness::Claude => {
+            "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
+        }
+        kit_core::Harness::Antigravity => {
+            "Chưa có phiên nào. Chạy Antigravity trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
+        }
+    }
+}
+
+/// No-running-session body text adapted for the active harness.
+pub fn no_running_body(ui: &Ui) -> &'static str {
+    match harness(ui) {
+        kit_core::Harness::Claude => "Live hiện trống tới khi có Claude Code chạy ở một dự án.",
+        kit_core::Harness::Antigravity => {
+            "Live hiện trống tới khi có Antigravity chạy ở một dự án."
+        }
+    }
+}
+
 impl Spec {
     /// A card with the common parts; the constructors below fill in the rest.
     fn base(kind: Kind, sticker: &'static str, title: &str, body: &str) -> Spec {

@@ -34,6 +34,8 @@ pub enum Kind {
     /// A Claude Code built-in tool (Artifact, Workflow, ...): `permissions.deny` removes
     /// it from the request, measured with `claude -p` (docs/research/06).
     Tool,
+    /// A named lifecycle hook in Antigravity `hooks.json` (`enabled: bool`).
+    Hook,
 }
 
 impl Kind {
@@ -47,6 +49,7 @@ impl Kind {
             Kind::Connector => "connector",
             Kind::Desktop => "desktop",
             Kind::Tool => "tool",
+            Kind::Hook => "hook",
         }
     }
 }
@@ -98,6 +101,9 @@ fn rule_files(env: &Env, t: Target) -> Vec<PathBuf> {
 
 /// Applies one change to the settings documents and adds what was done to `notes`.
 pub fn apply(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::apply_change(docs, ch, notes);
+    }
     if !(ch.kind == Kind::Connector && ch.name == ALL_CONNECTORS) {
         names::validate(ch.kind, &ch.name)?;
     }
@@ -149,6 +155,9 @@ pub fn apply(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()
         Kind::Connector if ch.name == ALL_CONNECTORS => all_connectors(docs, ch, notes),
         Kind::Connector => mcp_in_claude_json(docs, ch, notes),
         Kind::Mcp => mcp(docs, ch, notes),
+        Kind::Hook => Err(KitError::User(
+            "named hooks are an Antigravity feature (`--agent antigravity`); Claude Code hooks are managed through bundles".into(),
+        )),
     }
 }
 
@@ -396,17 +405,17 @@ fn manifest_entry(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Val
 }
 
 /// True if kanban-kit recorded that it added this rule to this file.
-fn owned(docs: &mut Docs, file: &Path, rule: &str) -> Result<bool> {
+pub(crate) fn owned(docs: &mut Docs, file: &Path, rule: &str) -> Result<bool> {
     Ok(manifest_entry(docs, file, rule)?.is_some())
 }
 
 /// The value the user had before the tool changed it, when one was recorded.
-fn owned_prev(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Value>> {
+pub(crate) fn owned_prev(docs: &mut Docs, file: &Path, rule: &str) -> Result<Option<Value>> {
     Ok(manifest_entry(docs, file, rule)?.and_then(|e| e.get("prev").cloned()))
 }
 
 /// Records that kanban-kit added a rule to a file, with the value it replaced, if any.
-fn own(docs: &mut Docs, file: &Path, rule: &str, prev: Option<Value>) -> Result<()> {
+pub(crate) fn own(docs: &mut Docs, file: &Path, rule: &str, prev: Option<Value>) -> Result<()> {
     if owned(docs, file, rule)? {
         return Ok(());
     }
@@ -421,7 +430,7 @@ fn own(docs: &mut Docs, file: &Path, rule: &str, prev: Option<Value>) -> Result<
 }
 
 /// Forgets the record that kanban-kit added a rule to a file.
-fn disown(docs: &mut Docs, file: &Path, rule: &str) -> Result<()> {
+pub(crate) fn disown(docs: &mut Docs, file: &Path, rule: &str) -> Result<()> {
     if !owned(docs, file, rule)? {
         return Ok(()); // nothing recorded: do not create a manifest just to empty it
     }
@@ -745,6 +754,9 @@ fn mcp_user(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()>
 /// whether a server of `.mcp.json` was approved, so that `kanban mcp` turns on only what
 /// kanban-kit turned off and approves nothing the user never approved.
 pub fn mcp_off_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::mcp_off_by_kit(docs, ch, notes);
+    }
     let approved = if mcp_json_servers(docs.env).contains(&ch.name) {
         let target = target_path(docs.env, ch.target);
         let doc = docs.get(&target, true)?;
@@ -765,6 +777,9 @@ pub fn mcp_off_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> 
 /// `.mcp.json` that was not approved before is not approved now), then drop the record. Without a
 /// record it is a plain turn-on.
 pub fn mcp_on_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> Result<()> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::mcp_on_by_kit(docs, ch, notes);
+    }
     only_project(ch)?;
     let (file, rule) = mcp_off_record(docs.env, &ch.name);
     let prev = owned_prev(docs, &file, &rule)?;
@@ -783,6 +798,9 @@ pub fn mcp_on_by_kit(docs: &mut Docs, ch: &Change, notes: &mut Vec<String>) -> R
 
 /// The server is on: whatever kanban-kit recorded about turning it off is stale.
 pub fn mcp_forget_off(docs: &mut Docs, name: &str) -> Result<()> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::mcp_forget_off(docs, name);
+    }
     let (file, rule) = mcp_off_record(docs.env, name);
     disown(docs, &file, &rule)
 }
@@ -797,6 +815,9 @@ fn mcp_off_record(env: &Env, name: &str) -> (PathBuf, String) {
 
 /// Did kanban-kit turn this MCP server off in the current project (and it was on before)?
 pub fn mcp_turned_off_by_kit(docs: &mut Docs, name: &str) -> Result<bool> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::mcp_turned_off_by_kit(docs, name);
+    }
     let (file, rule) = mcp_off_record(docs.env, name);
     owned(docs, &file, &rule)
 }

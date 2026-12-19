@@ -1112,6 +1112,9 @@ pub fn count_files(main: &Path) -> usize {
 
 /// Reads a session in full, calling `progress` after each file.
 pub fn load(main: &Path, progress: &mut dyn FnMut(Progress)) -> SessionLog {
+    if crate::antigravity::is_agy_transcript_path(main) {
+        return crate::antigravity::load_session_log(main, progress);
+    }
     let subs = subagent_files(main);
     let total = 1 + subs.len();
     let mut log = SessionLog {

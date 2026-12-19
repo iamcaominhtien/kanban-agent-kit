@@ -134,20 +134,38 @@ pub const BUILTIN_SETUPS: &[(&str, &str)] = &[(
   "work":{"preset":"learner","stage1_model":"haiku","stage2_model":"sonnet","window_days":7,"finished_hours":6,"max_proposals":5}}}]}"#,
 )];
 
+/// The setups that come with the kit for Antigravity: (name, setup file text).
+const AGY_BUILTIN_SETUPS: &[(&str, &str)] = &[(
+    "daily-learn",
+    r#"{"id":"daily-learn","version":"1","description":"learn from my Antigravity sessions: propose lessons into the inbox","artifacts":[
+ {"kind":"job","job":{"id":"daily-learn","enabled":false,"trigger":{"type":"manual"},
+  "work":{"preset":"learner","stage1_model":"flash_lite","stage2_model":"flash","window_days":7,"finished_hours":6,"max_proposals":5}}}]}"#,
+)];
+
 /// The text of a setup file: the file at `arg` when there is one, else the built-in setup of
 /// that name.
 pub fn read_setup_text(arg: &str) -> Result<String> {
+    read_setup_text_for(arg, crate::paths::Harness::Claude)
+}
+
+/// The text of a setup file for a specific `harness`: the file at `arg` when there is one, else
+/// the harness's built-in setup of that name.
+pub fn read_setup_text_for(arg: &str, harness: crate::paths::Harness) -> Result<String> {
     let path = Path::new(arg.trim());
     if path.exists() {
         return std::fs::read_to_string(path).map_err(|e| KitError::io(path, e));
     }
-    if let Some((_, text)) = BUILTIN_SETUPS.iter().find(|(n, _)| *n == arg.trim()) {
+    let builtins = match harness {
+        crate::paths::Harness::Claude => BUILTIN_SETUPS,
+        crate::paths::Harness::Antigravity => AGY_BUILTIN_SETUPS,
+    };
+    if let Some((_, text)) = builtins.iter().find(|(n, _)| *n == arg.trim()) {
         return Ok((*text).to_string());
     }
     Err(KitError::User(format!(
         "{}: no such file, and no built-in setup of that name (built in: {})",
         path.display(),
-        BUILTIN_SETUPS
+        builtins
             .iter()
             .map(|(n, _)| *n)
             .collect::<Vec<_>>()
@@ -680,10 +698,19 @@ fn read_journal(env: &Env, id: &str) -> Option<Value> {
 pub fn stray_regions(env: &Env) -> Vec<String> {
     let setups = read_records(env).unwrap_or_default();
     let lessons = crate::lesson::read_records(env);
-    let mut files = vec![
-        env.project_main.join("CLAUDE.local.md"),
-        env.home.join(".claude").join("CLAUDE.md"),
-    ];
+    let mut files = match env.harness {
+        crate::paths::Harness::Claude => vec![
+            env.project_main.join("CLAUDE.local.md"),
+            env.home.join(".claude").join("CLAUDE.md"),
+        ],
+        crate::paths::Harness::Antigravity => vec![
+            env.project_main
+                .join(".agents")
+                .join("rules")
+                .join("kanban-kit-local.md"),
+            env.agy_user_gemini_md(),
+        ],
+    };
     if let Ok(rd) = std::fs::read_dir(env.project_top.join(".git").join("hooks")) {
         files.extend(rd.flatten().map(|e| e.path()));
     }
@@ -1095,9 +1122,13 @@ pub fn install(
                 let td = docs.text(&file)?;
                 let cur = td.new.clone().unwrap_or_default();
                 let existed = td.orig.is_some() && !only_kit_regions(&cur, true);
+                let agent_flag = match env.harness {
+                    crate::paths::Harness::Claude => "",
+                    crate::paths::Harness::Antigravity => " --agent antigravity",
+                };
                 if !shell_hook(&cur) {
                     return Err(KitError::User(format!(
-                        "the {event} hook {} is not a shell script: kanban-kit cannot append to it. Nothing was written. Add the call to it by hand: {} jobs fire --event {event} --repo \"$(git rev-parse --show-toplevel)\"",
+                        "the {event} hook {} is not a shell script: kanban-kit cannot append to it. Nothing was written. Add the call to it by hand: {}{agent_flag} jobs fire --event {event} --repo \"$(git rev-parse --show-toplevel)\"",
                         file.display(),
                         shell_arg(&i.binary)
                     )));
@@ -1120,7 +1151,7 @@ pub fn install(
                 // installed from: a hook folder shared by several repositories must only start
                 // the jobs of the repository the commit is in
                 let line = format!(
-                    "{} jobs fire --event {event} --repo \"$(git rev-parse --show-toplevel 2>/dev/null)\" >/dev/null 2>&1 || true",
+                    "{}{agent_flag} jobs fire --event {event} --repo \"$(git rev-parse --show-toplevel 2>/dev/null)\" >/dev/null 2>&1 || true",
                     shell_arg(&i.binary)
                 );
                 let (base, shebang_added) = if cur.is_empty() {
