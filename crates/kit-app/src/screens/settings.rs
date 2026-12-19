@@ -472,6 +472,7 @@ pub fn apply(ctx: &Context, st: &mut State, a: Action) {
                 st.data.projects = home.as_ref().map(|h| st.default_projects_dir(h));
                 st.load_settings();
                 crate::screens::insights::invalidate(ctx);
+                crate::startup::restart_for_switch(ctx);
                 set_note(ctx, None);
             }
         }
