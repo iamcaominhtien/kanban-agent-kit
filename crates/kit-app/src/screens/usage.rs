@@ -647,8 +647,12 @@ pub fn empty_spec(d: &Data, projects: Option<&std::path::Path>) -> Spec {
 
 /// Nothing to show: a state card of the `States` board, in the page's grid.
 fn empty(ui: &mut Ui, o: Pos2, spec: &Spec) {
+    let mut spec = spec.clone();
+    if spec.kind == Kind::EmptyProject {
+        spec.body = statecard::empty_project_body(ui).to_string();
+    }
     let r = Rect::from_min_size(Pos2::new(o.x, o.y + 80.0), Vec2::new(277.0, 184.66));
-    if statecard::draw(ui, "usage-empty", r, spec) && spec.kind == Kind::LogUnreadable {
+    if statecard::draw(ui, "usage-empty", r, &spec) && spec.kind == Kind::LogUnreadable {
         retry(ui.ctx());
     }
 }
