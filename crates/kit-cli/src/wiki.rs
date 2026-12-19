@@ -72,7 +72,7 @@ fn root_of(env: &Env, dir: &Option<PathBuf>) -> Result<PathBuf, KitError> {
 
 /// Runs one `wiki` command: catalog, changes, search, distill, pages, used-by or undo.
 pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
-    let env = Env::detect()?;
+    let env = Env::detect_for(cli.harness())?;
     match c {
         WikiCmd::Catalog { dir } => {
             let cat = wiki::scan(&env, &root_of(&env, dir)?)?;

@@ -81,13 +81,13 @@ fn run_scan(root: &Path, scan: &Mutex<Scan>, ctx: &Context) {
     ctx.request_repaint();
 }
 
-/// The projects folder the app reads: `--projects`, else `~/.claude/projects`.
+/// The projects folder the app reads: `--projects`, else the active harness's default folder.
 fn projects_dir(st: &State) -> Option<PathBuf> {
     st.data.projects.clone().or_else(|| {
         st.home
             .clone()
             .or_else(kit_core::paths::home_dir)
-            .map(|h| h.join(".claude/projects"))
+            .map(|h| st.default_projects_dir(&h))
     })
 }
 

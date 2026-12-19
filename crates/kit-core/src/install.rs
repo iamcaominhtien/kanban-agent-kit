@@ -244,6 +244,23 @@ impl Bundle {
         Ok(b)
     }
 
+    /// Check whether this bundle can be installed for `harness` (hook bundles are Claude Code only).
+    pub fn supports_harness(
+        &self,
+        harness: crate::paths::Harness,
+    ) -> std::result::Result<(), &'static str> {
+        match harness {
+            crate::paths::Harness::Claude => Ok(()),
+            crate::paths::Harness::Antigravity => {
+                if self.hooks.is_empty() {
+                    Ok(())
+                } else {
+                    Err("Claude Code hook bundles (`settings.json` hooks) are not installed into Antigravity `hooks.json`; this bundle is Claude Code only")
+                }
+            }
+        }
+    }
+
     /// Check the name, version, files and hooks; the first problem found is the error.
     pub fn validate(&self) -> Result<()> {
         names::validate(Kind::Skill, &self.name)?;
@@ -820,6 +837,13 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
     }
     let b = &bundle;
     b.validate()?;
+    if let Err(why) = b.supports_harness(docs.env.harness) {
+        return Err(KitError::User(format!(
+            "bundle {} is not supported for {}: {why}",
+            b.name,
+            docs.env.harness.display_name()
+        )));
+    }
     let t = i.target;
     // Load the manifest first so that overwriting it keeps a backup of the old one.
     open_manifest(docs, true)?;
@@ -835,16 +859,59 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
     }
 
     let mut want: Vec<Want> = Vec::new();
-    for f in &b.files {
-        let root = root_for(docs, t, f.dest)?;
-        no_symlinks(&root, &f.path)?;
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        let plugins_root = match t {
+            Target::User => docs.env.agy_user_plugins(),
+            Target::Shared => docs.env.agy_project_plugins(),
+            Target::Local => {
+                return Err(KitError::User(
+                    "Antigravity plugins have no git-ignored project folder: use --shared (committed .agents/plugins/) or --scope user".into(),
+                ));
+            }
+        };
+        let plugin_root = plugins_root.join(&b.name);
+        let root_existed = plugins_root.exists();
+        no_symlinks(&plugins_root, &b.name)?;
+        let plugin_json = format!("{{\n  \"name\": {}\n}}\n", json!(b.name));
         want.push(Want {
-            path: root.join(&f.path),
-            root_existed: root.exists(),
-            root,
-            sha: sha_hex(&f.content),
-            file: f.clone(),
+            path: plugin_root.join("plugin.json"),
+            root_existed,
+            root: plugins_root.clone(),
+            sha: sha_hex(&plugin_json),
+            file: BundleFile {
+                dest: Dest::Rules,
+                path: "plugin.json".into(),
+                content: plugin_json,
+                mode: None,
+            },
         });
+        for f in &b.files {
+            let rel = format!("{}/{}", f.dest.as_str(), f.path);
+            no_symlinks(&plugin_root, &rel)?;
+            let mut adapted = f.clone();
+            if f.dest == Dest::Agents {
+                adapted.content = crate::antigravity::adapt_agent_md(&f.content);
+            }
+            want.push(Want {
+                path: plugin_root.join(&rel),
+                root_existed,
+                root: plugins_root.clone(),
+                sha: sha_hex(&adapted.content),
+                file: adapted,
+            });
+        }
+    } else {
+        for f in &b.files {
+            let root = root_for(docs, t, f.dest)?;
+            no_symlinks(&root, &f.path)?;
+            want.push(Want {
+                path: root.join(&f.path),
+                root_existed: root.exists(),
+                root,
+                sha: sha_hex(&f.content),
+                file: f.clone(),
+            });
+        }
     }
     let settings = target_path(docs.env, t);
     let want_hooks: Vec<WantHook> = b
@@ -1010,7 +1077,7 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
         // A model or deny list you set on an installed agent with `kanban-kit agent` survives
         // the upgrade: the new file keeps those two lines as they are now.
         for w in want.iter_mut() {
-            if !w.root.ends_with("agents") {
+            if w.file.dest != Dest::Agents {
                 continue;
             }
             let Disk::Text(cur) = Docs::disk(&w.path) else {
@@ -1028,9 +1095,11 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
                     txt = fm.set(&txt, "model", Some(&m));
                 }
             }
-            if let Some(d) = old.deny(&cur).filter(|d| !d.is_empty()) {
-                if let Ok(fm) = crate::agentcfg::parse(&txt) {
-                    txt = fm.set(&txt, "disallowedTools", Some(&d.join(", ")));
+            if docs.env.harness == crate::paths::Harness::Claude {
+                if let Some(d) = old.deny(&cur).filter(|d| !d.is_empty()) {
+                    if let Ok(fm) = crate::agentcfg::parse(&txt) {
+                        txt = fm.set(&txt, "disallowedTools", Some(&d.join(", ")));
+                    }
                 }
             }
             if txt != w.file.content {

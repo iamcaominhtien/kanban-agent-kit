@@ -442,11 +442,12 @@ fn main_path(l: &sessions::Loaded, st: &State, id: &str) -> Option<std::path::Pa
         .iter()
         .find(|(_, e)| !e.agg.is_subagent && e.agg.session_id == id)
         .map(|(k, _)| k.clone())?;
-    let root = st
-        .data
-        .projects
-        .clone()
-        .or_else(|| kit_core::paths::home_dir().map(|h| h.join(".claude/projects")))?;
+    let root = st.data.projects.clone().or_else(|| {
+        st.home
+            .clone()
+            .or_else(kit_core::paths::home_dir)
+            .map(|h| st.default_projects_dir(&h))
+    })?;
     Some(root.join(key))
 }
 

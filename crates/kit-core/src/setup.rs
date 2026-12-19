@@ -680,10 +680,19 @@ fn read_journal(env: &Env, id: &str) -> Option<Value> {
 pub fn stray_regions(env: &Env) -> Vec<String> {
     let setups = read_records(env).unwrap_or_default();
     let lessons = crate::lesson::read_records(env);
-    let mut files = vec![
-        env.project_main.join("CLAUDE.local.md"),
-        env.home.join(".claude").join("CLAUDE.md"),
-    ];
+    let mut files = match env.harness {
+        crate::paths::Harness::Claude => vec![
+            env.project_main.join("CLAUDE.local.md"),
+            env.home.join(".claude").join("CLAUDE.md"),
+        ],
+        crate::paths::Harness::Antigravity => vec![
+            env.project_main
+                .join(".agents")
+                .join("rules")
+                .join("kanban-kit-local.md"),
+            env.agy_user_gemini_md(),
+        ],
+    };
     if let Ok(rd) = std::fs::read_dir(env.project_top.join(".git").join("hooks")) {
         files.extend(rd.flatten().map(|e| e.path()));
     }

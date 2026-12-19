@@ -40,6 +40,15 @@ pub enum Disk {
     Other(String),
 }
 
+/// A planned directory move (used for safely stashing/restoring standalone Antigravity skills).
+#[derive(Clone, Debug)]
+pub struct DirMove {
+    /// Current path of the directory to move.
+    pub from: PathBuf,
+    /// Destination path for the moved directory.
+    pub to: PathBuf,
+}
+
 /// Lazily loaded config files, shared by one planning pass.
 pub struct Docs<'a> {
     /// The paths of the home and project this planning pass works on.
@@ -50,6 +59,8 @@ pub struct Docs<'a> {
     pub map: BTreeMap<PathBuf, Doc>,
     /// Plain text files loaded so far in this pass, by path.
     pub texts: BTreeMap<PathBuf, TextDoc>,
+    /// Planned directory moves (e.g. stashing or restoring standalone user skills).
+    pub moves: Vec<DirMove>,
     /// Temp files and empty folders an interrupted install left: removed after the commit.
     pub leftovers: Vec<PathBuf>,
 }
@@ -62,6 +73,7 @@ impl<'a> Docs<'a> {
             reformat,
             map: BTreeMap::new(),
             texts: BTreeMap::new(),
+            moves: Vec::new(),
             leftovers: Vec::new(),
         }
     }
@@ -151,10 +163,12 @@ pub struct Kept {
     pub reason: String,
 }
 
-/// What a planning pass would do: the file changes, the notes and the kept paths.
+/// What a planning pass would do: the file changes, directory moves, notes and kept paths.
 pub struct Plan {
     /// One entry per file the pass writes or removes, including any install journal (`ephemeral`).
     pub files: Vec<FilePlan>,
+    /// Directory moves executed before file writes (and rolled back on write failure).
+    pub moves: Vec<DirMove>,
     /// Messages for the user about what the plan does.
     pub notes: Vec<String>,
     /// Paths an uninstall left on purpose, with the reasons.
@@ -167,7 +181,9 @@ pub struct Plan {
 impl Plan {
     /// True when a file the user would see changes (the install journal does not count).
     pub fn changed(&self) -> bool {
-        self.files.iter().any(|f| !f.ephemeral) || !self.leftovers.is_empty()
+        self.files.iter().any(|f| !f.ephemeral)
+            || !self.moves.is_empty()
+            || !self.leftovers.is_empty()
     }
 
     /// The files the user sees and approves: everything but the install journal.
@@ -294,11 +310,21 @@ impl Engine {
                 }
                 Op::LessonRemove(r) => crate::lesson::remove(&mut docs, r, &mut notes, &mut kept)?,
                 Op::ProjectLimits(l) => {
+                    if docs.env.harness == crate::paths::Harness::Antigravity {
+                        return Err(KitError::User(
+                            "`limits` is Claude Code only (Antigravity lacks SubagentStop/SessionEnd hook events)".into(),
+                        ));
+                    }
                     let path = crate::limits::project_limits_path(&docs.env.project_top);
                     let td = docs.text(&path)?;
                     td.new = l.as_ref().map(|l| l.to_json());
                 }
                 Op::Limits(l) => {
+                    if docs.env.harness == crate::paths::Harness::Antigravity {
+                        return Err(KitError::User(
+                            "`limits` is Claude Code only (Antigravity lacks SubagentStop/SessionEnd hook events)".into(),
+                        ));
+                    }
                     let path = crate::limits::limits_path(&docs.env.home);
                     let td = docs.text(&path)?;
                     td.new = l.as_ref().map(|l| l.to_json());
@@ -371,6 +397,7 @@ impl Engine {
         }
         Ok(Plan {
             files,
+            moves: docs.moves,
             notes,
             kept,
             leftovers: docs.leftovers.clone(),
@@ -406,9 +433,10 @@ impl Engine {
                 Err((e, _)) => return Err(e),
             }
         }
-        Err(KitError::Conflict(
-            "a config file keeps changing on disk (is Claude Code writing it?); nothing was written, retry".into(),
-        ))
+        Err(KitError::Conflict(format!(
+            "a config file keeps changing on disk (is {} writing it?); nothing was written, retry",
+            self.env.harness.display_name()
+        )))
     }
 
     /// Write a plan that was already made, under the same home lock as `apply_ops`.
@@ -458,6 +486,71 @@ impl Engine {
                 return Err((e, false));
             }
         }
+        // Preflight directory moves (stash/restore): source must be a real dir, destination absent.
+        for m in &plan.moves {
+            match fs::symlink_metadata(&m.from) {
+                Ok(md) if md.file_type().is_symlink() => {
+                    let _ = rollback(&done);
+                    undo_dirs(&made);
+                    return Err((
+                        KitError::User(format!(
+                            "{} is a symlink; kanban-kit will not move it",
+                            m.from.display()
+                        )),
+                        false,
+                    ));
+                }
+                Ok(md) if md.is_dir() => {}
+                _ => {
+                    let _ = rollback(&done);
+                    undo_dirs(&made);
+                    return Err((
+                        KitError::Conflict(format!(
+                            "{} is no longer a folder on disk; nothing was moved",
+                            m.from.display()
+                        )),
+                        false,
+                    ));
+                }
+            }
+            if fs::symlink_metadata(&m.to).is_ok() {
+                let _ = rollback(&done);
+                undo_dirs(&made);
+                return Err((
+                    KitError::Conflict(format!(
+                        "{} already exists on disk; nothing was overwritten",
+                        m.to.display()
+                    )),
+                    false,
+                ));
+            }
+            if let Some(parent) = m.to.parent() {
+                let mut missing: Vec<PathBuf> = parent
+                    .ancestors()
+                    .take_while(|a| !a.exists())
+                    .map(Path::to_path_buf)
+                    .collect();
+                if let Err(e) = fs::create_dir_all(parent) {
+                    let _ = rollback(&done);
+                    undo_dirs(&made);
+                    return Err((KitError::io(parent, e), false));
+                }
+                missing.reverse();
+                made.extend(missing);
+            }
+        }
+        let mut moved: Vec<&DirMove> = Vec::new();
+        for m in &plan.moves {
+            if let Err(e) = fs::rename(&m.from, &m.to) {
+                for prev in moved.iter().rev() {
+                    let _ = fs::rename(&prev.to, &prev.from);
+                }
+                let _ = rollback(&done);
+                undo_dirs(&made);
+                return Err((KitError::io(&m.from, e), false));
+            }
+            moved.push(m);
+        }
         // Plain files first, then settings files, the manifest last: a crash leaves files
         // that are not recorded (`install --adopt` recovers them), never a record of
         // something that was not written.
@@ -489,6 +582,9 @@ impl Engine {
                     // Undo what this commit already wrote, so the failure leaves nothing half
                     // done. Only a file that still holds exactly what we wrote is touched.
                     let stuck = rollback(&done);
+                    for prev in moved.iter().rev() {
+                        let _ = fs::rename(&prev.to, &prev.from);
+                    }
                     if stuck.is_empty() {
                         undo_dirs(&made);
                         return Err((e, false));

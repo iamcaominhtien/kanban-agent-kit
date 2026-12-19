@@ -198,6 +198,9 @@ pub fn report(env: &Env) -> Result<Report> {
     }
     let mut unrecorded = Vec::new();
     for b in bundles::all()? {
+        if b.supports_harness(env.harness).is_err() {
+            continue;
+        }
         for t in &targets {
             let mut present = 0;
             let mut total = 0;
@@ -205,8 +208,24 @@ pub fn report(env: &Env) -> Result<Report> {
             if *t != Target::Local {
                 for f in &b.files {
                     total += 1;
-                    let root = install::root_for(&docs, *t, f.dest)?;
-                    if std::fs::read_to_string(root.join(&f.path)).is_ok_and(|c| c == f.content) {
+                    let (path, expected) = if env.harness == crate::paths::Harness::Antigravity {
+                        let base = match *t {
+                            Target::User => env.agy_user_plugins(),
+                            Target::Shared => env.agy_project_plugins(),
+                            Target::Local => unreachable!(),
+                        };
+                        let p = base.join(&b.name).join(f.dest.as_str()).join(&f.path);
+                        let c = if f.dest == install::Dest::Agents {
+                            crate::antigravity::adapt_agent_md(&f.content)
+                        } else {
+                            f.content.clone()
+                        };
+                        (p, c)
+                    } else {
+                        let root = install::root_for(&docs, *t, f.dest)?;
+                        (root.join(&f.path), f.content.clone())
+                    };
+                    if std::fs::read_to_string(path).is_ok_and(|c| c == expected) {
                         present += 1;
                     }
                 }

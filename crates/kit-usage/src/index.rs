@@ -222,6 +222,14 @@ impl Index {
         let mut files = Vec::new();
         let mut bad_dirs = Vec::new();
         collect(projects_root, projects_root, 0, &mut files, &mut bad_dirs);
+        let summaries = if files
+            .iter()
+            .any(|(rel, _)| crate::antigravity::is_agy_rel(rel))
+        {
+            crate::antigravity::load_summaries(projects_root)
+        } else {
+            BTreeMap::new()
+        };
         for d in bad_dirs {
             st.files_unreadable += 1;
             if st.unreadable_paths.len() < 20 {
@@ -257,14 +265,17 @@ impl Index {
             let e = self
                 .files
                 .entry(rel.clone())
-                .or_insert_with(|| new_entry(&rel, &abs));
+                .or_insert_with(|| new_entry(&rel, &abs, &summaries));
+            if crate::antigravity::is_agy_rel(&rel) {
+                apply_agy_summary(e, &summaries);
+            }
             e.deleted = false;
             if size < e.agg.offset {
-                *e = new_entry(&rel, &abs); // the file shrank or was replaced: read it again
+                *e = new_entry(&rel, &abs, &summaries); // the file shrank or was replaced: read it again
             } else if e.head.1 > 0 && head_hash(&abs, e.head.1).is_some_and(|h| h != e.head.0) {
                 // another file of the same size or larger: read it again, and drop what was
                 // indexed only once the new one has been read (a vanished file keeps its history)
-                let mut fresh = new_entry(&rel, &abs);
+                let mut fresh = new_entry(&rel, &abs, &summaries);
                 if read_new(&abs, &mut fresh.agg).is_ok() {
                     st.bytes_read += fresh.agg.offset;
                     if let Some(p) = progress {
@@ -327,8 +338,44 @@ pub struct RefreshProgress {
     pub done: std::sync::atomic::AtomicU64,
 }
 
-/// Makes the entry for the transcript at rel, reading a subagent's meta.json.
-fn new_entry(rel: &str, abs: &Path) -> Entry {
+/// Apply optional Antigravity summary metadata (title, project, parent) to an index entry.
+fn apply_agy_summary(e: &mut Entry, summaries: &BTreeMap<String, crate::antigravity::SummaryMeta>) {
+    let Some(m) = summaries.get(&e.agg.session_id) else {
+        return;
+    };
+    if let Some(t) = &m.title {
+        e.agg.title = Some(t.clone());
+    }
+    if let Some(p) = &m.project_dir {
+        e.project_dir = p.clone();
+    }
+    if let Some(c) = &m.cwd {
+        e.agg.cwd = Some(c.clone());
+    }
+    if let Some(ps) = &m.parent_session {
+        e.agg.is_subagent = true;
+        e.parent_session = Some(ps.clone());
+    }
+    if let Some(at) = &m.agent_type {
+        e.agent_type = Some(at.clone());
+    }
+}
+
+/// Makes the entry for the transcript at rel, reading a subagent's meta.json or Antigravity summary.
+fn new_entry(
+    rel: &str,
+    abs: &Path,
+    summaries: &BTreeMap<String, crate::antigravity::SummaryMeta>,
+) -> Entry {
+    if let Some(cid) = crate::antigravity::agy_session_id(rel) {
+        let mut e = Entry {
+            project_dir: "antigravity".to_string(),
+            ..Default::default()
+        };
+        e.agg.session_id = cid.to_string();
+        apply_agy_summary(&mut e, summaries);
+        return e;
+    }
     let parts: Vec<&str> = rel.split('/').collect();
     let mut e = Entry {
         project_dir: parts.first().copied().unwrap_or("").to_string(),
@@ -410,7 +457,11 @@ fn collect(
             collect(root, &p, depth + 1, out, bad);
         } else if p.extension().is_some_and(|e| e == "jsonl") {
             if let Ok(rel) = p.strip_prefix(root) {
-                out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));
+                let rel_s = rel.to_string_lossy().replace('\\', "/");
+                if crate::antigravity::is_agy_ignored(&rel_s) {
+                    continue;
+                }
+                out.push((rel_s, p.clone()));
             }
         }
     }

@@ -80,14 +80,17 @@ pub fn start_tokens(idx: &Index) -> Option<u64> {
         .find_map(|r| r.start_tokens)
 }
 
-/// The file in the home folder that keeps the start-context limit the owner set.
-fn limit_file() -> Option<std::path::PathBuf> {
-    kit_core::paths::home_dir().map(|h| h.join(".claude/kanban-kit/start-context-runs.json"))
+/// Read everything once for Claude Code.
+pub fn read(loader: &mut Loader, project_dir: &std::path::Path) -> Data {
+    read_for(loader, project_dir, kit_core::Harness::Claude)
 }
 
-/// Read everything once. A folder or a configuration that cannot be read gives an empty `Data`
-/// with a sentence in `note`.
-pub fn read(loader: &mut Loader, project_dir: &std::path::Path) -> Data {
+/// Read everything once for `harness`. A folder or configuration that cannot be read gives an empty `Data` with a note.
+pub fn read_for(
+    loader: &mut Loader,
+    project_dir: &std::path::Path,
+    harness: kit_core::Harness,
+) -> Data {
     let usage = loader.load();
     if let Some(n) = usage.note {
         return Data {
@@ -96,9 +99,11 @@ pub fn read(loader: &mut Loader, project_dir: &std::path::Path) -> Data {
             ..Default::default()
         };
     }
-    let limit = limit_file().map_or(kit_usage::runs::DEFAULT_LIMIT, |p| {
-        kit_usage::runs::RunStore::load(&p).limit
-    });
+    let limit = kit_core::paths::home_dir()
+        .map(|h| crate::store::dir_of_for(&h, harness).join("start-context-runs.json"))
+        .map_or(kit_usage::runs::DEFAULT_LIMIT, |p| {
+            kit_usage::runs::RunStore::load(&p).limit
+        });
     let Some(idx) = loader.index() else {
         return Data {
             limit,
@@ -111,7 +116,11 @@ pub fn read(loader: &mut Loader, project_dir: &std::path::Path) -> Data {
             ..Default::default()
         };
     };
-    let engine = kit_core::plan::Engine::new(kit_core::paths::Env::new(home, project_dir));
+    let engine = kit_core::plan::Engine::new(kit_core::paths::Env::with_harness(
+        home,
+        project_dir,
+        harness,
+    ));
     match engine.items(kit_core::Scope::Project) {
         Ok(items) => from_parts(
             &items,

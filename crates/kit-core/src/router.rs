@@ -124,22 +124,30 @@ pub fn layout_of(env: &Env) -> Layout {
     gitx::layout(&env.project_top, &env.project_main)
 }
 
-/// Personal project file `CLAUDE.local.md` at the root of the main checkout (the folder itself
-/// outside git), with the exclude line that keeps git from listing it.
+/// Personal project file (`CLAUDE.local.md` for Claude Code, `.agents/rules/kanban-kit-local.md`
+/// for Antigravity), with the exclude line that keeps git from listing it.
 fn personal_project(env: &Env, layout: Layout) -> Result<Destination> {
+    let (rel_path, exclude_line) = match env.harness {
+        crate::paths::Harness::Claude => ("CLAUDE.local.md", "/CLAUDE.local.md"),
+        crate::paths::Harness::Antigravity => (
+            ".agents/rules/kanban-kit-local.md",
+            "/.agents/rules/kanban-kit-local.md",
+        ),
+    };
     match layout {
         Layout::SiblingWorktree => Ok(Destination::Unsupported {
-            why: "this folder is a git worktree beside its main checkout: a personal \
-                  CLAUDE.local.md at the main checkout's root is not loaded here, and no \
-                  other personal place is supported yet (an experiment is pending)"
-                .into(),
+            why: format!(
+                "this folder is a git worktree beside its main checkout: a personal \
+                 {rel_path} at the main checkout's root is not loaded here, and no \
+                 other personal place is supported yet (an experiment is pending)"
+            ),
         }),
         Layout::NoGit => Ok(Destination::Block {
-            file: env.project_top.join("CLAUDE.local.md"),
+            file: env.project_top.join(rel_path),
             exclude: None,
         }),
         Layout::Plain | Layout::NestedWorktree => {
-            let file = env.project_main.join("CLAUDE.local.md");
+            let file = env.project_main.join(rel_path);
             if gitx::is_tracked(&env.project_main, &file) {
                 return Err(KitError::User(format!(
                     "{} is tracked by git, so it is shared with the team: kanban-kit will not write personal text into it. Either stop tracking it (`git rm --cached {}`, then commit), or put the text in a file you choose yourself and mark the proposal done (`kanban-kit inbox done ID`)",
@@ -150,7 +158,7 @@ fn personal_project(env: &Env, layout: Layout) -> Result<Destination> {
             let exclude = if gitx::is_ignored(&env.project_main, &file) {
                 None
             } else {
-                gitx::exclude_file(&env.project_main).map(|e| (e, "/CLAUDE.local.md".to_string()))
+                gitx::exclude_file(&env.project_main).map(|e| (e, exclude_line.to_string()))
             };
             Ok(Destination::Block { file, exclude })
         }
@@ -262,13 +270,22 @@ pub fn route_area(env: &Env, category: Category, area: Option<&str>) -> Result<R
             };
             (d, why)
         }
-        Category::PersonalAll => (
-            Destination::Block {
-                file: env.home.join(".claude/CLAUDE.md"),
-                exclude: None,
-            },
-            "personal, every project: a marked block in ~/.claude/CLAUDE.md".to_string(),
-        ),
+        Category::PersonalAll => match env.harness {
+            crate::paths::Harness::Claude => (
+                Destination::Block {
+                    file: env.home.join(".claude/CLAUDE.md"),
+                    exclude: None,
+                },
+                "personal, every project: a marked block in ~/.claude/CLAUDE.md".to_string(),
+            ),
+            crate::paths::Harness::Antigravity => (
+                Destination::Block {
+                    file: env.agy_user_gemini_md(),
+                    exclude: None,
+                },
+                "personal, every project: a marked block in ~/.gemini/GEMINI.md".to_string(),
+            ),
+        },
     };
     Ok(Route {
         category,

@@ -61,8 +61,17 @@ impl App {
 
     /// The one constructor behind `new` and `new_in`; `load` reads the saved settings.
     fn build(cfg: &Config, route: Route, home: Option<std::path::PathBuf>, load: bool) -> Self {
+        let projects = cfg.projects.clone().or_else(|| {
+            (cfg.harness == kit_core::Harness::Antigravity)
+                .then(|| {
+                    home.clone()
+                        .or_else(kit_core::paths::home_dir)
+                        .map(|h| h.join(".gemini/antigravity/brain"))
+                })
+                .flatten()
+        });
         let data = Data {
-            projects: cfg.projects.clone(),
+            projects,
             index: cfg.index.clone(),
             no_index: cfg.no_index,
             sample: cfg.sample.then(crate::sample::build),
@@ -72,6 +81,7 @@ impl App {
             .clone()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let mut state = State::new(route, data, dir);
+        state.harness = cfg.harness;
         state.scene = cfg.scene;
         state.home = home;
         if load {

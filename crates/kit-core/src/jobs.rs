@@ -314,9 +314,9 @@ pub fn valid_id(what: &str, id: &str) -> Result<()> {
     }
 }
 
-/// `~/.claude/kanban-kit/`
+/// Harness-specific state folder (`~/.claude/kanban-kit/` or `~/.gemini/config/kanban-kit/`).
 pub fn state_root(env: &Env) -> PathBuf {
-    env.home.join(".claude/kanban-kit")
+    env.kit_state_dir()
 }
 /// Folder holding one JSON file per job.
 pub fn jobs_dir(env: &Env) -> PathBuf {
