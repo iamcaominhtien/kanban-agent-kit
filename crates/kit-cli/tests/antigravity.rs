@@ -616,3 +616,94 @@ fn antigravity_usage_setups_and_new_bundles_work_in_isolation() {
     assert!(gemini_md.contains("Always run tests."));
     assert!(!sb.home().join(".claude/kanban-kit").exists());
 }
+
+#[test]
+fn antigravity_zero_leaks_bundles_setups_and_learner() {
+    let sb = Sb::new();
+    setup_agy_sandbox(&sb);
+
+    // 1. All Antigravity bundle descriptions must be free of Claude/Haiku/Sonnet/Opus leaks
+    let bundles = sb.json(&["--agent", "antigravity", "bundles", "--json"]);
+    for entry in bundles.as_array().unwrap() {
+        let name = entry["name"].as_str().unwrap();
+        let desc = entry["description"].as_str().unwrap();
+        for bad in ["Claude", "Haiku", "Sonnet", "Opus", "CLAUDE.md", ".claude"] {
+            assert!(
+                !desc.contains(bad),
+                "bundle {name} description leaked {bad:?} on Antigravity: {desc}"
+            );
+        }
+    }
+
+    // 2. Installed rule/skill bundle files are adapted for Antigravity
+    sb.ok(&[
+        "--agent",
+        "antigravity",
+        "install",
+        "kk-setup",
+        "--scope",
+        "user",
+    ]);
+    let kk_skill = sb.read(
+        &sb.home()
+            .join(".gemini/config/plugins/kk-setup/skills/kk-setup/SKILL.md"),
+    );
+    assert!(
+        !kk_skill.contains("CLAUDE.md") && !kk_skill.contains("CLAUDE.local.md"),
+        "{kk_skill}"
+    );
+    assert!(
+        kk_skill.contains("--agent antigravity"),
+        "expected --agent antigravity in adapted kk-setup skill"
+    );
+
+    // 3. Built-in daily-learn setup uses Antigravity wording and models
+    let daily = kit_core::setup::read_setup_text_for("daily-learn", kit_core::Harness::Antigravity)
+        .unwrap();
+    assert!(daily.contains("Antigravity"), "{daily}");
+    assert!(daily.contains("flash_lite"), "{daily}");
+    assert!(
+        !daily.contains("Claude") && !daily.contains("haiku"),
+        "{daily}"
+    );
+
+    // 4. Digest & learner discover parse Antigravity transcript.jsonl under brain/
+    let raw = concat!(
+        "{\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>Always use pnpm</USER_REQUEST>\"}\n",
+        "{\"type\":\"PLANNER_RESPONSE\",\"response\":\"Got it.\",\"tool_calls\":[{\"name\":\"run_command\"}]}\n",
+        "{\"type\":\"GENERIC\",\"data\":{}}\n"
+    );
+    let d = kit_core::digest::from_text("conv-1", raw);
+    assert_eq!(d.user_turns(), 1);
+    assert!(d.unknown_types.is_empty(), "{:?}", d.unknown_types);
+    assert!(kit_core::digest::quote_is_verbatim(
+        &d,
+        1,
+        "Always use pnpm"
+    ));
+
+    let conv_path = sb
+        .home()
+        .join(".gemini/antigravity/brain/conv-1/.system_generated/logs/transcript.jsonl");
+    sb.write(&conv_path, raw);
+    let env = kit_core::paths::Env::with_harness(
+        sb.home().to_path_buf(),
+        &sb.proj(),
+        kit_core::Harness::Antigravity,
+    );
+    let spec = kit_core::jobs::LearnerSpec {
+        stage1_model: "flash_lite".into(),
+        stage2_model: "flash".into(),
+        window_days: 7,
+        finished_hours: 0,
+        max_proposals: 5,
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        + 60;
+    let found = kit_core::learner::discover(&env, &spec, &std::collections::BTreeMap::new(), now);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].session, "conv-1");
+}

@@ -210,7 +210,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                 Phase::Confirm => {
                     let c = confirm_of(&live, "đang xem", today);
                     let can = live.opt_in && !live.todo.is_empty();
-                    let extra = extras(ui, &c, live.opt_in, live.todo.is_empty());
+                    let extra = extras(ui, &c, live.opt_in, live.todo.is_empty(), st.harness);
                     let h = CONFIRM_H + 24.0 * extra.len() as f32;
                     let r = Rect::from_center_size(frame.center(), Vec2::new(MODAL_W, h));
                     act = confirm_dialog(ui, r, &c, can, Some(&extra), "ai-q");
@@ -273,10 +273,15 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                 return;
             };
             let repaint = ctx.clone();
-            let run = airun_run::start(
-                airun_run::program_from_env(),
+            let model = match st.harness {
+                kit_core::Harness::Claude => MODEL,
+                kit_core::Harness::Antigravity => "flash_lite",
+            };
+            let run = airun_run::start_for(
+                st.harness,
+                airun_run::program_from_env_for(st.harness),
                 live.todo.clone(),
-                MODEL.to_string(),
+                model.to_string(),
                 today.to_string(),
                 insights::labels_path(&dir),
                 move || repaint.request_repaint(),
@@ -295,19 +300,24 @@ fn close(st: &mut State) {
 }
 
 /// The lines under the note of a real question: what is sent, and why Run is off.
-fn extras(ui: &Ui, c: &Confirm, opt_in: bool, nothing: bool) -> Vec<String> {
+fn extras(
+    ui: &Ui,
+    c: &Confirm,
+    opt_in: bool,
+    nothing: bool,
+    harness: kit_core::Harness,
+) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     if let Some(n) = c.capped_at {
         v.push(format!(
             "Lần chạy này chỉ gồm {n} phiên đầu; chạy lại cho các phiên còn lại."
         ));
     }
-    for l in wrap(
-        ui,
-        "Ước tính chỉ tính phần gửi đi. Mỗi lần gọi `claude -p` còn nạp ngữ cảnh khởi động riêng của nó, nên số thật có thể cao hơn.",
-        &NOTE,
-        BODY_W,
-    ) {
+    let cmd_note = match harness {
+        kit_core::Harness::Claude => "Ước tính chỉ tính phần gửi đi. Mỗi lần gọi `claude -p` còn nạp ngữ cảnh khởi động riêng của nó, nên số thật có thể cao hơn.",
+        kit_core::Harness::Antigravity => "Ước tính chỉ tính phần gửi đi. Mỗi lần gọi `agy -p` còn nạp ngữ cảnh khởi động riêng của nó, nên số thật có thể cao hơn.",
+    };
+    for l in wrap(ui, cmd_note, &NOTE, BODY_W) {
         v.push(l);
     }
     for l in wrap(ui, &format!("Gửi đi: {}", ai::WHAT_IS_SENT), &NOTE, BODY_W) {

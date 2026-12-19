@@ -215,11 +215,7 @@ pub fn report(env: &Env) -> Result<Report> {
                             Target::Local => unreachable!(),
                         };
                         let p = base.join(&b.name).join(f.dest.as_str()).join(&f.path);
-                        let c = if f.dest == install::Dest::Agents {
-                            crate::antigravity::adapt_agent_md(&f.content)
-                        } else {
-                            f.content.clone()
-                        };
+                        let c = crate::antigravity::adapt_bundle_text(f.dest, &f.path, &f.content);
                         (p, c)
                     } else {
                         let root = install::root_for(&docs, *t, f.dest)?;

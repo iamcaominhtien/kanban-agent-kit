@@ -385,6 +385,29 @@ impl Bundle {
         }
         Ok(())
     }
+
+    /// Human-readable description adapted for `harness` (replaces Claude-specific terms on Antigravity).
+    pub fn description_for(&self, harness: crate::paths::Harness) -> String {
+        if harness == crate::paths::Harness::Claude {
+            return self.description.clone();
+        }
+        match self.name.as_str() {
+            "end-check" => "After each reply, a second, smaller model (flash_lite) reads how it ends. If the agent asks permission for work you already asked for, or leaves parts of the task undone, it can send the agent back once to do them. Questions about saving, deleting or spending are let through. It adds one `agy -p` call and up to 30 seconds per reply, in every project. Off by default. Not proven to help".into(),
+            "finish-rule" => "Tells Antigravity to finish the work it was given instead of asking whether it may fix its own unfinished parts. It still asks before saving or sharing your work, deleting, spending money, when two approaches really differ, or when only you know the answer. It must show how it checked each thing you asked for, and not shrink a request you worded as \"all\". Off by default. Not proven to change behaviour".into(),
+            "lean-agents" => "Subagents and skills for work that floods the main context: test and build runs on a cheap model (flash_lite), a pro adviser with the review views in its prompt, a test writer and a separate test executor, a wide-search agent, a short rule on when to delegate, and skills to ship a ticket, delegate, verify, write for a reader, develop an idea and break a ready ticket into pieces".into(),
+            "limit-agents" => "Limit how many subagents run at once in one session, per model (set the numbers with `kanban-kit --agent antigravity limits`). Over the limit, a spawn is refused at once with a message that says what to do".into(),
+            "ownership" => "Adds one sentence for Antigravity to read: it is the owner and long-term maintainer of the code, and the design is up to it. The agent may then combine duplicated code and add tests or notes you did not ask for; your instructions and rules files still come first. In every project. Off by default".into(),
+            "session-tick" => "When an Antigravity session opens, start the jobs of yours that are set to run then (at most once a day each, in the background) and say how many proposals wait in the inbox. Nothing runs until you install this and a job is enabled".into(),
+            "test-scope" => "Tells Antigravity to run only the tests of what it changed, to run none after an edit to a changelog or docs, and not to repeat a green run when nothing changed since. The whole suite is left to CI, or run once at the end. Every claim still needs a run that covers it. Off by default. Not proven to change behaviour".into(),
+            _ => self
+                .description
+                .replace("Claude Code", "Antigravity")
+                .replace("Claude", "Antigravity")
+                .replace("Haiku", "flash_lite")
+                .replace("Sonnet", "flash")
+                .replace("Opus", "pro"),
+        }
+    }
 }
 
 /// What an install asks for: the bundle, the scope and the hook binary.
@@ -891,9 +914,7 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
             let rel = format!("{}/{}", f.dest.as_str(), f.path);
             no_symlinks(&plugin_root, &rel)?;
             let mut adapted = f.clone();
-            if f.dest == Dest::Agents {
-                adapted.content = crate::antigravity::adapt_agent_md(&f.content);
-            }
+            adapted.content = crate::antigravity::adapt_bundle_text(f.dest, &f.path, &f.content);
             want.push(Want {
                 path: plugin_root.join(&rel),
                 root_existed,

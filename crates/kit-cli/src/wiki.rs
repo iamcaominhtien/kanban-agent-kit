@@ -199,13 +199,22 @@ pub fn run_wiki(cli: &Cli, c: &WikiCmd) -> R {
                     Err(KitError::User("not started: add --yes".into()))
                 };
             }
+            let default_model = match cli.harness() {
+                kit_core::paths::Harness::Claude => "haiku",
+                kit_core::paths::Harness::Antigravity => "flash_lite",
+            };
             let o = DistillOpts {
                 max_pages: *max_pages,
                 per_run_usd: *per_run,
-                choose_model: "haiku".into(),
-                model: "haiku".into(),
+                choose_model: default_model.into(),
+                model: default_model.into(),
             };
-            let r = wiki::distill(&env, &root, &o, &kit_core::runner::claude_binary())?;
+            let r = wiki::distill(
+                &env,
+                &root,
+                &o,
+                &kit_core::runner::binary_for(cli.harness()),
+            )?;
             if cli.json {
                 println!(
                     "{}",

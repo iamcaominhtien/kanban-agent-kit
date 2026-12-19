@@ -281,3 +281,53 @@ fn antigravity_hooks_mcp_agents_and_bundles_tabs_work_end_to_end() {
     press(&mut app, " ");
     assert_eq!(app.pending_count(), 1);
 }
+
+#[test]
+fn no_claude_leaks_on_any_antigravity_tui_screen() {
+    let sb = agy_sandbox();
+    let mut app = App::new(
+        Engine::new(Env::with_harness(
+            sb.home(),
+            &sb.proj(),
+            Harness::Antigravity,
+        )),
+        Scope::User,
+    );
+    let forbidden = [
+        "Claude",
+        "CLAUDE.md",
+        ".claude",
+        "Haiku",
+        "Sonnet",
+        "Opus",
+        "opus subagents",
+        "sonnet subagents",
+        "haiku subagents",
+    ];
+    // Visit every visible Antigravity tab (9 tabs)
+    for step in 0..9 {
+        let screen = text(&render(&mut app, 110, 32));
+        for bad in forbidden {
+            assert!(
+                !screen.contains(bad),
+                "found Claude-only string {bad:?} on Antigravity tab {} (step {step}):\n{screen}",
+                app.tab
+            );
+        }
+        if app.tab == 7 {
+            // Inspect every single bundle's detail panel
+            let count = kit_core::bundles::all().unwrap().len();
+            for i in 0..count {
+                let bscreen = text(&render(&mut app, 110, 36));
+                for bad in forbidden {
+                    assert!(
+                        !bscreen.contains(bad),
+                        "found Claude-only string {bad:?} on Antigravity Bundles row {i}:\n{bscreen}"
+                    );
+                }
+                app.on_key(key(KeyCode::Down));
+            }
+        }
+        app.on_key(key(KeyCode::Tab));
+    }
+}

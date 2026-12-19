@@ -1326,6 +1326,34 @@ pub fn adapt_agent_md(claude_md: &str) -> String {
     format!("---\n{}\n---\n{}", out_lines.join("\n"), after)
 }
 
+/// Adapt any bundle file (`skills/`, `agents/`, `rules/`) for Antigravity before installing.
+pub fn adapt_bundle_text(dest: crate::install::Dest, path: &str, text: &str) -> String {
+    let base = if dest == crate::install::Dest::Agents {
+        adapt_agent_md(text)
+    } else {
+        text.to_string()
+    };
+    let mut out = base
+        .replace("~/.claude/CLAUDE.md", "~/.gemini/GEMINI.md")
+        .replace("CLAUDE.local.md", ".agents/rules/kanban-kit-local.md")
+        .replace("CLAUDE.md", "GEMINI.md")
+        .replace("~/.claude/", "~/.gemini/")
+        .replace("~/.claude", "~/.gemini")
+        .replace(".claude/", ".agents/")
+        .replace("Claude Code", "Antigravity")
+        .replace("claude -p", "agy -p");
+    if dest == crate::install::Dest::Skills && path.ends_with("kk-setup/SKILL.md") {
+        out = out
+            .replace(
+                "kanban-kit setups ",
+                "kanban-kit --agent antigravity setups ",
+            )
+            .replace("kanban-kit jobs ", "kanban-kit --agent antigravity jobs ")
+            .replace("kanban-kit inbox ", "kanban-kit --agent antigravity inbox ");
+    }
+    out
+}
+
 /// Validate an Antigravity subagent model alias or full model id.
 fn check_agy_model(m: &str) -> Result<()> {
     if AGY_MODEL_ALIASES.contains(&m) {

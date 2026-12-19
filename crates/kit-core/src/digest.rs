@@ -345,6 +345,47 @@ pub fn from_text(session: &str, raw: &str) -> Digest {
                     push(&mut d, Label::Assistant, cut(&text, OTHER_CAP));
                 }
             }
+            "USER_INPUT" => {
+                let raw_text = r.get("content").and_then(Value::as_str).unwrap_or("");
+                let body = raw_text
+                    .split("<USER_REQUEST>")
+                    .nth(1)
+                    .and_then(|s| s.split("</USER_REQUEST>").next())
+                    .unwrap_or(raw_text);
+                let typed = strip_wrappers(body);
+                if !typed.trim().is_empty() {
+                    push(&mut d, Label::User, typed);
+                }
+            }
+            "PLANNER_RESPONSE" => {
+                let mut text = r
+                    .get("response")
+                    .or_else(|| r.get("text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let tools: Vec<String> = r
+                    .get("tool_calls")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|tc| {
+                                tc.get("name").and_then(Value::as_str).map(str::to_string)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !tools.is_empty() {
+                    if !text.is_empty() {
+                        text.push(' ');
+                    }
+                    text.push_str(&format!("[tool calls: {}]", tools.join(", ")));
+                }
+                if !text.trim().is_empty() {
+                    push(&mut d, Label::Assistant, cut(&text, OTHER_CAP));
+                }
+            }
+            "GENERIC" | "TOOL_RESULT" | "TOOL_CALL" | "SYSTEM" | "CHECKPOINT" => {}
             t if KNOWN_NOISE.contains(&t) => {}
             "" => {}
             other => {
@@ -462,9 +503,17 @@ pub fn project_dir_name(path: &Path) -> String {
         .collect()
 }
 
-/// The folder under `home` that holds the transcripts of every project.
+/// The folder under `home` that holds the transcripts of every project (Claude Code).
 pub fn projects_root(home: &Path) -> PathBuf {
     home.join(".claude/projects")
+}
+
+/// The folder that holds transcripts for `env`'s active agent harness.
+pub fn projects_root_for(env: &crate::paths::Env) -> PathBuf {
+    match env.harness {
+        crate::paths::Harness::Claude => projects_root(&env.home),
+        crate::paths::Harness::Antigravity => env.agy_brain_dir(),
+    }
 }
 
 #[cfg(test)]

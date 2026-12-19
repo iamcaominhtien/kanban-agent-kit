@@ -206,9 +206,24 @@ pub fn run_disable(
     scope: &str,
     dry_run: bool,
 ) -> Result<Preview, String> {
+    run_disable_for(bin, dir, row, scope, dry_run, kit_core::Harness::Claude)
+}
+
+/// Harness-aware `kanban-kit disable` call (passes `--agent antigravity` for Antigravity).
+pub fn run_disable_for(
+    bin: &Path,
+    dir: &Path,
+    row: &Row,
+    scope: &str,
+    dry_run: bool,
+    harness: kit_core::Harness,
+) -> Result<Preview, String> {
     let mut cmd = Command::new(bin);
-    cmd.current_dir(dir)
-        .args(["disable", &row.kind, "--json", "--scope", scope]);
+    cmd.current_dir(dir);
+    if harness == kit_core::Harness::Antigravity {
+        cmd.args(["--agent", "antigravity"]);
+    }
+    cmd.args(["disable", &row.kind, "--json", "--scope", scope]);
     if dry_run {
         cmd.arg("--dry-run");
     }
@@ -340,7 +355,7 @@ fn run_for(ctx: &Context, st: &State, row: &Row, flag: Option<&str>) -> Run {
     let preview = match flag {
         None => Err("Phạm vi của mục này không đổi được từ đây.".to_string()),
         Some(_) if st.is_sample() => Ok(sample_preview(st, row)),
-        Some(f) => run_disable(&kit_bin(), &st.project_dir, row, f, true),
+        Some(f) => run_disable_for(&kit_bin(), &st.project_dir, row, f, true, st.harness),
     };
     let run = Run {
         key,
@@ -445,10 +460,19 @@ fn edit_of(files: &[FileDiff]) -> Vec<(String, Vec<String>)> {
 
 /// The command the dialog names, as the board writes it.
 pub fn command_text(row: &Row, flag: &str) -> String {
+    command_text_for(row, flag, kit_core::Harness::Claude)
+}
+
+/// The command the dialog names for `harness`.
+pub fn command_text_for(row: &Row, flag: &str, harness: kit_core::Harness) -> String {
     // the name before the flags, as the board writes it; one that starts with a dash goes last,
     // after `--`, so the line can be pasted as it stands
     let dashed = row.name.starts_with('-');
-    let mut s = format!("kanban-kit disable {}", row.kind);
+    let agent = match harness {
+        kit_core::Harness::Claude => "",
+        kit_core::Harness::Antigravity => " --agent antigravity",
+    };
+    let mut s = format!("kanban-kit{agent} disable {}", row.kind);
     if !dashed {
         s += &format!(" {}", row.name);
     }
@@ -541,6 +565,7 @@ pub fn show(ui: &mut Ui, st: &mut State, content: Rect) {
                 &d,
                 &project,
                 &sample_backup,
+                st.harness,
             );
         },
     );
@@ -570,7 +595,7 @@ fn confirm(ctx: &Context, st: &mut State, row: &Row, flag: Option<&str>, run: &R
             ..run.preview.clone().unwrap_or_default()
         })
     } else {
-        run_disable(&kit_bin(), &st.project_dir, row, flag, false)
+        run_disable_for(&kit_bin(), &st.project_dir, row, flag, false, st.harness)
     };
     match done {
         Ok(p) => {
@@ -638,6 +663,7 @@ fn body(
     d: &crate::sample::loaded::Data,
     project: &str,
     sample_backup: &str,
+    harness: kit_core::Harness,
 ) -> Option<bool> {
     let w = 588.0;
     let at = |dy: f32| Pos2::new(o.x, o.y + dy);
@@ -667,7 +693,7 @@ fn body(
     ));
     // "Xem trước = kết quả của <command>. Chưa ghi gì cho tới khi anh xác nhận.": one paragraph
     // with a code span in it, recorded as the board holds it: the string without the span
-    let cmd = command_text(row, flag);
+    let cmd = command_text_for(row, flag, harness);
     let before = "Xem trước = kết quả của";
     let after = ". Chưa ghi gì cho tới khi anh xác nhận.";
     let whole = format!("{before} {after}");
@@ -845,7 +871,7 @@ fn body(
     let backup = match run.preview.as_ref().ok().and_then(|p| p.backups.first()) {
         Some(b) => b.clone(),
         None if !sample_backup.is_empty() => sample_backup.to_string(),
-        None => tilde(&backup_dir()),
+        None => tilde(&backup_dir(harness)),
     };
     let first = "Chỉ sửa đúng mục này, các khóa khác giữ nguyên. Bản sao lưu:";
     text::left(
@@ -891,11 +917,15 @@ fn body(
     }
 }
 
-/// The backup folder in the home folder, with a trailing slash; shown when no backup was made yet.
-fn backup_dir() -> String {
+/// The backup folder in the home folder for `harness`, with a trailing slash.
+fn backup_dir(harness: kit_core::Harness) -> String {
+    let rel = match harness {
+        kit_core::Harness::Claude => ".claude/backups/kanban-kit",
+        kit_core::Harness::Antigravity => ".gemini/config/backups/kanban-kit",
+    };
     kit_core::paths::home_dir().map_or_else(
-        || "~/.claude/backups/kanban-kit/".to_string(),
-        |h| format!("{}/", h.join(".claude/backups/kanban-kit").display()),
+        || format!("~/{rel}/"),
+        |h| format!("{}/", h.join(rel).display()),
     )
 }
 

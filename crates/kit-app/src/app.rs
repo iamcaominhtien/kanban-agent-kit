@@ -158,6 +158,14 @@ impl App {
             );
         }
         let inner = frame.shrink(FRAME_BORDER);
+        crate::widgets::statecard::set_harness(
+            ui.ctx(),
+            if self.state.is_sample() {
+                kit_core::Harness::Claude
+            } else {
+                self.state.harness
+            },
+        );
         self.title_strip(ui, inner);
         let rail = Rect::from_min_max(
             egui::pos2(inner.min.x, inner.min.y + TITLE_H),

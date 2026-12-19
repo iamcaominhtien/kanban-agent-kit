@@ -718,9 +718,15 @@ impl App {
     fn stage_bundle_install(&mut self, b: &kit_core::Bundle) {
         let scope = self.scope;
         let target = self.target_of(scope);
-        if target == Target::Local && !b.files.is_empty() {
+        if target == Target::Local
+            && (self.engine.env.harness == kit_core::Harness::Antigravity || !b.files.is_empty())
+        {
+            let folder = match self.engine.env.harness {
+                kit_core::Harness::Claude => "committed .claude/",
+                kit_core::Harness::Antigravity => "committed .agents/plugins/",
+            };
             self.mode = Mode::Message(format!(
-                "{}: skills, agents and rules go in the committed .claude/ folder: start with --shared, or press u for user scope",
+                "{}: skills, agents and rules go in the {folder} folder: start with --shared, or press u for user scope",
                 b.name
             ));
             return;
@@ -1811,7 +1817,7 @@ impl App {
         }
         sections.push(notes);
         sections.push(
-            wrap(&b.description, w)
+            wrap(&b.description_for(self.engine.env.harness), w)
                 .into_iter()
                 .map(Line::from)
                 .collect(),

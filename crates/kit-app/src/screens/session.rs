@@ -660,7 +660,7 @@ fn empty(ui: &mut Ui, p: &Page) {
         ui,
         egui::pos2(r.min.x + 22.0, ty + 30.0),
         233.0,
-        "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới.",
+        crate::widgets::statecard::empty_project_body(ui),
         &theme::T_BODY_SM,
         theme::INK,
     );

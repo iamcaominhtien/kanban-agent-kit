@@ -120,6 +120,9 @@ pub fn discover(
     processed: &BTreeMap<String, i64>,
     now: i64,
 ) -> Vec<SessionFile> {
+    if env.harness == crate::paths::Harness::Antigravity {
+        return discover_antigravity(env, l, processed, now);
+    }
     let root = digest::projects_root(&env.home);
     let want = digest::project_dir_name(&env.project_main);
     let mut out = Vec::new();
@@ -159,6 +162,125 @@ pub fn discover(
                 mtime: m,
             });
         }
+    }
+    out.sort_by(|a, b| (a.mtime, &a.session).cmp(&(b.mtime, &b.session)));
+    out
+}
+
+/// Optional workspace filter read from Antigravity's `conversation_summaries.db`.
+fn agy_conversation_workspaces(brain_root: &std::path::Path) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    let Some(db) = brain_root
+        .parent()
+        .map(|p| p.join("conversation_summaries.db"))
+    else {
+        return out;
+    };
+    if !db.is_file() {
+        return out;
+    }
+    let sql = "SELECT conversation_id, workspace_uris FROM conversation_summaries";
+    let Ok(res) = std::process::Command::new("sqlite3")
+        .args(["-readonly", "-json"])
+        .arg(&db)
+        .arg(sql)
+        .output()
+    else {
+        return out;
+    };
+    if !res.status.success() {
+        return out;
+    }
+    let Ok(rows) = serde_json::from_slice::<Vec<serde_json::Value>>(&res.stdout) else {
+        return out;
+    };
+    for row in rows {
+        let Some(id) = row
+            .get("conversation_id")
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        let raw = row
+            .get("workspace_uris")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let uris: Vec<String> = if raw.starts_with('[') {
+            serde_json::from_str::<Vec<String>>(raw).unwrap_or_default()
+        } else {
+            raw.split([',', '\n'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        };
+        let paths: Vec<String> = uris
+            .into_iter()
+            .map(|u| u.strip_prefix("file://").unwrap_or(&u).replace("%20", " "))
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !paths.is_empty() {
+            out.insert(id.to_string(), paths);
+        }
+    }
+    out
+}
+
+/// Finished, unprocessed Antigravity conversations under `~/.gemini/antigravity/brain/`.
+fn discover_antigravity(
+    env: &Env,
+    l: &LearnerSpec,
+    processed: &BTreeMap<String, i64>,
+    now: i64,
+) -> Vec<SessionFile> {
+    let root = env.agy_brain_dir();
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(&root) else {
+        return out;
+    };
+    let workspaces = agy_conversation_workspaces(&root);
+    let main_str = env.project_main.to_string_lossy();
+    let top_str = env.project_top.to_string_lossy();
+    for e in rd.flatten() {
+        let conv_dir = e.path();
+        if !conv_dir.is_dir() {
+            continue;
+        }
+        let session = e.file_name().to_string_lossy().into_owned();
+        if let Some(paths) = workspaces.get(&session) {
+            let matches = paths.iter().any(|p| {
+                let p = p.trim_end_matches('/');
+                p == main_str.trim_end_matches('/')
+                    || p == top_str.trim_end_matches('/')
+                    || p.starts_with(&format!("{}/", main_str.trim_end_matches('/')))
+            });
+            if !matches {
+                continue;
+            }
+        }
+        let p = conv_dir
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        if !p.is_file() {
+            continue;
+        }
+        let Some(m) = mtime_secs(&p) else { continue };
+        if m > now - (l.finished_hours as i64) * 3600 {
+            continue;
+        }
+        if m < now - (l.window_days as i64) * 86400 {
+            continue;
+        }
+        if processed.get(&session).map(|pm| *pm >= m).unwrap_or(false) {
+            continue;
+        }
+        out.push(SessionFile {
+            path: p,
+            session,
+            mtime: m,
+        });
     }
     out.sort_by(|a, b| (a.mtime, &a.session).cmp(&(b.mtime, &b.session)));
     out

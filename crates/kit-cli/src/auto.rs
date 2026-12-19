@@ -548,7 +548,7 @@ fn install_file(
     hook_command: &Option<PathBuf>,
     replace: bool,
 ) -> R {
-    let text = setup::read_setup_text(&file.to_string_lossy())?;
+    let text = setup::read_setup_text_for(&file.to_string_lossy(), cli.harness())?;
     let mut def = SetupDef::parse(&text)?;
     if allow_remote {
         for a in &mut def.artifacts {

@@ -776,8 +776,9 @@ pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
                 .map(|(_, v, t)| format!("{t} ({v})"))
                 .collect();
             let supported = b.supports_harness(eng.env.harness).is_ok();
+            let description = b.description_for(eng.env.harness);
             json!({
-                "name": b.name, "version": b.version, "description": b.description,
+                "name": b.name, "version": b.version, "description": description,
                 "files": b.files.len(), "hooks": b.hooks.len(), "installed": at,
                 "supported": supported,
             })

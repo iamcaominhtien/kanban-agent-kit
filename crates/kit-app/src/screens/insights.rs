@@ -219,6 +219,25 @@ pub fn read(
     dir: Option<&std::path::Path>,
     include_sandbox: bool,
 ) -> Live {
+    read_for(
+        loader,
+        project_dir,
+        root,
+        dir,
+        include_sandbox,
+        kit_core::Harness::Claude,
+    )
+}
+
+/// Harness-aware variant of `read`.
+pub fn read_for(
+    loader: &mut Loader,
+    project_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    dir: Option<&std::path::Path>,
+    include_sandbox: bool,
+    harness: kit_core::Harness,
+) -> Live {
     let opt_in = dir.is_some_and(|d| crate::store::ai_settings(d).enabled);
     let usage = loader.load();
     if let Some(n) = usage.note {
@@ -268,7 +287,7 @@ pub fn read(
         let hand = dir.map(|d| read_labels(&hand_path(d))).unwrap_or_default();
         Ai::Labels(Box::new(labels_summary(&labels, &hand)))
     });
-    let l = loaded::data::read(loader, project_dir);
+    let l = loaded::data::read_for(loader, project_dir, harness);
     let (used, signals) = used_rows(&l.rows);
     data.used = used;
     data.signals = signals;
@@ -351,16 +370,17 @@ pub fn live_for(ui: &Ui, st: &State) -> Arc<Live> {
         let root = key
             .0
             .clone()
-            .or_else(|| kit_core::paths::home_dir().map(|h| h.join(".claude").join("projects")));
+            .or_else(|| kit_core::paths::home_dir().map(|h| st.default_projects_dir(&h)));
         let dir = st.kit_dir();
         let live = {
             let mut l = loader.lock().unwrap_or_else(|p| p.into_inner());
-            Arc::new(read(
+            Arc::new(read_for(
                 &mut l,
                 &st.project_dir,
                 root.as_deref(),
                 dir.as_deref(),
                 key.5,
+                st.harness,
             ))
         };
         *cache = Some(Cached {
@@ -1057,8 +1077,7 @@ fn empty(ui: &mut Ui, o: Pos2, d: &Data) {
         Some(n) => ("Không thể đọc log".to_string(), n.clone()),
         None => (
             "Dự án trống".to_string(),
-            "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
-                .to_string(),
+            crate::widgets::statecard::empty_project_body(ui).to_string(),
         ),
     };
     let r = Rect::from_min_size(o, Vec2::new(277.0, 184.66));

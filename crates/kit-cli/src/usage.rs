@@ -186,8 +186,9 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                 )));
             }
             kit_usage::index::IndexFile::Unreadable => eprintln!(
-                "warning: the index {0} could not be read. A copy was kept next to it ({0}.bad, or .bad1, ...) and it is rebuilt from the transcripts; what it knew of transcripts Claude Code has since deleted cannot be rebuilt.",
-                idx_path.display()
+                "warning: the index {0} could not be read. A copy was kept next to it ({0}.bad, or .bad1, ...) and it is rebuilt from the transcripts; what it knew of transcripts {1} has since deleted cannot be rebuilt.",
+                idx_path.display(),
+                harness.display_name(),
             ),
             _ => {}
         }
@@ -197,18 +198,23 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     // a folder that is gone may still be named, to read the history an index kept of it
     let names_its_index = !idx.files.is_empty() && idx.root == key;
     if a.projects.is_some() && !root.exists() && !names_its_index {
+        let example = match harness {
+            kit_core::Harness::Claude => "~/.claude/projects",
+            kit_core::Harness::Antigravity => "~/.gemini/antigravity/brain",
+        };
         return Err(KitError::User(format!(
-            "{} does not exist. Pass the folder that holds the transcripts (one folder per project, for example ~/.claude/projects) with --projects.",
+            "{} does not exist. Pass the folder that holds the transcripts (for example {example}) with --projects.",
             root.display()
         )));
     }
     if !idx.files.is_empty() && !idx.root.is_empty() && idx.root != key {
         return Err(KitError::User(format!(
-            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: to read that history run again with `--projects {} --index {}`; or use --no-index, or point --index at another file; or move the index file away to start over (the history of transcripts Claude Code has deleted is only in that file).",
+            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: to read that history run again with `--projects {} --index {}`; or use --no-index, or point --index at another file; or move the index file away to start over (the history of transcripts {} has deleted is only in that file).",
             idx_path.display(),
             idx.root,
             shell_quote(&idx.root),
-            shell_quote(&idx_path.display().to_string())
+            shell_quote(&idx_path.display().to_string()),
+            harness.display_name(),
         )));
     }
     let stats = idx.refresh(&root).map_err(io)?;
