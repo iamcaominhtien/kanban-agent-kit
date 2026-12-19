@@ -11,10 +11,10 @@ pull requests (see CONTRIBUTING.md).
 - Support Antigravity as a second agent
 
   - **Antigravity support (`--agent antigravity` or `KANBAN_KIT_AGENT=antigravity`)**: inspect start context (`list`, `status`, `context`, `memory`) and toggle Antigravity plugins, MCP servers, named hooks (`hooks.json`), `skills.json` skills, and standalone user skills (stashed safely to `~/.gemini/config/kanban-kit/disabled-skills/`).
+  - **All 9 bundles on Antigravity**: `kanban-ticket`, `lean-agents`, `kk-setup`, `finish-rule`, `ownership`, `test-scope`, `limit-agents`, `end-check`, and `session-tick` install as native Antigravity plugins (`~/.gemini/config/plugins/` or `.agents/plugins/` with `--shared`), with native `<plugin>/hooks.json` handlers (`limit-agents` reconciles live running subagents from `conversation_summaries.db`; `end-check` evaluates the last reply via `agy -p --model flash_lite`).
   - **Antigravity usage & monitor (`usage`, `kanban-kit-app --agent antigravity`)**: read Antigravity transcripts under `~/.gemini/antigravity/brain/` for session history, token totals, loaded-vs-used tracking, Session v2 event logs, and the desktop monitor window.
-  - **Antigravity setups, jobs & inbox**: route personal notes to `~/.gemini/GEMINI.md` and `.agents/rules/kanban-kit-local.md`, store state in `~/.gemini/config/kanban-kit/`, and run model jobs via `agy -p`.
-  - **In-TUI agent switch (`a`)**: press `a` inside `kanban-kit tui` to switch between Claude Code (10 tabs) and Antigravity (8 tabs: `Plugins | MCP | Skills | Agents | Hooks | Bundles | Jobs | Inbox`).
-  - **Bundles for Antigravity**: `kanban-ticket`, `lean-agents`, `kk-setup`, `finish-rule`, `ownership`, and `test-scope` install as native Antigravity plugins (`~/.gemini/config/plugins/` or `.agents/plugins/` with `--shared`), adapting `lean-agents` subagents automatically. Hook bundles (`limit-agents`, `end-check`, `session-tick`) remain Claude Code only.
+  - **Antigravity setups, jobs, inbox & limits**: route personal notes to `~/.gemini/GEMINI.md` and `.agents/rules/kanban-kit-local.md`, store state and `limits.json` in `~/.gemini/config/kanban-kit/`, and run model jobs via `agy -p`.
+  - **In-TUI agent switch (`a`)**: press `a` inside `kanban-kit tui` to switch between Claude Code (10 tabs) and Antigravity (9 tabs: `Plugins | MCP | Skills | Agents | Hooks | Limits | Bundles | Jobs | Inbox`).
 
 ## [0.28.0] - 2026-12-18
 
