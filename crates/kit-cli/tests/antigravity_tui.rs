@@ -268,15 +268,14 @@ fn antigravity_hooks_mcp_agents_and_bundles_tabs_work_end_to_end() {
         "{limits_screen}"
     );
 
-    // Tab 7: Bundles -> check rendering and staging `limit-agents`
+    // Tab 7: Bundles -> check rendering and staging `lean-agents` (2nd bundle, no PATH dependency)
     app.on_key(key(KeyCode::Tab));
     assert_eq!(app.tab, 7);
     let bundles_screen = text(&render(&mut app, 100, 24));
     assert!(bundles_screen.contains("kanban-ticket"), "{bundles_screen}");
     assert!(bundles_screen.contains("lean-agents"), "{bundles_screen}");
     assert!(bundles_screen.contains("limit-agents"), "{bundles_screen}");
-    // Move to limit-agents (3rd bundle) and press space -> staged cleanly
-    app.on_key(key(KeyCode::Down));
+    // Move to lean-agents (2nd bundle) and press space -> staged cleanly
     app.on_key(key(KeyCode::Down));
     press(&mut app, " ");
     assert_eq!(app.pending_count(), 1);
