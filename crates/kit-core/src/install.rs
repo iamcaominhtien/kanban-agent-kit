@@ -923,8 +923,12 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
             no_symlinks(&plugin_root, &rel)?;
             let mut adapted = f.clone();
             adapted.content = crate::antigravity::adapt_bundle_text(f.dest, &f.path, &f.content);
+            let mut file_path = plugin_root.join(f.dest.as_str());
+            for part in f.path.split('/') {
+                file_path = file_path.join(part);
+            }
             want.push(Want {
-                path: plugin_root.join(&rel),
+                path: file_path,
                 root_existed,
                 root: plugins_root.clone(),
                 sha: sha_hex(&adapted.content),
