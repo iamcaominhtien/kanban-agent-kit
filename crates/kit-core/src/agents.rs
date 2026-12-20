@@ -89,6 +89,9 @@ pub fn current(
     name: &str,
     t: Target,
 ) -> Result<(Option<String>, Option<Vec<String>>, PathBuf)> {
+    if env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::current_agent(env, name, t);
+    }
     let p = path_of(env, name, t)?;
     let text = std::fs::read_to_string(&p).map_err(|e| KitError::io(&p, e))?;
     let fm = agentcfg::parse(&text).map_err(|e| KitError::User(format!("{}: {e}", p.display())))?;
@@ -97,6 +100,9 @@ pub fn current(
 
 /// Stages a model and deny-list change for one agent file; other bytes stay the same.
 pub fn edit(docs: &mut Docs, e: &AgentEdit, notes: &mut Vec<String>) -> Result<()> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::edit_agent(docs, e, notes);
+    }
     let path = path_of(docs.env, &e.name, e.target)?;
     let before = {
         let td = docs.text(&path)?;
@@ -154,6 +160,11 @@ pub fn set_subagent_model(
     m: &SubagentModel,
     notes: &mut Vec<String>,
 ) -> Result<()> {
+    if docs.env.harness == crate::paths::Harness::Antigravity {
+        return Err(KitError::User(
+            "`subagent-model` sets Claude Code's CLAUDE_CODE_SUBAGENT_MODEL env var; for Antigravity, edit a subagent's model with `kanban-kit --agent antigravity agent <name> --model flash|pro|inherit`".into(),
+        ));
+    }
     match &m.model {
         Some(v) => {
             if v == "inherit" {

@@ -126,19 +126,39 @@ pub fn status(ctx: &Context) -> Option<Status2> {
     })
 }
 
-/// The folder that holds one folder of transcripts per project.
+/// The folder that holds one folder of transcripts per project (or Antigravity brain folder).
 fn root_of(st: &State) -> Option<PathBuf> {
     st.data
         .projects
         .clone()
-        .or_else(|| kit_core::paths::home_dir().map(|h| h.join(".claude").join("projects")))
+        .or_else(|| kit_core::paths::home_dir().map(|h| st.default_projects_dir(&h)))
 }
 
 /// The transcript written to most lately within the running window, if any.
 pub fn newest_running(root: &Path) -> Option<PathBuf> {
     let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
     for proj in std::fs::read_dir(root).ok()?.flatten() {
-        let Ok(files) = std::fs::read_dir(proj.path()) else {
+        let proj_path = proj.path();
+        if !proj_path.is_dir() {
+            continue;
+        }
+        let agy = proj_path
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        if agy.is_file() {
+            if let Ok(m) = std::fs::metadata(&agy).and_then(|m| m.modified()) {
+                let fresh = m
+                    .elapsed()
+                    .map(|a| a.as_secs() <= RUNNING_WINDOW_S)
+                    .unwrap_or(true);
+                if fresh && best.as_ref().is_none_or(|(b, _)| m > *b) {
+                    best = Some((m, agy));
+                }
+            }
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(&proj_path) else {
             continue;
         };
         for f in files.flatten() {

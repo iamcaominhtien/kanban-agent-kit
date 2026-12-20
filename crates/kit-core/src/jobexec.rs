@@ -27,11 +27,16 @@ pub struct RunOpts {
 impl RunOpts {
     /// Options for a run started by hand: now, no commit to convert from, not all files.
     pub fn manual() -> RunOpts {
+        Self::manual_for(crate::paths::Harness::Claude)
+    }
+
+    /// Options for a manual run targeting a specific harness (`claude` or `agy`).
+    pub fn manual_for(harness: crate::paths::Harness) -> RunOpts {
         RunOpts {
             trigger: "manual".into(),
             since: None,
             all: false,
-            binary: runner::claude_binary(),
+            binary: runner::binary_for(harness),
             now: timeutil::now_secs(),
         }
     }

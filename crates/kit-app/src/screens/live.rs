@@ -363,7 +363,7 @@ pub fn draw(ui: &mut Ui, d: &Data, view: &View, content: Rect) -> Vec<Action> {
             r,
             "agent-main",
             "Chưa có phiên chạy",
-            "Live hiện trống tới khi có Claude Code chạy ở một dự án.",
+            crate::widgets::statecard::no_running_body(ui),
         );
         return acts;
     };

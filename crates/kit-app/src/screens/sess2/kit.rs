@@ -290,17 +290,21 @@ pub fn seg(
         }
         let c = fade(theme::INK);
         if i == active {
-            composite(
-                ui,
-                cell,
-                fade(theme::BUTTER),
-                0.0,
-                0.0,
-                0.0,
-                "tab",
-                l,
-                &theme::T_SEG,
-            );
+            if record::active() {
+                record::push(
+                    Element::new("tab", cell)
+                        .fill(fade(theme::BUTTER))
+                        .border(0.0)
+                        .radius(0.0)
+                        .shadow(0.0)
+                        .text(l)
+                        .font(
+                            theme::T_SEG.face.css_family(),
+                            theme::T_SEG.size,
+                            theme::T_SEG.face.weight(),
+                        ),
+                );
+            }
             let lw = tw(ui, l, &theme::T_SEG);
             plain(
                 ui,

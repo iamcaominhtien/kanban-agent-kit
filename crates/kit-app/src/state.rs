@@ -201,6 +201,8 @@ pub struct State {
     pub data: Data,
     /// The project whose configuration Loaded shows and Turn off changes.
     pub project_dir: PathBuf,
+    /// Which AI agent harness the app is inspecting (`Claude` or `Antigravity`).
+    pub harness: kit_core::Harness,
     /// True in the real window: the first read of the transcripts runs on its own thread, with a popup.
     pub startup_read: bool,
     /// The home folder the app's own files live under (`<home>/.claude/kanban-kit`); `None` means
@@ -225,6 +227,7 @@ impl State {
             settings: Settings::default(),
             data,
             project_dir,
+            harness: kit_core::Harness::Claude,
             startup_read: false,
             home: None,
             settings_problem: None,
@@ -237,7 +240,15 @@ impl State {
         self.home
             .clone()
             .or_else(kit_core::paths::home_dir)
-            .map(|h| crate::store::dir_of(&h))
+            .map(|h| crate::store::dir_of_for(&h, self.harness))
+    }
+
+    /// Default transcripts root for the active harness (`~/.claude/projects` or `~/.gemini/antigravity/brain`).
+    pub fn default_projects_dir(&self, home: &std::path::Path) -> PathBuf {
+        match self.harness {
+            kit_core::Harness::Claude => home.join(".claude/projects"),
+            kit_core::Harness::Antigravity => home.join(".gemini/antigravity/brain"),
+        }
     }
 
     /// Load `settings.json` (real data only: under `--sample` the settings are the board's) and

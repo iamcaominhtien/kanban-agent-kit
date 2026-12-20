@@ -32,16 +32,24 @@ pub struct Sources {
 }
 
 /// The saved index file for a projects folder: the well-known name for the default one.
-fn default_index_path(home: &std::path::Path, root: &std::path::Path) -> PathBuf {
-    // the same naming as `kanban-kit usage`: the default folder keeps the well-known file name
+fn default_index_path(
+    home: &std::path::Path,
+    root: &std::path::Path,
+    harness: kit_core::Harness,
+) -> PathBuf {
+    let default_root = match harness {
+        kit_core::Harness::Claude => home.join(".claude/projects"),
+        kit_core::Harness::Antigravity => home.join(".gemini/antigravity/brain"),
+    };
+    let state_dir = crate::store::dir_of_for(home, harness);
     let key = Index::root_key(root);
-    if key == Index::root_key(&home.join(".claude/projects")) {
-        home.join(".claude/kanban-kit/usage-index.json")
+    if key == Index::root_key(&default_root) {
+        state_dir.join("usage-index.json")
     } else {
         let h = key.bytes().fold(0xcbf29ce484222325u64, |h, b| {
             (h ^ b as u64).wrapping_mul(0x100000001b3)
         });
-        home.join(format!(".claude/kanban-kit/usage-index-{h:016x}.json"))
+        state_dir.join(format!("usage-index-{h:016x}.json"))
     }
 }
 
@@ -50,32 +58,36 @@ impl Sources {
     pub fn from_state(st: &State) -> Sources {
         // without a HOME nothing is read or written under a made-up folder: the CLI stops with an
         // error there, the screen shows the empty state
-        let home = kit_core::paths::home_dir();
+        let home = st.home.clone().or_else(kit_core::paths::home_dir);
         let projects = st
             .data
             .projects
             .clone()
-            .or_else(|| home.as_ref().map(|h| h.join(".claude/projects")))
+            .or_else(|| home.as_ref().map(|h| st.default_projects_dir(h)))
             .unwrap_or_default();
         let index = if st.data.no_index {
             None
         } else {
-            st.data
-                .index
-                .clone()
-                .or_else(|| home.as_ref().map(|h| default_index_path(h, &projects)))
+            st.data.index.clone().or_else(|| {
+                home.as_ref()
+                    .map(|h| default_index_path(h, &projects, st.harness))
+            })
         };
         let items = home.as_ref().and_then(|h| {
-            kit_core::plan::Engine::new(kit_core::paths::Env::new(h.clone(), &st.project_dir))
-                .items(kit_core::Scope::Project)
-                .ok()
+            kit_core::plan::Engine::new(kit_core::paths::Env::with_harness(
+                h.clone(),
+                &st.project_dir,
+                st.harness,
+            ))
+            .items(kit_core::Scope::Project)
+            .ok()
         });
         Sources {
             projects,
             index,
             limit_file: home
                 .as_ref()
-                .map(|h| h.join(".claude/kanban-kit/start-context-runs.json")),
+                .map(|h| crate::store::dir_of_for(h, st.harness).join("start-context-runs.json")),
             items,
             include_sandbox: st.filters.show_sandbox,
             project: st.filters.project.clone(),

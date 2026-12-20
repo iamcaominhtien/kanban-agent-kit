@@ -2,7 +2,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use kit_core::changes::ALL_CONNECTORS;
 use kit_core::context::{self, Report, WhatIf};
-use kit_core::{Change, Engine, Env, Item, Kind, KitError, Op, Scope, Target};
+use kit_core::{Change, Engine, Env, Harness, Item, Kind, KitError, Op, Scope, Target};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -10,11 +10,14 @@ use std::collections::BTreeMap;
 #[command(
     name = "kanban-kit",
     version,
-    about = "Turn Claude Code plugins, MCP servers, skills, agents and desktop-app tools on or off, per user or per project"
+    about = "Turn Claude Code and Antigravity plugins, MCP servers, skills, agents, hooks and tools on or off, per user or per project"
 )]
 /// The `kanban-kit` program: its global options and the command to run.
 pub struct Cli {
-    /// user = ~/.claude/settings.json; project = <repo>/.claude/settings.local.json
+    /// Which AI agent config to inspect or edit (default: claude; or KANBAN_KIT_AGENT env var)
+    #[arg(long = "agent", global = true, value_enum)]
+    pub agent: Option<AgentArg>,
+    /// user = ~/.claude/settings.json (or ~/.gemini/config/ for Antigravity); project = <repo>/.claude/settings.local.json (or .agents/)
     #[arg(long, global = true, value_enum, default_value = "project")]
     pub scope: ScopeArg,
     /// With --scope project: write the committed .claude/settings.json instead of the local file
@@ -137,6 +140,15 @@ pub struct LimitsArgs {
     pub haiku: Option<String>,
     #[arg(long)]
     pub fable: Option<String>,
+    /// Most pro subagents at once (Antigravity; 0 = none allowed, `none` = no limit)
+    #[arg(long)]
+    pub pro: Option<String>,
+    /// Most flash subagents at once (Antigravity; 0 = none allowed, `none` = no limit)
+    #[arg(long)]
+    pub flash: Option<String>,
+    /// Most flash_lite subagents at once (Antigravity; 0 = none allowed, `none` = no limit)
+    #[arg(long)]
+    pub flash_lite: Option<String>,
     /// Most subagents at once, all models together (`none` = no limit)
     #[arg(long)]
     pub total: Option<String>,
@@ -249,6 +261,15 @@ pub struct ContextArgs {
 
 // A doc comment here would become --help text, so the lint is allowed instead.
 #[allow(missing_docs, clippy::missing_docs_in_private_items)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum AgentArg {
+    #[default]
+    Claude,
+    Antigravity,
+}
+
+// A doc comment here would become --help text, so the lint is allowed instead.
+#[allow(missing_docs, clippy::missing_docs_in_private_items)]
 #[derive(Clone, Copy, ValueEnum)]
 pub enum ScopeArg {
     User,
@@ -268,6 +289,8 @@ pub enum KindArg {
     Desktop,
     /// A Claude Code built-in tool such as Artifact or Workflow
     Tool,
+    /// A named hook in Antigravity hooks.json
+    Hook,
 }
 
 impl From<KindArg> for Kind {
@@ -280,11 +303,30 @@ impl From<KindArg> for Kind {
             KindArg::Connector => Kind::Connector,
             KindArg::Desktop => Kind::Desktop,
             KindArg::Tool => Kind::Tool,
+            KindArg::Hook => Kind::Hook,
         }
     }
 }
 
 impl Cli {
+    /// The agent harness selected by `--agent` or `KANBAN_KIT_AGENT` (defaults to Claude Code).
+    pub fn harness(&self) -> Harness {
+        if let Some(a) = self.agent {
+            return match a {
+                AgentArg::Claude => Harness::Claude,
+                AgentArg::Antigravity => Harness::Antigravity,
+            };
+        }
+        match std::env::var("KANBAN_KIT_AGENT")
+            .ok()
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("antigravity" | "agy") => Harness::Antigravity,
+            _ => Harness::Claude,
+        }
+    }
     /// The scope selected by `--scope`, as the engine's Scope.
     pub fn scope(&self) -> Scope {
         match self.scope {
@@ -305,9 +347,9 @@ impl Cli {
     }
 }
 
-/// The engine for this run, with the home and project found now and `--reformat` applied.
+/// The engine for this run, with the home, project and harness found now and `--reformat` applied.
 pub fn engine(cli: &Cli) -> Result<Engine, KitError> {
-    let mut e = Engine::new(Env::detect()?);
+    let mut e = Engine::new(Env::detect_for(cli.harness())?);
     e.reformat = cli.reformat;
     Ok(e)
 }
@@ -386,13 +428,24 @@ pub fn run_status(cli: &Cli) -> Result<(), KitError> {
         }
     }
     let mem = kit_core::memory::files(&eng.env);
-    let files: Vec<_> = match cli.scope() {
-        Scope::User => vec![eng.env.user_settings(), eng.env.claude_json()],
-        Scope::Project => vec![
+    let files: Vec<_> = match (eng.env.harness, cli.scope()) {
+        (Harness::Claude, Scope::User) => vec![eng.env.user_settings(), eng.env.claude_json()],
+        (Harness::Claude, Scope::Project) => vec![
             eng.env.local_settings(),
             eng.env.shared_settings(),
             eng.env.user_settings(),
             eng.env.claude_json(),
+        ],
+        (Harness::Antigravity, Scope::User) => vec![
+            eng.env.agy_config_json(),
+            eng.env.agy_mcp_config(),
+            eng.env.agy_user_hooks(),
+        ],
+        (Harness::Antigravity, Scope::Project) => vec![
+            eng.env.agy_project_hooks(),
+            eng.env.agy_project_skills_json(),
+            eng.env.agy_config_json(),
+            eng.env.agy_mcp_config(),
         ],
     };
     if cli.json {
@@ -407,11 +460,19 @@ pub fn run_status(cli: &Cli) -> Result<(), KitError> {
         println!("{}", serde_json::to_string_pretty(&v).expect("json"));
         return Ok(());
     }
-    println!("Scope: {}", cli.scope().as_str());
+    println!(
+        "Scope: {} ({})",
+        cli.scope().as_str(),
+        eng.env.harness.display_name()
+    );
     let read: Vec<_> = mem.iter().filter(|f| f.note.is_none()).collect();
     if !read.is_empty() {
+        let mem_label = match eng.env.harness {
+            Harness::Claude => "CLAUDE.md file(s)",
+            Harness::Antigravity => "GEMINI.md / rule file(s)",
+        };
         println!(
-            "  memory         {} CLAUDE.md file(s), ~{} tokens{} (kanban-kit memory)",
+            "  memory         {} {mem_label}, ~{} tokens{} (kanban-kit memory)",
             read.len(),
             read.iter().map(|f| f.est_tokens).sum::<u64>(),
             if read.iter().any(|f| f.long) {
@@ -489,6 +550,16 @@ pub fn run_toggle(cli: &Cli, t: &Toggle, enable: bool) -> Result<(), KitError> {
     {
         eprintln!("warning: a claude process is running; it rewrites ~/.claude.json itself and may undo this change. Restart it, or check with `claude mcp list`");
     }
+    if !cli.dry_run
+        && eng.env.harness == Harness::Antigravity
+        && plan
+            .files
+            .iter()
+            .any(|f| f.path == eng.env.agy_config_json())
+        && antigravity_running()
+    {
+        eprintln!("warning: an Antigravity process is running; its language server may rewrite ~/.gemini/config/config.json. Restart or check with `agy plugin list`");
+    }
     let backups: Vec<String> = written
         .iter()
         .filter_map(|w| w.backup.as_ref())
@@ -541,6 +612,15 @@ fn claude_running() -> bool {
         .unwrap_or(false)
 }
 
+/// Best effort: is an Antigravity language server running (it may rewrite config.json)?
+fn antigravity_running() -> bool {
+    std::process::Command::new("pgrep")
+        .args(["-f", "language_server.*antigravity"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
 /// Parses the KIND:NAME arguments of `context` into what-if changes, failing on a bad one.
 fn parse_what(list: &[String], enable: bool, out: &mut Vec<WhatIf>) -> Result<(), KitError> {
     for raw in list {
@@ -549,7 +629,7 @@ fn parse_what(list: &[String], enable: bool, out: &mut Vec<WhatIf>) -> Result<()
             .ok_or_else(|| KitError::User(format!("expected KIND:NAME, got {raw:?}")))?;
         let kind = KindArg::from_str(k, false).map_err(|_| {
             KitError::User(format!(
-                "unknown kind: {k} (expected plugin|mcp|skill|agent|connector|desktop)"
+                "unknown kind: {k} (expected plugin|mcp|skill|agent|connector|desktop|tool|hook)"
             ))
         })?;
         if n.is_empty() {
@@ -592,6 +672,10 @@ pub fn print_report(r: &Report, top: usize) {
             "Method: measured from {} recent session(s){} (median of the first request, corrected to today's on/off setup); per-piece sizes are measured where the transcript has the request, else estimates (chars / 3.18)",
             r.sessions,
             if r.other_projects { " of other projects (none usable in this one)" } else { "" }
+        );
+    } else if r.method == "estimated" {
+        println!(
+            "Method: estimated from Antigravity configs, cached lazy MCP tool listings (~/.gemini/antigravity/mcp/), skill/agent frontmatter and always-on rules (chars / 3.18)"
         );
     } else {
         println!(
@@ -691,9 +775,12 @@ pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
                 .filter(|(n, _, _)| *n == b.name)
                 .map(|(_, v, t)| format!("{t} ({v})"))
                 .collect();
+            let supported = b.supports_harness(eng.env.harness).is_ok();
+            let description = b.description_for(eng.env.harness);
             json!({
-                "name": b.name, "version": b.version, "description": b.description,
+                "name": b.name, "version": b.version, "description": description,
                 "files": b.files.len(), "hooks": b.hooks.len(), "installed": at,
+                "supported": supported,
             })
         })
         .collect();
@@ -715,16 +802,19 @@ pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
                     .join(", ")
             })
             .unwrap_or_default();
+        let status = if r["supported"].as_bool() == Some(false) {
+            "claude only".into()
+        } else if at.is_empty() {
+            "not installed".into()
+        } else {
+            format!("installed: {at}")
+        };
         println!(
             "{:<24} {:<8} {} [{}]",
             r["name"].as_str().unwrap_or(""),
             r["version"].as_str().unwrap_or(""),
             r["description"].as_str().unwrap_or(""),
-            if at.is_empty() {
-                "not installed".into()
-            } else {
-                format!("installed: {at}")
-            }
+            status
         );
     }
     Ok(())
@@ -853,12 +943,12 @@ pub fn install_op(
         .files
         .iter()
         .any(|f| f.content.contains(kit_core::install::KIT_PLACEHOLDER));
-    // A prompt hook runs no command, so a bundle of only prompt hooks needs no binary.
+    // On Claude Code a prompt hook runs no command; on Antigravity all hooks run a command.
     let runs_command = bundle
         .hooks
         .iter()
         .any(|h| h.kind == kit_core::install::HookKind::Command);
-    let hook_binary = if !runs_command && names_kit {
+    let hook_binary = if !runs_command && (names_kit || !bundle.hooks.is_empty()) {
         skill_binary(hook_command)?
     } else if !runs_command {
         std::path::PathBuf::new()
@@ -956,8 +1046,12 @@ fn limit_value(name: &str, v: &str) -> Result<Option<u32>, KitError> {
 }
 
 /// One line that lists every model limit, the total and the stale-minutes setting.
-fn limits_line(l: &kit_core::limits::Limits) -> String {
-    let mut parts: Vec<String> = kit_core::limits::FAMILIES
+fn limits_line(l: &kit_core::limits::Limits, harness: Harness) -> String {
+    let fams: &[&str] = match harness {
+        Harness::Claude => &kit_core::limits::FAMILIES,
+        Harness::Antigravity => &kit_core::limits::AGY_FAMILIES,
+    };
+    let mut parts: Vec<String> = fams
         .iter()
         .map(|f| match l.models.get(*f) {
             Some(n) => format!("{f} {n}"),
@@ -982,9 +1076,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
             "run kanban-kit inside a project to set its own limits, or drop --project for the user's",
         )?;
     }
-    let user_path = kit_core::limits::limits_path(&eng.env.home);
+    let user_path = kit_core::limits::limits_path_for(&eng.env);
     let path = if a.project {
-        kit_core::limits::project_limits_path(&eng.env.project_top)
+        kit_core::limits::project_limits_path_for(&eng.env)
     } else {
         user_path.clone()
     };
@@ -1016,6 +1110,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         || a.sonnet.is_some()
         || a.haiku.is_some()
         || a.fable.is_some()
+        || a.pro.is_some()
+        || a.flash.is_some()
+        || a.flash_lite.is_some()
         || a.total.is_some()
         || a.stale_minutes.is_some()
         || a.recommended
@@ -1040,25 +1137,34 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
             println!("{}", serde_json::to_string_pretty(&v).expect("json"));
         } else {
             match (&shown, a.project, own) {
-                (Some(l), true, true) => {
-                    println!("limits (this project, {}): {}", path.display(), limits_line(l))
-                }
+                (Some(l), true, true) => println!(
+                    "limits (this project, {}): {}",
+                    path.display(),
+                    limits_line(l, eng.env.harness)
+                ),
                 (Some(l), true, false) => println!(
                     "limits: this project has none of its own, so the user's apply: {}",
-                    limits_line(l)
+                    limits_line(l, eng.env.harness)
                 ),
                 (None, true, false) => println!(
                     "limits: this project has none of its own and the user has none set (every spawn is allowed)"
                 ),
-                (Some(l), _, _) => println!("limits: {}", limits_line(l)),
+                (Some(l), _, _) => println!("limits: {}", limits_line(l, eng.env.harness)),
                 (None, _, _) => println!("limits: none set (every spawn is allowed)"),
             }
+            let agent_flag = if eng.env.harness == Harness::Antigravity {
+                "--agent antigravity "
+            } else {
+                ""
+            };
             println!(
                 "hook: {}",
                 if installed {
-                    "installed (kanban-kit install limit-agents)"
+                    format!("installed (kanban-kit {agent_flag}install limit-agents)")
                 } else {
-                    "not installed: run `kanban-kit install limit-agents --scope user`"
+                    format!(
+                        "not installed: run `kanban-kit {agent_flag}install limit-agents --scope user`"
+                    )
                 }
             );
         }
@@ -1070,6 +1176,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
             || a.sonnet.is_some()
             || a.haiku.is_some()
             || a.fable.is_some()
+            || a.pro.is_some()
+            || a.flash.is_some()
+            || a.flash_lite.is_some()
             || a.total.is_some()
             || a.stale_minutes.is_some())
     {
@@ -1078,7 +1187,7 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         ));
     }
     let mut l = if a.recommended {
-        kit_core::limits::Limits::recommended()
+        kit_core::limits::Limits::recommended_for(eng.env.harness)
     } else {
         current.or(inherited).unwrap_or_default()
     };
@@ -1087,6 +1196,9 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         ("sonnet", &a.sonnet),
         ("haiku", &a.haiku),
         ("fable", &a.fable),
+        ("pro", &a.pro),
+        ("flash", &a.flash),
+        ("flash_lite", &a.flash_lite),
     ] {
         if let Some(v) = v {
             match limit_value(name, v)? {
@@ -1120,7 +1232,12 @@ pub fn run_limits(cli: &Cli, a: &LimitsArgs) -> Result<(), KitError> {
         );
     }
     if !before && !installed && !a.off && !cli.json {
-        println!("note: the hook is not installed yet, so nothing is limited: kanban-kit install limit-agents --scope user");
+        let agent_flag = if eng.env.harness == Harness::Antigravity {
+            "--agent antigravity "
+        } else {
+            ""
+        };
+        println!("note: the hook is not installed yet, so nothing is limited: kanban-kit {agent_flag}install limit-agents --scope user");
     }
     Ok(())
 }
@@ -1144,7 +1261,14 @@ pub fn run_memory(cli: &Cli) -> Result<(), KitError> {
         return Ok(());
     }
     if files.is_empty() {
-        println!("no CLAUDE.md found (looked in ~/.claude, the project and .claude)");
+        match eng.env.harness {
+            Harness::Claude => {
+                println!("no CLAUDE.md found (looked in ~/.claude, the project and .claude)")
+            }
+            Harness::Antigravity => {
+                println!("no GEMINI.md, AGENTS.md or rule files found (looked in ~/.gemini, ~/.gemini/config/rules, the project and .agents/rules)")
+            }
+        }
         return Ok(());
     }
     for f in &files {
@@ -1166,12 +1290,13 @@ pub fn run_memory(cli: &Cli) -> Result<(), KitError> {
         }
     }
     println!(
-        "total ~{} tokens (estimate, files Claude Code reads only)",
+        "total ~{} tokens (estimate, files {} reads only)",
         files
             .iter()
             .filter(|f| f.note.is_none())
             .map(|f| f.est_tokens)
-            .sum::<u64>()
+            .sum::<u64>(),
+        eng.env.harness.display_name()
     );
     println!("These files are read-only here: kanban-kit never writes them.");
     Ok(())
@@ -1274,13 +1399,16 @@ pub const KANBAN_BUNDLE: &str = "kanban-ticket";
 
 /// Switches this project to the Kanban skill (MCP optionally off) or back to the MCP server.
 pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
+    let eng = engine(cli)?;
+    if eng.env.harness == Harness::Antigravity {
+        return run_kanban_antigravity(cli, &eng, a);
+    }
     let target = cli.target()?;
     if target == Target::User {
         return Err(KitError::User(
             "MCP servers can only be switched per project: run this inside a project, without --scope user".into(),
         ));
     }
-    let eng = engine(cli)?;
     guard_project(
         &eng,
         target,
@@ -1432,6 +1560,160 @@ pub fn run_kanban(cli: &Cli, a: &KanbanArgs) -> Result<(), KitError> {
     Ok(())
 }
 
+/// Antigravity path for `kanban skill [--mcp-off]` and `kanban mcp`.
+fn run_kanban_antigravity(cli: &Cli, eng: &Engine, a: &KanbanArgs) -> Result<(), KitError> {
+    if cli.shared {
+        return Err(KitError::User(
+            "Antigravity `kanban skill` / `kanban mcp` operates at user scope (~/.gemini/config/); drop --shared".into(),
+        ));
+    }
+    if a.mcp_off && a.mode != KanbanMode::Skill {
+        return Err(KitError::User(
+            "--mcp-off goes with `kanban skill`; to turn the MCP server off by itself use `kanban-kit --agent antigravity disable mcp kanban --scope user`".into(),
+        ));
+    }
+    let mut docs = kit_core::plan::Docs::new(&eng.env, false);
+    let installed = kit_core::install::installed(&mut docs)?
+        .iter()
+        .any(|(n, _, t)| n == KANBAN_BUNDLE && t == "user");
+    let items = eng.items(Scope::User)?;
+    let mcp_exists = items
+        .iter()
+        .any(|i| i.kind == Kind::Mcp && i.name == a.mcp_name);
+    if !mcp_exists && a.mode == KanbanMode::Mcp {
+        return Err(KitError::User(format!(
+            "no MCP server named {:?} is configured in {}; pass --mcp-name if it has another name",
+            a.mcp_name,
+            eng.env.agy_mcp_config().display()
+        )));
+    }
+    let mcp_on = items
+        .iter()
+        .any(|i| i.kind == Kind::Mcp && i.name == a.mcp_name && i.enabled);
+    let by_kit = kit_core::changes::mcp_turned_off_by_kit(&mut docs, &a.mcp_name)?;
+    let mut ops: Vec<Op> = Vec::new();
+    let mut mcp_note = String::new();
+    match a.mode {
+        KanbanMode::Skill => {
+            if !installed {
+                ops.push(Op::Install(kit_core::Install {
+                    bundle: kit_core::bundles::find(KANBAN_BUNDLE)?,
+                    target: Target::User,
+                    adopt: false,
+                    hook_binary: skill_binary(&None)?,
+                }));
+            }
+            ops.push(Op::Toggle(Change {
+                kind: Kind::Plugin,
+                name: KANBAN_BUNDLE.to_string(),
+                enable: true,
+                target: Target::User,
+            }));
+            if a.mcp_off {
+                if mcp_exists && !mcp_on {
+                    mcp_note =
+                        format!("MCP server {:?} is already off: left as it is.", a.mcp_name);
+                } else if mcp_exists {
+                    ops.push(Op::McpOffByKit(Change {
+                        kind: Kind::Mcp,
+                        name: a.mcp_name.clone(),
+                        enable: false,
+                        target: Target::User,
+                    }));
+                    mcp_note = format!(
+                        "MCP server {:?} is disabled in {}. Turn it back on with `kanban-kit --agent antigravity kanban mcp`.",
+                        a.mcp_name,
+                        eng.env.agy_mcp_config().display()
+                    );
+                } else {
+                    eprintln!(
+                        "warning: no MCP server named {:?} is configured in {}, so --mcp-off had nothing to turn off",
+                        a.mcp_name,
+                        eng.env.agy_mcp_config().display()
+                    );
+                }
+            } else if mcp_exists {
+                mcp_note = format!(
+                    "MCP server {:?} is {}: left as it is (use --mcp-off to turn it off).",
+                    a.mcp_name,
+                    if mcp_on { "on" } else { "off" }
+                );
+            }
+        }
+        KanbanMode::Mcp => {
+            if installed {
+                ops.push(Op::Toggle(Change {
+                    kind: Kind::Plugin,
+                    name: KANBAN_BUNDLE.to_string(),
+                    enable: false,
+                    target: Target::User,
+                }));
+            }
+            if mcp_exists && !mcp_on {
+                if by_kit {
+                    ops.push(Op::McpOnByKit(Change {
+                        kind: Kind::Mcp,
+                        name: a.mcp_name.clone(),
+                        enable: true,
+                        target: Target::User,
+                    }));
+                    mcp_note = format!(
+                        "MCP server {:?}: kanban-kit turned it on again in {}.",
+                        a.mcp_name,
+                        eng.env.agy_mcp_config().display()
+                    );
+                } else {
+                    mcp_note = format!(
+                        "MCP server {:?} was off before kanban-kit touched it, so it is left off: turn it on with `kanban-kit --agent antigravity enable mcp {} --scope user`.",
+                        a.mcp_name, a.mcp_name
+                    );
+                }
+            } else if mcp_exists {
+                if by_kit {
+                    ops.push(Op::McpForgetOff(a.mcp_name.clone()));
+                }
+                mcp_note = format!("MCP server {:?} is on.", a.mcp_name);
+            }
+        }
+    }
+    let action = match a.mode {
+        KanbanMode::Skill => "kanban-skill",
+        KanbanMode::Mcp => "kanban-mcp",
+    };
+    if installed {
+        let edited = kit_core::install::edited_files(&mut docs, KANBAN_BUNDLE, Target::User)?;
+        if !edited.is_empty() {
+            let names: Vec<String> = edited.iter().map(|p| p.display().to_string()).collect();
+            eprintln!(
+                "note: {} no longer as installed (you changed it or it is gone); left as it is: {}",
+                if edited.len() == 1 {
+                    "a plugin file is"
+                } else {
+                    "plugin files are"
+                },
+                names.join(", ")
+            );
+        }
+    }
+    run_ops(cli, eng, &ops, action, KANBAN_BUNDLE, "")?;
+    if !cli.json && !cli.dry_run {
+        println!(
+            "Kanban (Antigravity): the kanban-ticket plugin is {}.{}",
+            if a.mode == KanbanMode::Skill {
+                "on"
+            } else {
+                "off"
+            },
+            if mcp_note.is_empty() {
+                String::new()
+            } else {
+                format!(" {mcp_note}")
+            }
+        );
+    }
+    Ok(())
+}
+
 // ---- subagents: model and deny list -----------------------------------------
 
 /// Shows or changes one subagent's model and denied tools in the chosen scope.
@@ -1519,6 +1801,11 @@ fn split_tools(s: &str) -> Result<Vec<String>, KitError> {
 pub fn run_subagent_model(cli: &Cli, a: &SubagentModelArgs) -> Result<(), KitError> {
     let target = cli.target()?;
     let eng = engine(cli)?;
+    if eng.env.harness == Harness::Antigravity {
+        return Err(KitError::User(
+            "`subagent-model` sets Claude Code's CLAUDE_CODE_SUBAGENT_MODEL env var; for Antigravity, set a subagent's model with `kanban-kit --agent antigravity agent <name> --model flash|pro|inherit`".into(),
+        ));
+    }
     guard_project(
         &eng,
         target,
@@ -1629,9 +1916,14 @@ pub fn run_doctor(cli: &Cli, a: &DoctorArgs) -> Result<(), KitError> {
         }
         if !r.unrecorded.is_empty() {
             println!("Identical to a bundle but with no install record here (an interrupted install, a copy, or files committed by someone else). To let kanban-kit manage them:");
+            let agent_flag = if eng.env.harness == Harness::Antigravity {
+                "--agent antigravity "
+            } else {
+                ""
+            };
             for u in &r.unrecorded {
                 println!(
-                    "  {} at {} scope: {} of {} found; kanban-kit install {} --scope {} --adopt",
+                    "  {} at {} scope: {} of {} found; kanban-kit {agent_flag}install {} --scope {} --adopt",
                     u.bundle,
                     u.target,
                     u.present,

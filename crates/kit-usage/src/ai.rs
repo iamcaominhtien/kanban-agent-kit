@@ -124,6 +124,9 @@ pub fn require_opt_in(s: &AiSettings) -> Result<(), String> {
 /// A short digest of a transcript for the model: the user's messages (trimmed) and the last assistant words.
 /// It is built at run time from the transcript and sent once; it is never stored anywhere.
 pub fn digest(transcript: &[u8], max_chars: usize) -> String {
+    if let Some(agy) = crate::antigravity::digest_lines(transcript, max_chars) {
+        return agy;
+    }
     use serde_json::Value;
     let text_of = |c: &Value| -> String {
         match c {

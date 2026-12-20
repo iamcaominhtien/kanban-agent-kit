@@ -28,6 +28,9 @@ pub struct MemFile {
 
 /// The memory files that exist for this user and project, with their sizes.
 pub fn files(env: &Env) -> Vec<MemFile> {
+    if env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::memory_files(env);
+    }
     let cands: [(PathBuf, &'static str, Option<&'static str>); 5] = [
         (env.home.join(".claude/CLAUDE.md"), "user", None),
         (env.project_top.join("CLAUDE.md"), "project", None),

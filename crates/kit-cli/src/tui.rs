@@ -49,7 +49,7 @@ fn tab_kinds(tab: usize) -> &'static [Kind] {
         3 => &[Kind::Agent],
         4 => &[Kind::Desktop],
         6..=9 => &[],
-        _ => &[Kind::Tool],
+        _ => &[Kind::Tool, Kind::Hook],
     }
 }
 
@@ -68,12 +68,13 @@ fn short(src: &str) -> String {
     format!("{}/{}", parts[1], parts[0])
 }
 
-/// One letter for where a figure came from: m measured, f frontmatter, r research, ? other.
+/// One letter for where a figure came from: m measured, f frontmatter, c cached, r research, ? other.
 fn source_mark(s: &str) -> &'static str {
     match s {
         "measured" => "m",
         "frontmatter" => "f",
         "research" => "r",
+        "cached" => "c",
         _ => "?",
     }
 }
@@ -112,8 +113,10 @@ pub struct AgentPending {
     pub deny: Option<Option<Vec<String>>>,
 }
 
-/// The models that `m` cycles through: inherit (None), then haiku, sonnet and opus.
+/// The models that `m` cycles through for Claude Code: inherit (None), then haiku, sonnet and opus.
 const MODEL_CYCLE: [Option<&str>; 4] = [None, Some("haiku"), Some("sonnet"), Some("opus")];
+/// The models that `m` cycles through for Antigravity: inherit (None), flash_lite, flash and pro.
+const AGY_MODEL_CYCLE: [Option<&str>; 4] = [None, Some("flash_lite"), Some("flash"), Some("pro")];
 
 /// The order of the table rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,23 +347,84 @@ impl App {
         Some((m, d))
     }
 
-    /// `m`: next model for the agent under the cursor (inherit, haiku, sonnet, opus).
+    /// Tab indices visible for the active agent harness.
+    fn active_tabs(&self) -> &'static [usize] {
+        match self.engine.env.harness {
+            kit_core::Harness::Claude => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            kit_core::Harness::Antigravity => &[0, 1, 2, 3, 5, 6, 7, 8, 9],
+        }
+    }
+
+    /// Display label for tab `idx` (`Hooks` replaces `Built-in tools` on Antigravity).
+    fn tab_label(&self, idx: usize, short: bool) -> &'static str {
+        if self.engine.env.harness == kit_core::Harness::Antigravity && idx == 5 {
+            return "Hooks";
+        }
+        if short {
+            TABS_SHORT[idx]
+        } else {
+            TABS[idx]
+        }
+    }
+
+    /// Move to the next or previous active tab for the current harness.
+    fn step_tab(&mut self, delta: isize) {
+        let tabs = self.active_tabs();
+        let pos = tabs.iter().position(|&t| t == self.tab).unwrap_or(0) as isize;
+        let next = (pos + delta).rem_euclid(tabs.len() as isize) as usize;
+        self.tab = tabs[next];
+    }
+
+    /// `a`: switch between Claude Code and Antigravity inside the TUI.
+    fn switch_harness(&mut self) {
+        if self.pending_count() > 0 {
+            self.mode = Mode::Message(format!(
+                "{} pending change(s): press w to review/write before switching agent",
+                self.pending_count()
+            ));
+            return;
+        }
+        let next = match self.engine.env.harness {
+            kit_core::Harness::Claude => kit_core::Harness::Antigravity,
+            kit_core::Harness::Antigravity => kit_core::Harness::Claude,
+        };
+        self.engine.env.harness = next;
+        self.scope = match next {
+            kit_core::Harness::Antigravity => Scope::User,
+            kit_core::Harness::Claude => Scope::Project,
+        };
+        if !self.active_tabs().contains(&self.tab) {
+            self.tab = 0;
+        }
+        self.cache.clear();
+        self.auto = AutoState::default();
+        self.cal = Calibration::load(&self.engine.env);
+        self.error = None;
+        self.sel = [0; 10];
+    }
+
+    /// `m`: next model for the agent under the cursor.
     fn cycle_agent_model(&mut self) {
         let Some(name) = self.current_agent() else {
             return;
         };
         let Some((cur, _)) = self.agent_state(&name) else {
             self.mode = Mode::Message(format!(
-                "{name}: no agent file of yours in this scope (plugin agents cannot be edited here); with project scope the file must be in .claude/agents and --shared is needed"
+                "{name}: no agent file of yours in this scope; with project scope --shared is needed"
             ));
             return;
         };
-        let pos = MODEL_CYCLE
+        let cycle = if self.engine.env.harness == kit_core::Harness::Antigravity {
+            &AGY_MODEL_CYCLE
+        } else {
+            &MODEL_CYCLE
+        };
+        let pos = cycle
             .iter()
             .position(|c| c.map(String::from) == cur)
-            .map(|p| (p + 1) % MODEL_CYCLE.len())
+            .map(|p| (p + 1) % cycle.len())
             .unwrap_or(0);
-        let want = MODEL_CYCLE[pos].map(String::from);
+        let want = cycle[pos].map(String::from);
         let disk = kit_core::agents::current(&self.engine.env, &name, self.target_of(self.scope))
             .ok()
             .map(|c| c.0);
@@ -418,17 +482,17 @@ impl App {
     /// uses the user's limits, and its first change starts from them).
     fn limits_file(&self) -> std::path::PathBuf {
         if self.scope == Scope::Project {
-            let p = kit_core::limits::project_limits_path(&self.engine.env.project_top);
+            let p = kit_core::limits::project_limits_path_for(&self.engine.env);
             if p.exists() {
                 return p;
             }
         }
-        kit_core::limits::limits_path(&self.engine.env.home)
+        kit_core::limits::limits_path_for(&self.engine.env)
     }
 
     /// Does this project have a limits file of its own?
     fn has_project_limits(&self) -> bool {
-        kit_core::limits::project_limits_path(&self.engine.env.project_top).exists()
+        kit_core::limits::project_limits_path_for(&self.engine.env).exists()
     }
 
     /// The limits in the scope's file (project's if it has one, else user's); none set if missing or bad.
@@ -448,7 +512,18 @@ impl App {
     }
 
     /// Rows of the Limits tab: opus, sonnet, haiku, fable, total, stale minutes.
-    const LIMIT_ROWS: usize = 6;
+    /// Model family rows shown on the Limits tab for the active harness.
+    fn limit_families(&self) -> &'static [&'static str] {
+        match self.engine.env.harness {
+            kit_core::Harness::Claude => &kit_core::limits::FAMILIES,
+            kit_core::Harness::Antigravity => &kit_core::limits::AGY_FAMILIES,
+        }
+    }
+
+    /// Number of rows on the Limits tab: one per model family, plus total and stale minutes.
+    fn limit_rows(&self) -> usize {
+        self.limit_families().len() + 2
+    }
 
     /// The file exists but cannot be read as limits.
     fn limits_broken(&self) -> bool {
@@ -483,28 +558,31 @@ impl App {
             return;
         }
         let mut l = self.limits_now();
-        let row = self.sel[6];
-        let fam = ["opus", "sonnet", "haiku", "fable"].get(row).copied();
+        let fams = self.limit_families();
+        let total_row = fams.len();
+        let stale_row = fams.len() + 1;
+        let row = self.sel[6].min(stale_row);
+        let fam = fams.get(row).copied();
         let cur: Option<u32> = match (fam, row) {
             (Some(f), _) => l.models.get(f).copied(),
-            (None, 4) => l.total,
+            (None, r) if r == total_row => l.total,
             _ => Some(l.stale() as u32),
         };
         let next: Option<u32> = match key {
             'r' => {
-                l = kit_core::limits::Limits::recommended();
+                l = kit_core::limits::Limits::recommended_for(self.engine.env.harness);
                 cur
             }
             'x' => None,
             '+' => Some(match cur {
                 None => 1, // 0 would mean "not allowed": reach it with `-`
                 // (stale row: always a number)
-                Some(n) if row == 5 => (n + 5).min(1440),
+                Some(n) if row == stale_row => (n + 5).min(1440),
                 Some(n) => (n + 1).min(100),
             }),
             _ => match cur {
                 None => None,
-                Some(n) if row == 5 => Some(n.saturating_sub(5).max(5)),
+                Some(n) if row == stale_row => Some(n.saturating_sub(5).max(5)),
                 Some(0) => None,
                 Some(n) => Some(n - 1),
             },
@@ -519,7 +597,7 @@ impl App {
                         l.models.remove(f);
                     }
                 },
-                (None, 4) => l.total = next,
+                (None, r) if r == total_row => l.total = next,
                 _ => {
                     l.stale_minutes = next.map(u64::from).filter(|s| *s != 60);
                 }
@@ -532,6 +610,12 @@ impl App {
 
     /// `F`: next forced subagent model (off, haiku, sonnet, opus).
     fn cycle_force(&mut self) {
+        if self.engine.env.harness == kit_core::Harness::Antigravity {
+            self.mode = Mode::Message(
+                "`subagent-model` (F) is Claude Code only; use `m` on an agent row to change its model in Antigravity".into(),
+            );
+            return;
+        }
         let t = self.target_of(self.scope);
         let model = kit_core::changes::env_value(&self.engine.env, t, kit_core::agents::ENV_MODEL);
         let forced = kit_core::changes::env_value(&self.engine.env, t, kit_core::agents::ENV_FORCE)
@@ -552,12 +636,6 @@ impl App {
     /// (now, after) start-of-session context for the current scope.
     pub fn context_now_after(&mut self) -> (context::Snapshot, Option<context::Snapshot>, String) {
         let s = self.scope;
-        let items = self.items(s).clone();
-        let (now, method) = context::baseline(
-            &items,
-            &self.cal,
-            context::desktop_app_present(&self.engine.env),
-        );
         let what: Vec<WhatIf> = self
             .pending
             .iter()
@@ -568,6 +646,17 @@ impl App {
                 enable: *e,
             })
             .collect();
+        if self.engine.env.harness == kit_core::Harness::Antigravity {
+            if let Ok(r) = context::report(&self.engine, s, &what, None) {
+                return (r.now, r.after, r.method);
+            }
+        }
+        let items = self.items(s).clone();
+        let (now, method) = context::baseline(
+            &items,
+            &self.cal,
+            context::desktop_app_present(&self.engine.env),
+        );
         let d = context::delta(&items, &what).unwrap_or(0);
         let after =
             (!what.is_empty()).then(|| context::snapshot((now as i64 + d).max(0) as u64, &WINDOWS));
@@ -577,7 +666,7 @@ impl App {
     /// Rows of the current tab: settings rows, bundles, or the filtered items.
     fn row_count(&mut self) -> usize {
         match self.tab {
-            6 => Self::LIMIT_ROWS,
+            6 => self.limit_rows(),
             7 => kit_core::bundles::all().map(|b| b.len()).unwrap_or(0) + self.bundle_rows_extra(),
             8 => self.jobs_rows(),
             9 => self.inbox_rows(),
@@ -629,9 +718,15 @@ impl App {
     fn stage_bundle_install(&mut self, b: &kit_core::Bundle) {
         let scope = self.scope;
         let target = self.target_of(scope);
-        if target == Target::Local && !b.files.is_empty() {
+        if target == Target::Local
+            && (self.engine.env.harness == kit_core::Harness::Antigravity || !b.files.is_empty())
+        {
+            let folder = match self.engine.env.harness {
+                kit_core::Harness::Claude => "committed .claude/",
+                kit_core::Harness::Antigravity => "committed .agents/plugins/",
+            };
             self.mode = Mode::Message(format!(
-                "{}: skills, agents and rules go in the committed .claude/ folder: start with --shared, or press u for user scope",
+                "{}: skills, agents and rules go in the {folder} folder: start with --shared, or press u for user scope",
                 b.name
             ));
             return;
@@ -663,6 +758,14 @@ impl App {
             }
             return;
         };
+        if let Err(why) = b.supports_harness(self.engine.env.harness) {
+            self.mode = Mode::Message(format!(
+                "{} is not supported for {}: {why}",
+                b.name,
+                self.engine.env.harness.display_name()
+            ));
+            return;
+        }
         let scope = self.scope;
         let key = (scope, b.name.clone());
         if self.bundle_ops.remove(&key).is_some() {
@@ -736,7 +839,12 @@ impl App {
 
     /// `A`: open the usage monitor window. The TUI stays as it is.
     fn open_usage_app(&mut self) {
-        self.mode = Mode::Message(match crate::usage::open_app(&[]) {
+        let args: Vec<String> = if self.engine.env.harness == kit_core::Harness::Antigravity {
+            vec!["--agent".into(), "antigravity".into()]
+        } else {
+            Vec::new()
+        };
+        self.mode = Mode::Message(match crate::usage::open_app(&args) {
             Ok(pid) => format!("started the usage monitor window (pid {pid})"),
             Err(e) => e.to_string(),
         });
@@ -745,17 +853,25 @@ impl App {
     /// `K`: step through the three ways to work the board: both the MCP server and the skill on,
     /// the skill only (the typed schemas are not loaded), the MCP server only.
     fn kanban_switch(&mut self) {
-        let s = self.scope;
+        let is_agy = self.engine.env.harness == kit_core::Harness::Antigravity;
+        let s = if is_agy { Scope::User } else { self.scope };
         let items = self.items(s).clone();
         let name = self.kanban_mcp.clone();
         let mcp = items.iter().find(|i| i.kind == Kind::Mcp && i.name == name);
+        let skill_kind = if is_agy { Kind::Plugin } else { Kind::Skill };
         let skill = items
             .iter()
-            .find(|i| i.kind == Kind::Skill && i.name == "kanban-ticket");
+            .find(|i| i.kind == skill_kind && i.name == "kanban-ticket");
         let (Some(m), Some(sk)) = (mcp, skill) else {
-            self.mode = Mode::Message(format!(
-                "needs both the MCP server `{name}` and the skill `kanban-ticket` in this scope: install the skill with `kanban-kit install kanban-ticket --scope user`, and use project scope for the MCP server (`kanban-kit tui --mcp-name NAME` if it has another name; a server that comes from a plugin cannot be listed)"
-            ));
+            self.mode = Mode::Message(if is_agy {
+                format!(
+                    "needs both the MCP server `{name}` and the plugin `kanban-ticket` at user scope: install with `kanban-kit --agent antigravity install kanban-ticket --scope user`"
+                )
+            } else {
+                format!(
+                    "needs both the MCP server `{name}` and the skill `kanban-ticket` in this scope: install the skill with `kanban-kit install kanban-ticket --scope user`, and use project scope for the MCP server (`kanban-kit tui --mcp-name NAME` if it has another name; a server that comes from a plugin cannot be listed)"
+                )
+            });
             return;
         };
         if m.controllable == "no" || sk.controllable == "no" {
@@ -1121,10 +1237,8 @@ impl App {
                             self.mode = Mode::ConfirmQuit;
                         }
                     }
-                    KeyCode::Tab | KeyCode::Right => self.tab = (self.tab + 1) % TABS.len(),
-                    KeyCode::BackTab | KeyCode::Left => {
-                        self.tab = (self.tab + TABS.len() - 1) % TABS.len()
-                    }
+                    KeyCode::Tab | KeyCode::Right => self.step_tab(1),
+                    KeyCode::BackTab | KeyCode::Left => self.step_tab(-1),
                     KeyCode::Down | KeyCode::Char('j') => {
                         self.sel[tab] = (self.sel[tab] + 1).min(n.saturating_sub(1))
                     }
@@ -1144,7 +1258,11 @@ impl App {
                     KeyCode::Char('I') if tab == 7 => self.mode = Mode::SetupFile(String::new()),
                     KeyCode::Char('m') if tab == 3 => self.cycle_agent_model(),
                     KeyCode::Char('d') if tab == 3 => {
-                        if let Some(name) = self.current_agent() {
+                        if self.engine.env.harness == kit_core::Harness::Antigravity {
+                            self.mode = Mode::Message(
+                                "Antigravity subagents use a `tools:` allowlist rather than `disallowedTools`; use `m` to change the model".into(),
+                            );
+                        } else if let Some(name) = self.current_agent() {
                             match self.agent_state(&name) {
                                 Some((_, d)) => {
                                     self.mode = Mode::Deny(d.unwrap_or_default().join(", "))
@@ -1160,8 +1278,9 @@ impl App {
                     KeyCode::Char('F') if tab == 3 => self.cycle_force(),
                     KeyCode::Char('X') if tab == 6 => self.limits_drop_project(),
                     KeyCode::Char(c @ ('+' | '=' | '-' | 'x' | 'r')) if tab == 6 => {
-                        self.limits_adjust(if c == '=' { '+' } else { c })
+                        self.limits_adjust(if c == '=' { '+' } else { c });
                     }
+                    KeyCode::Char('a') => self.switch_harness(),
                     KeyCode::Char('u') => self.scope = Scope::User,
                     KeyCode::Char('p') => self.scope = Scope::Project,
                     KeyCode::Char('s') if tab < 6 => {
@@ -1336,6 +1455,15 @@ impl App {
             ),
         };
         let pending = self.pending_count();
+        let harness_style = if self.engine.env.harness == kit_core::Harness::Antigravity {
+            Style::default()
+                .fg(Color::Magenta)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD)
+        };
         let title = Line::from(vec![
             Span::raw(" "),
             Span::styled("kanban-kit", st_bold()),
@@ -1352,26 +1480,42 @@ impl App {
                 pending.to_string(),
                 if pending > 0 { st_pend() } else { st_dim() },
             ),
-            Span::styled(forced, forced_style),
+            Span::styled("  Agent: ", st_dim()),
+            Span::styled(self.engine.env.harness.display_name(), harness_style),
+            Span::styled(
+                if self.engine.env.harness == kit_core::Harness::Antigravity {
+                    String::new()
+                } else {
+                    forced
+                },
+                forced_style,
+            ),
         ]);
         // Each tab is a padded chip; in a narrow terminal the long names are shortened
         // so that the last tab is never cut off.
-        let full: usize =
-            TABS.iter().map(|t| t.chars().count() + 2).sum::<usize>() + TABS.len() - 1 + 1;
-        let names: Vec<&str> = if (area.width as usize) < full {
-            TABS_SHORT.to_vec()
-        } else {
-            TABS.to_vec()
-        };
-        // with ten tabs the short names fill 80 columns only without the one-column gap
-        let short_full: usize =
-            names.iter().map(|t| t.chars().count() + 2).sum::<usize>() + names.len() - 1 + 1;
+        let active = self.active_tabs();
+        let full: usize = active
+            .iter()
+            .map(|&i| self.tab_label(i, false).chars().count() + 2)
+            .sum::<usize>()
+            + active.len()
+            - 1
+            + 1;
+        let use_short = (area.width as usize) < full;
+        let short_full: usize = active
+            .iter()
+            .map(|&i| self.tab_label(i, use_short).chars().count() + 2)
+            .sum::<usize>()
+            + active.len()
+            - 1
+            + 1;
         let gap = usize::from((area.width as usize) >= short_full);
         let mut tabs = vec![Span::raw(" ")];
-        for (i, n) in names.iter().enumerate() {
-            if i > 0 && gap == 1 {
+        for (pos, &i) in active.iter().enumerate() {
+            if pos > 0 && gap == 1 {
                 tabs.push(Span::raw(" "));
             }
+            let n = self.tab_label(i, use_short);
             let chip = if i == self.tab {
                 Style::default()
                     .fg(Color::Cyan)
@@ -1673,7 +1817,7 @@ impl App {
         }
         sections.push(notes);
         sections.push(
-            wrap(&b.description, w)
+            wrap(&b.description_for(self.engine.env.harness), w)
                 .into_iter()
                 .map(Line::from)
                 .collect(),
@@ -1785,15 +1929,17 @@ impl App {
                 .map(|v| v.iter().any(|(n, _, _)| n == "limit-agents"))
                 .unwrap_or(false)
         };
-        let fams = ["opus", "sonnet", "haiku", "fable"];
-        let sel = self.sel[6].min(Self::LIMIT_ROWS - 1);
+        let fams = self.limit_families();
+        let n_rows = self.limit_rows();
+        let sel = self.sel[6].min(n_rows - 1);
+        let is_agy = self.engine.env.harness == kit_core::Harness::Antigravity;
         let title = Line::from(vec![
             Span::styled(" Limits ", st_bold()),
             Span::styled(
                 format!(
                     " subagents at once, per session  row {}/{} ",
                     sel + 1,
-                    Self::LIMIT_ROWS
+                    n_rows
                 ),
                 st_dim(),
             ),
@@ -1804,6 +1950,11 @@ impl App {
         let w = inner.width.saturating_sub(2) as usize;
         // what needs the user's attention comes first
         let mut banner: Vec<Line> = Vec::new();
+        let proj_rel = if is_agy {
+            ".agents/kanban-kit/limits.json"
+        } else {
+            ".claude/kanban-kit/limits.json"
+        };
         let scope_note = if self.scope == Scope::User {
             "User limits: they apply to every project that has no limits file of its own."
                 .to_string()
@@ -1811,7 +1962,7 @@ impl App {
             "This project's own limits file will be removed: the user's limits apply again."
                 .to_string()
         } else if self.has_project_limits() {
-            "This project's own limits (.claude/kanban-kit/limits.json); the user's are ignored here. X removes them.".to_string()
+            format!("This project's own limits ({proj_rel}); the user's are ignored here. X removes them.")
         } else {
             "This project has no limits of its own, so the user's apply. A change creates its own file, starting from them.".to_string()
         };
@@ -1826,9 +1977,14 @@ impl App {
             ));
         }
         if !installed {
+            let install_cmd = if is_agy {
+                "kanban-kit --agent antigravity install limit-agents --scope user"
+            } else {
+                "kanban-kit install limit-agents --scope user"
+            };
             banner.extend(wrap_labeled(
                 "! ",
-                "The hook is not installed, so nothing is limited yet: kanban-kit install limit-agents --scope user",
+                &format!("The hook is not installed, so nothing is limited yet: {install_cmd}"),
                 w,
                 st_warn().add_modifier(Modifier::BOLD),
                 st_warn(),
@@ -1844,7 +2000,7 @@ impl App {
             .horizontal_margin(1)
             .constraints([
                 Constraint::Length(banner_h),
-                Constraint::Length(Self::LIMIT_ROWS as u16 + 1),
+                Constraint::Length(n_rows as u16 + 1),
                 Constraint::Min(0),
             ])
             .split(inner);
@@ -1852,24 +2008,25 @@ impl App {
             f.render_widget(Paragraph::new(banner), parts[0]);
         }
         let mut rows: Vec<Row> = Vec::new();
-        #[allow(clippy::needless_range_loop)]
-        for row in 0..Self::LIMIT_ROWS {
-            let (label, now, was) = match row {
-                0..=3 => (
+        for row in 0..n_rows {
+            let (label, now, was) = if row < fams.len() {
+                (
                     format!("{} subagents at once", fams[row]),
                     l.models.get(fams[row]).map(|n| n.to_string()),
                     disk.models.get(fams[row]).map(|n| n.to_string()),
-                ),
-                4 => (
+                )
+            } else if row == fams.len() {
+                (
                     "all models together".to_string(),
                     l.total.map(|n| n.to_string()),
                     disk.total.map(|n| n.to_string()),
-                ),
-                _ => (
+                )
+            } else {
+                (
                     "ignore a running one after (minutes)".to_string(),
                     Some(l.stale().to_string()),
                     Some(disk.stale().to_string()),
-                ),
+                )
             };
             let changed = now != was;
             let is_sel = row == sel;
@@ -1907,13 +2064,12 @@ impl App {
             st_dim(),
             st_dim(),
         );
-        notes.extend(wrap_labeled(
-            "",
-            "A spawn needs room in its model's limit and in the total. r sets an example (opus 2, sonnet 4, haiku 8, total 6): it was not measured.",
-            w,
-            st_dim(),
-            st_dim(),
-        ));
+        let example_note = if is_agy {
+            "A spawn needs room in its model's limit and in the total. r sets an example (pro 2, flash 4, flash_lite 8, total 6): it was not measured."
+        } else {
+            "A spawn needs room in its model's limit and in the total. r sets an example (opus 2, sonnet 4, haiku 8, total 6): it was not measured."
+        };
+        notes.extend(wrap_labeled("", example_note, w, st_dim(), st_dim()));
         let mut all = vec![Line::from("")];
         all.extend(notes);
         f.render_widget(Paragraph::new(all), parts[2]);
@@ -1923,16 +2079,31 @@ impl App {
     fn draw_context(&mut self, f: &mut Frame, area: Rect) {
         let (now, after, method) = self.context_now_after();
         let w = (area.width as usize).saturating_sub(1); // one column of margin
+        let is_agy = self.engine.env.harness == kit_core::Harness::Antigravity;
         let full = |s: &context::Snapshot| {
-            format!(
-                "{:.1}% of 200k, {:.1}% of 1M",
-                s.pct["200000"], s.pct["1000000"]
-            )
+            if is_agy {
+                format!("{:.1}% of 1M", s.pct["1000000"])
+            } else {
+                format!(
+                    "{:.1}% of 200k, {:.1}% of 1M",
+                    s.pct["200000"], s.pct["1000000"]
+                )
+            }
         };
-        let brief =
-            |s: &context::Snapshot| format!("{:.1}%, {:.1}%", s.pct["200000"], s.pct["1000000"]);
-        let tiny =
-            |s: &context::Snapshot| format!("{:.1}%/{:.1}%", s.pct["200000"], s.pct["1000000"]);
+        let brief = |s: &context::Snapshot| {
+            if is_agy {
+                format!("{:.1}%", s.pct["1000000"])
+            } else {
+                format!("{:.1}%, {:.1}%", s.pct["200000"], s.pct["1000000"])
+            }
+        };
+        let tiny = |s: &context::Snapshot| {
+            if is_agy {
+                format!("{:.1}%", s.pct["1000000"])
+            } else {
+                format!("{:.1}%/{:.1}%", s.pct["200000"], s.pct["1000000"])
+            }
+        };
         // Each variant is (label, number, percentages) for "now" and for "after"; wider
         // terminals get the long form so that now, after and the word "estimate" always fit.
         let seg = |label: &str, num: String, pct: String| -> Vec<(String, Style)> {
@@ -2032,10 +2203,10 @@ impl App {
                 .chain(tail)
                 .map(|(s, st)| Span::styled(s, st)),
         );
-        let how = if method == "measured" {
-            "measured from your recent sessions"
-        } else {
-            "model: no transcripts found"
+        let how = match method.as_str() {
+            "measured" => "measured from your recent sessions",
+            "estimated" => "Antigravity configs & cached lazy MCP listings",
+            _ => "model: no transcripts found",
         };
         let l2 = Line::styled(format!(" (estimate; {how})"), st_dim());
         f.render_widget(Paragraph::new(vec![Line::from(l1), l2]), area);
@@ -2188,7 +2359,7 @@ impl App {
                     format!("{}/{total} match \"{}\", row {pos}", vis.len(), self.filter)
                 };
                 Line::from(vec![
-                    Span::styled(format!(" {} ", TABS[self.tab]), st_bold()),
+                    Span::styled(format!(" {} ", self.tab_label(self.tab, false)), st_bold()),
                     Span::styled(format!(" {flt}  sort: {sort} "), st_dim()),
                 ])
             }
@@ -2277,7 +2448,7 @@ impl App {
         ];
         let changing = vec![
             k("space", "toggle the row (Bundles: install or remove)"),
-            k("K,  A", "Kanban: both, skill, MCP;  A: usage window"),
+            k("a,  K,  A", "switch agent;  K: Kanban;  A: usage window"),
             k("u / p,  s", "user / project scope;  sort tokens / name"),
             k("/", "filter (Enter keep, Esc clear)"),
             k(
@@ -2417,6 +2588,7 @@ impl App {
                     1 | 2 => vec![
                         ("space", "toggle"),
                         ("w", "apply"),
+                        ("a", "agent"),
                         ("/", "filter"),
                         ("u/p", "scope"),
                         ("s", "sort"),
@@ -2425,6 +2597,7 @@ impl App {
                     _ => vec![
                         ("space", "toggle"),
                         ("w", "apply"),
+                        ("a", "agent"),
                         ("/", "filter"),
                         ("u/p", "scope"),
                         ("s", "sort"),
@@ -2442,7 +2615,11 @@ impl App {
         if self.footer_height() == 2 {
             let total = self.total_tokens();
             let first = format!("Listed pieces on: ~{total} tokens (estimate)");
-            let legend = "   m=measured f=frontmatter r=research ?=unknown";
+            let legend = if self.engine.env.harness == kit_core::Harness::Antigravity {
+                "   f=frontmatter c=cached ?=unknown"
+            } else {
+                "   m=measured f=frontmatter r=research ?=unknown"
+            };
             let fixed = self.cal.fixed().map(|x| x.total());
             let mut variants: Vec<String> = Vec::new();
             if let Some(x) = fixed {

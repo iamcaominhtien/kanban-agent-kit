@@ -740,7 +740,7 @@ impl App {
     /// `U` on a setup row, or Enter in the setup-file prompt.
     pub(super) fn stage_setup_update(&mut self, path_text: &str) {
         let path = std::path::PathBuf::from(path_text.trim());
-        let text = match setup::read_setup_text(path_text) {
+        let text = match setup::read_setup_text_for(path_text, self.engine.env.harness) {
             Ok(t) => t,
             Err(e) => {
                 self.mode = Mode::Message(format!("not staged: {e}"));

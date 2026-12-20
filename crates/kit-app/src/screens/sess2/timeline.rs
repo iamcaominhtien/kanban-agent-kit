@@ -63,11 +63,6 @@ pub struct Chart {
     pub session: (i64, i64),
 }
 
-/// Paints a box with no record (the caller records it with the colour the board names).
-fn paint_box_only(ui: &Ui, rect: Rect, fill: Color32, border: f32, radius: f32) {
-    crate::widgets::paint_box(ui, rect, fill, border, radius, 0.0);
-}
-
 /// The lanes and the axes of a view.
 pub fn chart(view: &View, pu: &PageUi, axis_w: f32) -> Chart {
     let log = &view.log;
@@ -296,19 +291,45 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
         kit::clock_hm(s1),
         kit::day_month(s0)
     );
-    put(
-        ui,
-        t.max.x + 8.0,
-        card.min.y + 23.0,
-        &sub,
-        &theme::T_BODY_SM,
-        theme::INK,
-    );
     // the two toggles, on the right
     let seg2_w = seg_width(ui, &["Time", "Token"]);
     let seg1_w = seg_width(ui, &["Subagent", "Cả phiên"]);
     let seg2_x = card.max.x - 22.0 - seg2_w;
     let seg1_x = seg2_x - 16.0 - seg1_w;
+    let sub_max = (seg1_x - 8.0 - (t.max.x + 8.0)).max(0.0);
+    let sub_shown = if sub_max > 0.0 {
+        kit::fit(ui, &sub, &theme::T_BODY_SM, sub_max)
+    } else {
+        String::new()
+    };
+    if !sub_shown.is_empty() {
+        kit::plain(
+            ui,
+            egui::pos2(t.max.x + 8.0, card.min.y + 23.0),
+            &sub_shown,
+            &theme::T_BODY_SM,
+            theme::INK,
+        );
+        if record::active() {
+            record::push(
+                Element::new(
+                    "text",
+                    r(
+                        t.max.x + 8.0,
+                        card.min.y + 23.0,
+                        tw(ui, &sub_shown, &theme::T_BODY_SM),
+                        theme::T_BODY_SM.line,
+                    ),
+                )
+                .text(&sub)
+                .font(
+                    theme::T_BODY_SM.face.css_family(),
+                    theme::T_BODY_SM.size,
+                    theme::T_BODY_SM.face.weight(),
+                ),
+            );
+        }
+    }
     let dim = ch.no_subagents;
     if let Some(i) = kit::seg(
         ui,
@@ -352,13 +373,13 @@ pub fn draw(ui: &mut Ui, card: Rect, view: &View, pu: &mut PageUi) -> Out {
         theme::INK_SECONDARY,
     );
     let head_right = if pu.token { "Thời lượng" } else { "Time" };
-    put(
+    kit::in_cell(
         ui,
-        ax1,
-        card.min.y + 50.0,
+        r(ax1, card.min.y + 50.0, 68.0, 16.0),
         head_right,
         &kit::S11_16,
         theme::INK,
+        kit::Align::Right,
     );
     if pu.token {
         let ticks = token_ticks(ch.token_max);
@@ -686,6 +707,10 @@ fn axis_labels(ui: &Ui, axis: &Axis, ax0: f32, aw: f32, y: f32) {
     marks.push((1.0, kit::clock_hm(end)));
     let mut last_right = f32::MIN;
     let n = marks.len();
+    let end_x = marks
+        .last()
+        .map(|(_, lab)| ax0 + aw - tw(ui, lab, &M11))
+        .unwrap_or(ax0 + aw);
     for (i, (f, lab)) in marks.into_iter().enumerate() {
         let w = tw(ui, &lab, &M11);
         let x = if i == 0 {
@@ -695,7 +720,7 @@ fn axis_labels(ui: &Ui, axis: &Axis, ax0: f32, aw: f32, y: f32) {
         } else {
             ax0 + aw * f - w / 2.0
         };
-        if x < last_right + 6.0 && i != n - 1 {
+        if i != n - 1 && (x < last_right + 6.0 || (i > 0 && x + w > end_x - 6.0)) {
             continue;
         }
         let bold = i == 0 || i == n - 1;
@@ -798,7 +823,7 @@ fn draw_lane(
         &lane_dur(l),
         &M12,
         theme::INK,
-        kit::Align::Left,
+        kit::Align::Right,
     );
     let faded = |c: Color32, inside: bool| if inside { c } else { c.gamma_multiply(0.35) };
     if token {
@@ -822,8 +847,8 @@ fn draw_lane(
         kit::tri(
             ui,
             '◂',
-            egui::pos2(ax0 + 0.0, y + 12.0),
-            6.0,
+            egui::pos2(ax0 + 1.0, y + 18.0),
+            4.5,
             theme::INK,
             Some(r(ax0 - 2.0, y + 4.0, 5.3, 24.0)),
             ("Be Vietnam Pro", 11.0, 400),
@@ -831,8 +856,8 @@ fn draw_lane(
         kit::tri(
             ui,
             '▸',
-            egui::pos2(ax1 - 0.5, y + 12.0),
-            6.0,
+            egui::pos2(ax1 - 1.5, y + 18.0),
+            4.5,
             theme::INK,
             Some(r(ax1 - 3.3, y + 4.0, 5.3, 24.0)),
             ("Be Vietnam Pro", 11.0, 400),
@@ -842,7 +867,7 @@ fn draw_lane(
     let w = (xb - xa).max(5.0);
     let bar = r(xa, y + 5.0, w, 14.0);
     let inside = range.is_none_or(|(ra, rb)| a <= rb && b >= ra);
-    paint_box_only(ui, bar, faded(bar_color(l), inside), 2.0, 6.0);
+    crate::widgets::paint_box(ui, bar, faded(bar_color(l), inside), 2.0, 6.0, 2.0);
     if record::active() {
         record::push(
             Element::new("box", bar)

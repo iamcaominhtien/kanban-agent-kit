@@ -4,7 +4,7 @@ use crate::state::Route;
 use std::path::PathBuf;
 
 /// The usage text, shown for --help and after a usage error.
-pub const USAGE: &str = "kanban-kit-app [--sample] [--screen NAME] [--shot DIR] [--dump-text]\n\
+pub const USAGE: &str = "kanban-kit-app [--agent claude|antigravity] [--sample] [--screen NAME] [--shot DIR] [--dump-text]\n\
     \x20                [--projects DIR] [--index FILE] [--no-index] [--project-dir DIR]\n\
     \n\
     With no --shot and no --dump-text it opens the window. --shot DIR draws the screen(s) headless\n\
@@ -14,6 +14,8 @@ pub const USAGE: &str = "kanban-kit-app [--sample] [--screen NAME] [--shot DIR] 
 /// The options read from the command line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
+    /// Which AI agent harness to inspect (`claude` or `antigravity`).
+    pub harness: kit_core::Harness,
     /// The folder given by --projects, if any.
     pub projects: Option<PathBuf>,
     /// The file given by --index, if any.
@@ -53,7 +55,18 @@ pub fn screen_names() -> String {
 
 /// Read the command-line arguments into a Config, or say what is wrong with them.
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Config, UsageError> {
-    let mut cfg = Config::default();
+    let mut cfg = Config {
+        harness: match std::env::var("KANBAN_KIT_AGENT")
+            .ok()
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("antigravity" | "agy") => kit_core::Harness::Antigravity,
+            _ => kit_core::Harness::Claude,
+        },
+        ..Config::default()
+    };
     let mut it = args.into_iter();
     let value = |it: &mut dyn Iterator<Item = String>, flag: &str| {
         it.next()
@@ -62,6 +75,18 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Config, UsageErr
     };
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--agent" => {
+                let v = value(&mut it, "--agent")?;
+                cfg.harness = match v.to_ascii_lowercase().as_str() {
+                    "claude" => kit_core::Harness::Claude,
+                    "antigravity" | "agy" => kit_core::Harness::Antigravity,
+                    _ => {
+                        return Err(UsageError(format!(
+                            "unknown agent `{v}` (expected claude or antigravity)\n{USAGE}"
+                        )))
+                    }
+                };
+            }
             "--projects" => cfg.projects = Some(value(&mut it, "--projects")?.into()),
             "--index" => cfg.index = Some(value(&mut it, "--index")?.into()),
             "--no-index" => cfg.no_index = true,
@@ -135,5 +160,19 @@ mod tests {
         assert!(p(&["--shot"]).is_err());
         assert!(p(&["--shot", "--sample"]).is_err());
         assert!(p(&["--bogus"]).is_err());
+        assert!(p(&["--agent", "unknown"]).is_err());
+    }
+
+    #[test]
+    fn parses_agent_flag() {
+        assert_eq!(p(&[]).unwrap().harness, kit_core::Harness::Claude);
+        assert_eq!(
+            p(&["--agent", "antigravity"]).unwrap().harness,
+            kit_core::Harness::Antigravity
+        );
+        assert_eq!(
+            p(&["--agent", "claude"]).unwrap().harness,
+            kit_core::Harness::Claude
+        );
     }
 }

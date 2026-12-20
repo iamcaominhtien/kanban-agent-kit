@@ -2,6 +2,7 @@
 //! context pieces (plugins, MCP servers, skills, agents, desktop tools) load.
 pub mod agentcfg;
 pub mod agents;
+pub mod antigravity;
 pub mod bundles;
 pub mod changes;
 pub mod context;
@@ -40,5 +41,5 @@ pub use changes::{Change, Kind, Target};
 pub use error::{KitError, Result};
 pub use install::{Bundle, Install, Op, Uninstall};
 pub use items::{Item, Scope};
-pub use paths::Env;
+pub use paths::{Env, Harness};
 pub use plan::{Engine, FilePlan, Kept, Plan, Written};

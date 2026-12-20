@@ -607,8 +607,7 @@ fn empty(ui: &mut Ui, o: Pos2, d: &Data) {
         Some(n) => ("Không thể đọc log".to_string(), n.clone()),
         None => (
             "Dự án trống".to_string(),
-            "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
-                .to_string(),
+            crate::widgets::statecard::empty_project_body(ui).to_string(),
         ),
     };
     let r = Rect::from_min_size(o, Vec2::new(277.0, 184.66));

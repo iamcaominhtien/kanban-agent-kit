@@ -27,7 +27,7 @@ fn main() -> ExitCode {
         Some(Cmd::Limits(a)) => cli::run_limits(&cli, a),
         Some(Cmd::Memory) => cli::run_memory(&cli),
         Some(Cmd::Doctor(a)) => cli::run_doctor(&cli, a),
-        Some(Cmd::App(a)) => kit_cli::usage::run_app(a, cli.json),
+        Some(Cmd::App(a)) => kit_cli::usage::run_app(&cli, a, cli.json),
         Some(Cmd::Usage(a)) => kit_cli::usage::run(&cli, a, cli.json),
         Some(Cmd::Kb(a)) => return kit_cli::kb::run(&a.args),
         Some(Cmd::Setups { cmd }) => kit_cli::auto::run_setups(&cli, cmd),

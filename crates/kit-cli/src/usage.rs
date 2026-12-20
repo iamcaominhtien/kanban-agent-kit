@@ -113,24 +113,29 @@ fn io(e: std::io::Error) -> KitError {
 
 /// Runs the `usage` command: its report or list, read from the transcripts or the index.
 pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), KitError> {
+    let harness = cli.harness();
     let home =
         kit_core::paths::home_dir().ok_or_else(|| KitError::User("HOME is not set".into()))?;
-    let root = a
-        .projects
-        .clone()
-        .unwrap_or_else(|| home.join(".claude/projects"));
+    let default_root = match harness {
+        kit_core::Harness::Claude => home.join(".claude/projects"),
+        kit_core::Harness::Antigravity => home.join(".gemini/antigravity/brain"),
+    };
+    let state_dir = match harness {
+        kit_core::Harness::Claude => home.join(".claude/kanban-kit"),
+        kit_core::Harness::Antigravity => home.join(".gemini/config/kanban-kit"),
+    };
+    let root = a.projects.clone().unwrap_or_else(|| default_root.clone());
     // One index per projects folder: the default folder keeps the well-known name, any other folder
     // gets its own file, so reading one never touches the history kept for another.
     let idx_path = a.index.clone().unwrap_or_else(|| {
-        let default_root = home.join(".claude/projects");
         let key = Index::root_key(&root);
         if key == Index::root_key(&default_root) {
-            home.join(".claude/kanban-kit/usage-index.json")
+            state_dir.join("usage-index.json")
         } else {
             let h = key.bytes().fold(0xcbf29ce484222325u64, |h, b| {
                 (h ^ b as u64).wrapping_mul(0x100000001b3)
             });
-            home.join(format!(".claude/kanban-kit/usage-index-{h:016x}.json"))
+            state_dir.join(format!("usage-index-{h:016x}.json"))
         }
     });
     if root.is_file() {
@@ -181,8 +186,9 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
                 )));
             }
             kit_usage::index::IndexFile::Unreadable => eprintln!(
-                "warning: the index {0} could not be read. A copy was kept next to it ({0}.bad, or .bad1, ...) and it is rebuilt from the transcripts; what it knew of transcripts Claude Code has since deleted cannot be rebuilt.",
-                idx_path.display()
+                "warning: the index {0} could not be read. A copy was kept next to it ({0}.bad, or .bad1, ...) and it is rebuilt from the transcripts; what it knew of transcripts {1} has since deleted cannot be rebuilt.",
+                idx_path.display(),
+                harness.display_name(),
             ),
             _ => {}
         }
@@ -192,18 +198,23 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
     // a folder that is gone may still be named, to read the history an index kept of it
     let names_its_index = !idx.files.is_empty() && idx.root == key;
     if a.projects.is_some() && !root.exists() && !names_its_index {
+        let example = match harness {
+            kit_core::Harness::Claude => "~/.claude/projects",
+            kit_core::Harness::Antigravity => "~/.gemini/antigravity/brain",
+        };
         return Err(KitError::User(format!(
-            "{} does not exist. Pass the folder that holds the transcripts (one folder per project, for example ~/.claude/projects) with --projects.",
+            "{} does not exist. Pass the folder that holds the transcripts (for example {example}) with --projects.",
             root.display()
         )));
     }
     if !idx.files.is_empty() && !idx.root.is_empty() && idx.root != key {
         return Err(KitError::User(format!(
-            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: to read that history run again with `--projects {} --index {}`; or use --no-index, or point --index at another file; or move the index file away to start over (the history of transcripts Claude Code has deleted is only in that file).",
+            "the index {} holds the history of {}, not of {key}. It is kept so that nothing is lost: to read that history run again with `--projects {} --index {}`; or use --no-index, or point --index at another file; or move the index file away to start over (the history of transcripts {} has deleted is only in that file).",
             idx_path.display(),
             idx.root,
             shell_quote(&idx.root),
-            shell_quote(&idx_path.display().to_string())
+            shell_quote(&idx_path.display().to_string()),
+            harness.display_name(),
         )));
     }
     let stats = idx.refresh(&root).map_err(io)?;
@@ -340,7 +351,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             compare,
             limit,
         } => {
-            let path = home.join(".claude/kanban-kit/start-context-runs.json");
+            let path = state_dir.join("start-context-runs.json");
             let mut store = kit_usage::runs::RunStore::load(&path);
             if let Some(l) = limit {
                 store.set_limit(*l).map_err(KitError::User)?;
@@ -374,7 +385,7 @@ pub fn run(cli: &crate::cli::Cli, a: &UsageArgs, json_out: bool) -> Result<(), K
             };
             println!("{}", serde_json::to_string_pretty(&out).unwrap());
         }
-        UsageCmd::Ai { what } => ai(&home, &root, &idx, what)?,
+        UsageCmd::Ai { what } => ai(harness, &state_dir, &root, &idx, what)?,
         UsageCmd::Report { by } => {
             let now = now_iso();
             let t = report::totals_at(&idx, a.include_sandbox, &now, 120);
@@ -536,8 +547,13 @@ pub struct AppArgs {
 }
 
 /// Starts the usage monitor window and prints its process id.
-pub fn run_app(a: &AppArgs, json_out: bool) -> Result<(), KitError> {
-    let pid = open_app(&a.args)?;
+pub fn run_app(cli: &crate::cli::Cli, a: &AppArgs, json_out: bool) -> Result<(), KitError> {
+    let mut args = a.args.clone();
+    if cli.harness() == kit_core::Harness::Antigravity && !args.iter().any(|x| x == "--agent") {
+        args.push("--agent".into());
+        args.push("antigravity".into());
+    }
+    let pid = open_app(&args)?;
     if json_out {
         println!("{}", serde_json::json!({ "started": true, "pid": pid }));
     } else {
@@ -547,8 +563,8 @@ pub fn run_app(a: &AppArgs, json_out: bool) -> Result<(), KitError> {
 }
 
 /// Whether AI labels were switched on in the usage settings; false if unreadable.
-fn ai_enabled(home: &std::path::Path) -> bool {
-    std::fs::read(home.join(".claude/kanban-kit/usage-settings.json"))
+fn ai_enabled(state_dir: &std::path::Path) -> bool {
+    std::fs::read(state_dir.join("usage-settings.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v.get("ai_enabled").and_then(|x| x.as_bool()))
@@ -557,13 +573,14 @@ fn ai_enabled(home: &std::path::Path) -> bool {
 
 /// Runs an `ai` subcommand: quote the cost, run the labelling, or compare with a hand file.
 fn ai(
-    home: &std::path::Path,
+    harness: kit_core::Harness,
+    state_dir: &std::path::Path,
     root: &std::path::Path,
     idx: &Index,
     what: &AiCmd,
 ) -> Result<(), KitError> {
     use kit_usage::ai::{self, Labels};
-    let labels_path = home.join(".claude/kanban-kit/ai-labels.json");
+    let labels_path = state_dir.join("ai-labels.json");
     kit_usage::keep_unreadable(&labels_path, |b| {
         serde_json::from_slice::<Labels>(b).is_ok()
     });
@@ -595,11 +612,11 @@ fn ai(
                 model.as_str()
             };
             let q = ai::quote(t.len(), ai::TOKENS_PER_SESSION, full, today);
-            println!("{}", serde_json::to_string_pretty(&json!({ "schema": 1, "opt_in": ai_enabled(home), "model": full, "quote": q, "sends": ai::WHAT_IS_SENT, "note": "estimate; nothing was run" })).unwrap());
+            println!("{}", serde_json::to_string_pretty(&json!({ "schema": 1, "opt_in": ai_enabled(state_dir), "model": full, "quote": q, "sends": ai::WHAT_IS_SENT, "note": "estimate; nothing was run" })).unwrap());
         }
         AiCmd::Run { n, model, yes } => {
             ai::require_opt_in(&ai::AiSettings {
-                enabled: ai_enabled(home),
+                enabled: ai_enabled(state_dir),
             })
             .map_err(KitError::User)?;
             if !yes {
@@ -608,16 +625,28 @@ fn ai(
                 ));
             }
             let backend = |prompt: &str| -> Result<String, String> {
-                let out = std::process::Command::new("claude")
-                    .args(["-p", "--model", model, prompt])
+                let (bin, args): (&str, Vec<&str>) = match harness {
+                    kit_core::Harness::Claude => ("claude", vec!["-p", "--model", model, prompt]),
+                    kit_core::Harness::Antigravity => {
+                        let m = match model.as_str() {
+                            "haiku" => "flash_lite",
+                            "sonnet" => "flash",
+                            "opus" => "pro",
+                            other => other,
+                        };
+                        ("agy", vec!["-p", "--model", m, prompt])
+                    }
+                };
+                let out = std::process::Command::new(bin)
+                    .args(&args)
                     .stdin(std::process::Stdio::null())
                     .output()
-                    .map_err(|e| format!("could not start `claude`: {e}"))?;
+                    .map_err(|e| format!("could not start `{bin}`: {e}"))?;
                 if out.status.success() {
                     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
                 } else {
                     Err(format!(
-                        "`claude -p` failed (billing or login?): {}",
+                        "`{bin} -p` failed (billing or login?): {}",
                         String::from_utf8_lossy(&out.stderr).trim()
                     ))
                 }

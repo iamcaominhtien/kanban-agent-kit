@@ -28,6 +28,19 @@ struct Run {
     finished: Arc<AtomicBool>,
     /// When the read began.
     began: Instant,
+    /// Show the loading popup even when the folder is smaller than `POPUP_MIN_BYTES` (agent switch).
+    force_popup: bool,
+}
+
+impl Default for Run {
+    fn default() -> Self {
+        Self {
+            progress: Arc::default(),
+            finished: Arc::default(),
+            began: Instant::now(),
+            force_popup: false,
+        }
+    }
 }
 
 /// How far the first read has come.
@@ -39,6 +52,18 @@ pub struct Progress {
     pub total: u64,
     /// Seconds since the read began.
     pub elapsed: f32,
+    /// True when triggered by an explicit Agent switch so the user always sees loading feedback.
+    pub force_popup: bool,
+}
+
+/// Restart the startup read with a visible loading popup after switching agents in Settings.
+pub fn restart_for_switch(ctx: &Context) {
+    *WARM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    ctx.data_mut(|d| {
+        d.remove_temp::<Run>(Id::unique("startup-read"));
+        d.insert_temp(Id::unique("startup-force-popup"), true);
+    });
+    ctx.request_repaint();
 }
 
 /// A copy of the index that the first read built for `root`, if it has one: the screens refresh
@@ -61,10 +86,18 @@ pub fn gate(ctx: &Context, st: &State) -> Option<Progress> {
     let run = match ctx.data(|d| d.get_temp::<Run>(id)) {
         Some(r) => r,
         None => {
+            let force_popup = ctx.data_mut(|d| {
+                let f = d
+                    .get_temp::<bool>(Id::unique("startup-force-popup"))
+                    .unwrap_or(false);
+                d.remove_temp::<bool>(Id::unique("startup-force-popup"));
+                f
+            });
             let run = Run {
                 progress: Arc::default(),
                 finished: Arc::default(),
                 began: Instant::now(),
+                force_popup,
             };
             let src = Source {
                 projects: st.data.projects.clone(),
@@ -95,6 +128,7 @@ pub fn gate(ctx: &Context, st: &State) -> Option<Progress> {
         done: run.progress.done.load(Ordering::SeqCst),
         total: run.progress.total.load(Ordering::SeqCst),
         elapsed: run.began.elapsed().as_secs_f32(),
+        force_popup: run.force_popup,
     })
 }
 
@@ -125,7 +159,7 @@ pub fn eta_text(p: &Progress) -> String {
 /// The popup over `frame`: a spinner, what is being read, a meter and the time left. It shows
 /// only for a read of at least `POPUP_MIN_BYTES`; the scrim dims the window behind it.
 pub fn popup(ui: &mut egui::Ui, frame: Rect, p: &Progress) {
-    if p.total < POPUP_MIN_BYTES {
+    if !p.force_popup && p.total < POPUP_MIN_BYTES {
         return;
     }
     let size = egui::vec2(440.0, 330.0);
@@ -249,6 +283,7 @@ mod tests {
             done,
             total,
             elapsed,
+            force_popup: false,
         };
         assert_eq!(eta_text(&p(0, 100, 5.0)), "đang tính thời gian");
         assert_eq!(eta_text(&p(50, 100, 0.5)), "đang tính thời gian");

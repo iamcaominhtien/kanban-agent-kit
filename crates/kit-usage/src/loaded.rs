@@ -103,6 +103,7 @@ fn used_in(i: &Item, tools: &Counts, skills: &Counts, agents: &Counts) -> u64 {
         }
         Kind::Agent => agents.get(&i.name).copied().unwrap_or(0),
         Kind::Tool => tools.get(&i.name).copied().unwrap_or(0),
+        Kind::Hook => 0,
     }
 }
 

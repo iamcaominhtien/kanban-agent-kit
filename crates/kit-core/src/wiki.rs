@@ -767,7 +767,7 @@ pub fn distill(env: &Env, root: &Path, o: &DistillOpts, binary: &Path) -> Result
             timeout_secs: 300,
         };
         let n = data.chars().count();
-        match runner::call(&c) {
+        match runner::call_for(env.harness, &c) {
             Ok(r) => {
                 if r.cost_usd.is_none() {
                     rep.estimated = true;

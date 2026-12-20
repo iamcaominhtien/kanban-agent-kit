@@ -148,6 +148,9 @@ pub fn load_with(
     cal: &crate::context::Calibration,
 ) -> Result<Vec<Item>> {
     let env = &engine.env;
+    if env.harness == crate::paths::Harness::Antigravity {
+        return crate::antigravity::load_items(env, scope);
+    }
     let paths: Vec<PathBuf> = match scope {
         Scope::User => vec![env.user_settings()],
         Scope::Project => vec![

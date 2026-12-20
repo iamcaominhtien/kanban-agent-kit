@@ -1486,8 +1486,7 @@ fn empty_state(ui: &mut Ui, p: &Page, l: &Loaded) {
         (
             "flower",
             "Dự án trống",
-            "Chưa có phiên nào. Chạy Claude Code trong thư mục dự án rồi quay lại, app tự đọc phiên mới."
-                .to_string(),
+            crate::widgets::statecard::empty_project_body(ui).to_string(),
         )
     };
     icon::draw(
