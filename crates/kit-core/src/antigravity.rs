@@ -1341,6 +1341,7 @@ pub fn adapt_bundle_text(dest: crate::install::Dest, path: &str, text: &str) -> 
         .replace("~/.claude", "~/.gemini")
         .replace(".claude/", ".agents/")
         .replace("Claude Code", "Antigravity")
+        .replace("Claude sessions", "Antigravity sessions")
         .replace("claude -p", "agy -p");
     if dest == crate::install::Dest::Skills && path.ends_with("kk-setup/SKILL.md") {
         out = out

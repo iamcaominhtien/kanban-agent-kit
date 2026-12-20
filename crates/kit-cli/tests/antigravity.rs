@@ -1,6 +1,6 @@
 mod common;
 
-use common::Sb;
+use common::{bin, Sb};
 use std::fs;
 
 fn setup_agy_sandbox(sb: &Sb) {
@@ -325,13 +325,6 @@ fn bundles_install_uninstall_agent_model_and_kanban_mode() {
     }
 
     // Installs limit-agents as a native Antigravity plugin with hooks.json and sets limits
-    let fake_bin = sb.home().join("bin/kanban-kit");
-    sb.write(&fake_bin, "#!/bin/sh\nexit 0\n");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     sb.ok(&[
         "--agent",
         "antigravity",
@@ -340,7 +333,7 @@ fn bundles_install_uninstall_agent_model_and_kanban_mode() {
         "--scope",
         "user",
         "--hook-command",
-        fake_bin.to_str().unwrap(),
+        bin(),
     ]);
     let lim_hooks = sb.read(
         &sb.home()
@@ -551,13 +544,6 @@ fn antigravity_usage_setups_and_new_bundles_work_in_isolation() {
         .home()
         .join(".gemini/config/plugins/finish-rule/rules/finish-rule.md")
         .is_file());
-    let fake_bin = sb.home().join("bin/kanban-kit");
-    sb.write(&fake_bin, "#!/bin/sh\nexit 0\n");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     sb.ok(&[
         "--agent",
         "antigravity",
@@ -566,7 +552,7 @@ fn antigravity_usage_setups_and_new_bundles_work_in_isolation() {
         "--scope",
         "user",
         "--hook-command",
-        fake_bin.to_str().unwrap(),
+        bin(),
     ]);
     assert!(sb
         .read(
@@ -582,7 +568,7 @@ fn antigravity_usage_setups_and_new_bundles_work_in_isolation() {
         "--scope",
         "user",
         "--hook-command",
-        fake_bin.to_str().unwrap(),
+        bin(),
     ]);
     assert!(sb
         .read(

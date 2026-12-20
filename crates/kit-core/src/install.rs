@@ -857,7 +857,15 @@ pub fn install(docs: &mut Docs, i: &Install, notes: &mut Vec<String>) -> Result<
         }
         let word = shell_word(&i.hook_binary);
         for f in &mut bundle.files {
-            f.content = f.content.replace(KIT_PLACEHOLDER, &word);
+            let repl = if docs.env.harness == crate::paths::Harness::Antigravity
+                && f.dest == Dest::Skills
+                && f.path.ends_with("kk-setup/SKILL.md")
+            {
+                format!("{word} --agent antigravity")
+            } else {
+                word.clone()
+            };
+            f.content = f.content.replace(KIT_PLACEHOLDER, &repl);
         }
     }
     let b = &bundle;
