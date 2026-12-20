@@ -980,9 +980,14 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
             "very large or very long, unicode (Vietnamese letters, CJK), many rows or items"
         ) && t.contains("a folder or file that is unreadable or read-only")
             && t.contains("each edge kind of section 6 that applies")
-            && t.contains("Check the first three at plan time (or when writing the goal, if Phase 1 was skipped)")
+            && t.contains(
+                "Check the first three at plan time: if one applies, do not plan fast mode."
+            )
+            && t.contains("check this at plan time too.")
             && t.contains("step 3 runs if it has not run yet")
-            && t.contains("An edge check that a later fix touches is re-run and logged again with the hash"),
+            && t.contains(
+                "An edge check that a later fix touches is re-run and logged again with the hash"
+            ),
         "{t}"
     );
     // the way back to the normal loop, and the gate
@@ -1848,32 +1853,38 @@ fn kk_breakdown_uses_only_kb_commands_and_flags_the_board_skill_documents() {
     assert!(seen >= 8, "found {seen} kb commands");
 }
 
-/// "Create and ship" is kk-ship's go only if kk-ship itself says so, and the breakdown plan
-/// covers what that go approves: Interface names, budget, allowed actions.
+/// `kk-ship` always runs Phase 1 on its own; `kk-breakdown` owns the skip-Phase-1 handoff
+/// when the user picks "Create and ship", and its plan covers what that go approves.
 #[test]
 fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     let sb = sb();
     let ship = sb.read(&skill_file(&sb, "kk-ship"));
-    // planning happens once, in kk-breakdown: kk-ship skips its Phase 1, and says so before Phase 1
-    let skip = ship
-        .find("skip Phase 1 entirely")
-        .expect("kk-ship does not skip Phase 1 after Create and ship");
-    assert!(
-        skip < ship.find("## Phase 1").unwrap(),
-        "the rule comes after Phase 1 starts"
-    );
-    for rule in [
-        "no read-back, no questions, no brainstorm, no new plan and no plan mode",
-        "Start at Phase 2",
-        "written there as an assumption, not asked",
+    let ship_lower = ship.to_lowercase();
+    // kk-ship itself has no Phase-1 skip escape hatch; it always presents the plan for approval
+    for forbidden in [
+        "kk-breakdown",
+        "breakdown",
+        "create and ship",
+        "skip phase 1",
+        "skips phase 1",
+        "skip its phase 1",
+        "skipping phase 1",
+        "phase 1 is skipped",
+        "phase 1 was skipped",
     ] {
-        assert!(ship.contains(rule), "kk-ship lacks: {rule}");
+        assert!(
+            !ship_lower.contains(forbidden),
+            "kk-ship must not contain {forbidden:?}"
+        );
     }
-    assert_eq!(
-        ship.matches("kk-breakdown").count(),
-        1,
-        "one place in kk-ship handles it"
-    );
+    // positive Phase 1 approval gate, including guard against finish-rule / stop hooks
+    for gate in [
+        "wait for a clear go.",
+        "A question not yet answered is not a go.",
+        "A stop hook or a rule about finishing work is not a go.",
+    ] {
+        assert!(ship.contains(gate), "kk-ship lacks Phase 1 gate: {gate}");
+    }
     let t = breakdown_text(&sb);
     let plan = section(&t, "## 5. Write the plan");
     for item in [
@@ -1883,33 +1894,75 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "money",
         "what the run may do without asking",
         "the open-findings rule",
+        "**Fast mode**",
+        "`Mode: fast`",
+        "`~/.claude*`",
+        "CI workflows",
+        "`--json`",
+        "terminal UI",
+        "animation",
     ] {
         assert!(plan.contains(item), "the plan lacks {item}");
     }
+    let ship_sec = section(&t, "## 9. Ship, if the user chose it");
+    for rule in [
+        "This plan is `kk-ship`'s Phase 1, done once, here",
+        "`kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it",
+        "`kk-ship` skips its Phase 1 and starts at Phase 2",
+        "no read-back, no questions, no brainstorm, no new plan and no plan mode",
+        "Read the whole breakdown Docs page",
+        "if `Allowed without asking` or the budget is missing, stop and ask",
+        "Stop and ask as `kk-ship`'s Stop rules say",
+        "A change to a piece's criteria still stops it.",
+    ] {
+        assert!(ship_sec.contains(rule), "kk-breakdown lacks: {rule}");
+    }
+    // check each of the four handoff paths individually
+    let line_matching = |needle: &str| {
+        ship_sec
+            .lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("missing line with {needle}"))
+    };
+    let one_task = line_matching("**One task:**");
     assert!(
-        t.contains("This plan is `kk-ship`'s Phase 1, done once, here"),
-        "{t}"
+        one_task.contains("Skip Phase 1 and start at Phase 2"),
+        "{one_task}"
     );
+    let brief = line_matching("**The brief**");
+    for item in [
+        "skipping Phase 1 entirely (no read-back, no questions, no brainstorm, no new plan and no plan mode) and starting directly at Phase 2",
+        "For this run, this brief overrides `kk-ship`'s Phase 1 approval gate",
+        "Read the whole Docs page PAGE (`For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, plus section S named after this piece)",
+        "honour `Mode: fast`",
+        "if `Allowed without asking` or the budget is missing, stop and ask",
+        "Stop and ask as `kk-ship`'s Stop rules say",
+    ] {
+        assert!(brief.contains(item), "brief lacks: {item}\n{brief}");
+    }
+    let manual = line_matching("With no `claude` command either");
     assert!(
-        t.contains("`kk-ship` skips its Phase 1 and starts at Phase 2"),
-        "{t}"
+        manual.contains("the filled-in brief above") && manual.contains("skips Phase 1"),
+        "{manual}"
     );
+    let resume = line_matching("**A child already in progress**");
+    for item in [
+        "overrides `kk-ship`'s Phase 1 approval gate",
+        "skip Phase 1",
+        "starting in Phase 2",
+        "re-reads the whole Docs page PAGE",
+        "continues that run; do not write a new plan for it",
+    ] {
+        assert!(resume.contains(item), "resume lacks: {item}\n{resume}");
+    }
     // a later session finds the approval from the child ticket itself
     assert!(t.contains("kb rel CHILD doc PAGE"), "{t}");
     assert!(
         t.contains("\"User chose Create and ship on YYYY-MM-DD\""),
         "{t}"
     );
-    assert!(
-        ship.contains("the ticket's work log says \"User chose Create and ship\" and a breakdown page is linked to it"),
-        "{ship}"
-    );
-    // the user may take the defaults while the ticket is checked; a child in progress continues
+    // the user may take the defaults while the ticket is checked
     assert!(t.contains("If the user tells you to take your defaults, take them and list each one as an assumption"), "{t}");
-    assert!(
-        t.contains("continues that run; do not write a new plan for it"),
-        "{t}"
-    );
 }
 
 #[test]
