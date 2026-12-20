@@ -468,6 +468,7 @@ pub fn apply(ctx: &Context, st: &mut State, a: Action) {
         Action::Agent(harness) => {
             if st.harness != harness {
                 st.harness = harness;
+                st.filters.project = None;
                 let home = st.home.clone().or_else(kit_core::paths::home_dir);
                 st.data.projects = home.as_ref().map(|h| st.default_projects_dir(h));
                 st.load_settings();

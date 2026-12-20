@@ -72,6 +72,27 @@ fn encode_project_dir(cwd: &str) -> String {
         .collect()
 }
 
+/// Resolve an Antigravity git worktree (`.../.gemini/antigravity/worktrees/<repo>/<branch>`) back
+/// to its main repository path by reading `<cwd>/.git`'s `gitdir:` pointer, if present.
+fn resolve_worktree_repo(cwd: String) -> String {
+    if !cwd.contains("/.gemini/antigravity/worktrees/") {
+        return cwd;
+    }
+    let Ok(text) = std::fs::read_to_string(Path::new(&cwd).join(".git")) else {
+        return cwd;
+    };
+    let Some(rest) = text.trim().strip_prefix("gitdir:") else {
+        return cwd;
+    };
+    let gitdir = rest.trim();
+    if let Some((repo, _)) = gitdir.split_once("/.git/worktrees/") {
+        if !repo.is_empty() {
+            return repo.to_string();
+        }
+    }
+    cwd
+}
+
 /// Extract the first local path from Antigravity's `workspace_uris` column.
 fn parse_workspace_uri(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
@@ -93,7 +114,7 @@ fn parse_workspace_uri(raw: &str) -> Option<String> {
         .strip_prefix("file://")
         .unwrap_or(&first)
         .replace("%20", " ");
-    (!path.is_empty()).then_some(path)
+    (!path.is_empty()).then(|| resolve_worktree_repo(path))
 }
 
 /// Best-effort read-only load of conversation metadata from `conversation_summaries.db`.
