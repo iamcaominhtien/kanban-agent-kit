@@ -4,6 +4,20 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.31.0] - 2026-12-21
+
+### Added
+
+- **kb:** Support kanban-board-mcp v5.8.0 canvas design system and stream anchors ([#45](https://github.com/iamcaominhtien/kanban-agent-kit/pull/45))
+- **agents:** Add the kk-advisor skill to lean-agents ([#47](https://github.com/iamcaominhtien/kanban-agent-kit/pull/47))
+
+  - **agents:** new `kk-advisor` skill in `lean-agents`. Ask for an advisor, a review, a second opinion or a discussion and Claude works out what to hand over from the conversation, then starts the `kk-advisor` agent (Opus, medium effort). Run `kanban-kit install lean-agents` again to get it.
+
+
+### Fixed
+
+- **lean-agents:** Testers judge screens by looking at screenshots ([#46](https://github.com/iamcaominhtien/kanban-agent-kit/pull/46))
+
 ## [0.30.0] - 2026-12-21
 
 ### Added
