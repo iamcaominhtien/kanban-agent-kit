@@ -13,6 +13,7 @@ pull requests (see CONTRIBUTING.md).
   - `kanban-kit kb stream`: subscribe, wait (default `--timeout 0` for indefinite long-poll), switch `batch`/`realtime` mode, flush, update subscriber state, and unsubscribe on Canvas and Docs live comment streams.
   - `kanban-kit kb canvases --all`: list canvases across all projects.
   - `kanban-kit kb canvas comment ... --as NAME` and `kanban-kit kb doc reply ... --as NAME`: pass the AI author name on comment replies.
+  - Fix Antigravity `end-check` and `agy` headless runs (`-p=<prompt>`, dynamic `agy models` lookup, and `structured_output` parsing).
 
 
 ### Fixed
