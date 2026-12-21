@@ -4,6 +4,16 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.33.0] - 2026-12-21
+
+### Added
+
+- **agents:** Ship stories on one branch, test from the user's side and merge by itself ([#48](https://github.com/iamcaominhtien/kanban-agent-kit/pull/48))
+
+  - **agents:** `kk-breakdown` can ship a story by itself: the children's pull requests merge into one story branch and a final run opens one pull request to the main branch. You answer once, when you choose "Create and ship", whether the run may merge (children into the story branch; the story into the main branch, off by default) and whether it runs on this machine or in Claude's cloud sessions.
+  - **agents:** `kk-ship` watches CI until it ends, fixes the red checks its change caused and merges only when its gates hold. Its test cases are now written from the user's side (a charter per piece), and `kk-tester-writer` and `kk-tester-execute` test as that user, with a new `blocker` severity.
+  - Run `kanban-kit install lean-agents` again to get them.
+
 ## [0.32.0] - 2026-12-21
 
 ### Added
