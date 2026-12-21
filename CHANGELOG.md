@@ -4,14 +4,20 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
-## [0.29.1] - 2026-12-20
+## [0.30.0] - 2026-12-21
+
+### Added
+
+- **kb:** Support kanban-board-mcp v5.7.0 comment streams and canvas/doc replies ([#44](https://github.com/iamcaominhtien/kanban-agent-kit/pull/44))
+
+  - `kanban-kit kb stream`: subscribe, wait (default `--timeout 0` for indefinite long-poll), switch `batch`/`realtime` mode, flush, update subscriber state, and unsubscribe on Canvas and Docs live comment streams.
+  - `kanban-kit kb canvases --all`: list canvases across all projects.
+  - `kanban-kit kb canvas comment ... --as NAME` and `kanban-kit kb doc reply ... --as NAME`: pass the AI author name on comment replies.
+
 
 ### Fixed
 
 - **agents:** Keep kk-ship Phase 1 mandatory and move skip handoff to kk-breakdown ([#43](https://github.com/iamcaominhtien/kanban-agent-kit/pull/43))
-
-  - `kk-ship` no longer carries a built-in Phase-1 skip clause for `kk-breakdown` and explicitly guards its approval gate against stop hooks / `finish-rule`, fixing runs that skipped presenting the plan for user approval.
-  - `kk-breakdown` now owns the skip-Phase-1 handoff when the user chooses **Create and ship** (including story child briefs, manual paste fallback, sessionless resume, and fast mode with all disqualifier checks).
 
 ## [0.29.0] - 2026-12-19
 
