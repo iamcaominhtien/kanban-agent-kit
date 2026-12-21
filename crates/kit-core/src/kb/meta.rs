@@ -16,7 +16,7 @@ mod schema {
     pub const TYPE: &str = "type";
 }
 
-/// The tools of the board this kit was written against (board 5.7.0, MCP server 1.27).
+/// The tools of the board this kit was written against (board 5.7.1, MCP server 1.27).
 pub const EXPECTED_TOOLS: [&str; 13] = [
     "get_projects",
     "list_tickets",
@@ -336,7 +336,7 @@ pub fn tool(t: &dyn Transport, a: &Args) -> Result<Outcome> {
 }
 
 /// `doctor`: what was tried and what answered. Needs no working board.
-/// The tools as this kit knows them: `kb tools --snapshot` of board 5.7.0.
+/// The tools as this kit knows them: `kb tools --snapshot` of board 5.7.1.
 const BASELINE: &str = include_str!("expected_tools.json");
 
 /// What is different between the tool list the board gave and the one this kit was written for.

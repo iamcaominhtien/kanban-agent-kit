@@ -8,7 +8,7 @@ pull requests (see CONTRIBUTING.md).
 
 ### Added
 
-- **kb:** Support kanban-board-mcp v5.7.0 comment streams and canvas/doc replies ([#44](https://github.com/iamcaominhtien/kanban-agent-kit/pull/44))
+- **kb:** Support kanban-board-mcp v5.7.1 comment streams and canvas/doc replies ([#44](https://github.com/iamcaominhtien/kanban-agent-kit/pull/44))
 
   - `kanban-kit kb stream`: subscribe, wait (default `--timeout 0` for indefinite long-poll), switch `batch`/`realtime` mode, flush, update subscriber state, and unsubscribe on Canvas and Docs live comment streams.
   - `kanban-kit kb canvases --all`: list canvases across all projects.
