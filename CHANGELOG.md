@@ -10,7 +10,7 @@ pull requests (see CONTRIBUTING.md).
 
 - **kb:** Attach evidence files to a test case ([#50](https://github.com/iamcaominhtien/kanban-agent-kit/pull/50))
 
-  `kanban-kit kb test KEY TC-n run pass --attach shot.png --attach run.log` attaches evidence files to a test case (needs board 5.9.0 or later); `kb test KEY TC-n edit` takes `--attach`, `--data-file` and `--expected-file`.
+  `kanban-kit kb test KEY TC-n run pass --attach shot.png --attach run.log` attaches evidence files to a test case, and `kb test KEY TC-n edit` takes `--attach`, `--data-file` and `--expected-file` (they add to the files the case has); `kb show KEY --only tests` lists them. Needs board 5.9.0 or later.
 
 ## [0.33.1] - 2026-12-21
 
