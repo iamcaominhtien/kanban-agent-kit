@@ -938,7 +938,7 @@ fn test_code(
             let mine = have
                 .iter()
                 .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
-            let mut expect: Vec<(&str, usize)> = Vec::new();
+            let mut expect: Vec<(&str, usize, Vec<String>)> = Vec::new();
             for (flag, key) in [
                 ("attach", "notes_files"),
                 ("data-file", "test_data_files"),
@@ -952,7 +952,16 @@ fn test_code(
                         .cloned()
                         .unwrap_or_default();
                     all.extend(files.iter().map(|f| json!(f)));
-                    expect.push((key, all.len()));
+                    let names = files
+                        .iter()
+                        .map(|f| {
+                            std::path::Path::new(f)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    expect.push((key, all.len(), names));
                     m.insert(key.into(), Value::Array(all));
                 }
             }
@@ -974,15 +983,31 @@ fn test_code(
             let case = now
                 .iter()
                 .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
-            for (key, want) in &expect {
-                let got = case
+            for (key, want, names) in &expect {
+                let list: Vec<Value> = case
                     .and_then(|t| t.get(*key))
                     .and_then(Value::as_array)
-                    .map_or(0, Vec::len);
-                if got != *want {
+                    .cloned()
+                    .unwrap_or_default();
+                // a file missing from the list shows a write that overwrote this one (two edits at once)
+                let lost: Vec<&String> = names
+                    .iter()
+                    .filter(|n| {
+                        !list
+                            .iter()
+                            .any(|f| f.get("name").and_then(Value::as_str) == Some(n.as_str()))
+                    })
+                    .collect();
+                if list.len() < *want || !lost.is_empty() {
                     return Err(KitError::Io(format!(
-                        "{}\nthe change was sent, but the board shows {got} file(s) in {key} of {code} instead of {want}: check it with `kb show {k} --only tests --full`",
-                        out.lines.join("\n")
+                        "{}\nthe change was sent, but the board shows {} file(s) in {key} of {code} instead of {want}{}: check it with `kb show {k} --only tests --full`; run the edit again, one at a time",
+                        out.lines.join("\n"),
+                        list.len(),
+                        if lost.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" and not {}", lost.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
+                        }
                     )));
                 }
             }

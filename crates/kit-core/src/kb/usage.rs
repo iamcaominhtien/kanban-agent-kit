@@ -36,7 +36,7 @@ kb ac KEY N done|open|rm [--is TEXT]         N is the number `kb show KEY` print
 kb comment|log KEY N edit \"new text\"         kb log KEY N rm --yes\n\
 kb test KEY add \"title\" [--steps T] [--expected T]\n\
 kb test KEY TC-n run pass|fail [--proof T | --file F] [--attach FILE ...] [--role executor|tester]\n\
-kb test KEY TC-n edit [--attach FILE ...] [--data-file FILE ...] [--expected-file FILE ...]   evidence files; each list replaces the old one\n\
+kb test KEY TC-n edit [--attach FILE ...] [--data-file FILE ...] [--expected-file FILE ...]   evidence files; they are added to the files the case has\n\
 Text from a file or stdin: --file F, or `-` as the text (not inside a batch).\n\
 Example: kb test KAK-6 TC-12 run pass --proof \"cargo test: 54 passed\"",
     ),

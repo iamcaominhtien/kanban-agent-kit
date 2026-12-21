@@ -1305,3 +1305,26 @@ fn test_show_lists_the_files_of_every_case_even_a_passing_one() {
         "{text}"
     );
 }
+
+#[test]
+fn test_edit_fails_when_another_write_replaced_the_file_just_sent() {
+    let d = tempfile::tempdir().unwrap();
+    let a = attach_file(d.path(), "mine.png");
+    let other = json!({"id": "o1", "name": "theirs.log", "url": "/uploads/theirs-o1.log"});
+    // the list was empty, this edit sent [mine.png], and a parallel edit's write is what the board kept: same length
+    let f = Fake::new(vec![
+        tc1_with_files(json!([])),
+        ToolOutput {
+            is_error: false,
+            text: "ok KAK-1 test_case update t-1".into(),
+        },
+        tc1_with_files(json!([other])),
+    ]);
+    let e = exec_with(
+        &f,
+        &argv(&["test", "KAK-1", "TC-1", "edit", "--attach", &a]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("and not mine.png"), "{e}");
+}
