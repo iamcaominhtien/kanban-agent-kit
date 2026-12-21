@@ -2199,6 +2199,24 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
 
 // ---- the ship loop tests from the user's side, watches CI, and merges by itself ----
 
+/// The case writer starts before the first edit, is logged, and a run that began building
+/// without it starts it at once instead of skipping it.
+#[test]
+fn kk_ship_starts_the_case_writer_before_the_first_edit_and_logs_when() {
+    let sb = sb();
+    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "- **First action:** start the case writer (loop step 1), then build.",
+        "The first thing the run does, before it edits any file or runs any build command, is start `kk-tester-writer` in the background with the plan.",
+        "Write `Case writer started <UTC time>` in the work log at that moment.",
+        "A writer started after the builder has begun reads the build's names, and the cases stop being independent of it.",
+        "If the run finds it has already edited code without starting the writer, it starts it at once and logs `Case writer late: <why>`; it never skips the writer.",
+        "Step 2 does not start until the work log has `Case writer started` and every case is on the ticket.",
+    ] {
+        assert!(t.contains(rule), "kk-ship lacks: {rule}");
+    }
+}
+
 /// Acceptance is written from a user charter, the dev tests stay with the builder, and a
 /// blocker is a severity of its own, fixed like a severe one.
 #[test]
