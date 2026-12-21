@@ -430,6 +430,31 @@ pub fn render_ticket(
             if bad.len() > cap {
                 out.push(format!("... {} more not passing: --all", bad.len() - cap));
             }
+            // evidence files kept on a case, passing or not
+            for t in &tcs {
+                let parts: Vec<String> = [
+                    ("notes", "notes_files"),
+                    ("data", "test_data_files"),
+                    ("expected", "expected_files"),
+                ]
+                .iter()
+                .filter_map(|(label, key)| {
+                    let names: Vec<String> = t
+                        .get(*key)
+                        .and_then(Value::as_array)
+                        .map(|l| l.iter().map(|f| str_of(f, "name").to_string()).collect())
+                        .unwrap_or_default();
+                    (!names.is_empty()).then(|| format!("{label}: {}", names.join(", ")))
+                })
+                .collect();
+                if !parts.is_empty() {
+                    out.push(format!(
+                        "test {} files {}",
+                        str_of(t, "code"),
+                        cut(&parts.join(" | "), 200)
+                    ));
+                }
+            }
         }
     }
     for (part, field, label, text_key) in [

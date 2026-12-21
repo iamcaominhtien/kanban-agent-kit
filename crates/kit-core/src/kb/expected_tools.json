@@ -258,10 +258,13 @@
   "ticket_items": {
     "props": [
       "action",
+      "append_files",
       "assignee",
       "author",
       "description",
+      "expected_files",
       "expected_result",
+      "files",
       "item",
       "item_id",
       "items",
@@ -270,6 +273,7 @@
       "log_kind",
       "note",
       "notes",
+      "notes_files",
       "path",
       "pinned",
       "post",
@@ -277,6 +281,7 @@
       "response",
       "role",
       "status",
+      "test_data_files",
       "text",
       "ticket_id",
       "title"

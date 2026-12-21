@@ -1110,3 +1110,220 @@ fn canvas_design_system_read_write_and_stream_anchors() {
         ]
     );
 }
+
+fn attach_file(dir: &std::path::Path, name: &str) -> String {
+    let p = dir.join(name);
+    std::fs::write(&p, b"evidence").unwrap();
+    p.to_string_lossy().into_owned()
+}
+
+#[test]
+fn test_run_sends_each_attach_as_an_absolute_path_in_files() {
+    let d = tempfile::tempdir().unwrap();
+    let (shot, log) = (
+        attach_file(d.path(), "a.png"),
+        attach_file(d.path(), "b.log"),
+    );
+    let f = board_after_run(json!([
+        {"role": "tester", "status": "pass", "proof": "seen\n![a.png](/uploads/x)", "at": "2026-12-14T10:00:00Z"}
+    ]));
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "test", "KAK-1", "TC-1", "run", "pass", "--proof", "seen", "--role", "tester",
+            "--attach", &shot, "--attach", &log,
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    let r = recorded(&f);
+    assert_eq!(r[0]["files"], json!([shot, log]));
+    assert_eq!(r[0]["proof"], "seen");
+    // the board added a link after the proof: that is what it was asked to do, not a lost proof
+    assert!(
+        o.lines
+            .iter()
+            .any(|l| l.starts_with("board has: TC-1 tester pass")),
+        "{:?}",
+        o.lines
+    );
+}
+
+#[test]
+fn test_run_resolves_a_relative_attach_and_refuses_a_missing_file_before_sending() {
+    let f = board_with_tc1();
+    let e = exec_with(
+        &f,
+        &argv(&[
+            "test",
+            "KAK-1",
+            "TC-1",
+            "run",
+            "pass",
+            "--attach",
+            "no-such-file-kbm43.png",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("cannot attach no-such-file-kbm43.png: no such file"),
+        "{e}"
+    );
+    assert!(
+        recorded(&f).is_empty(),
+        "nothing is sent for a missing file"
+    );
+
+    // a relative path that exists is sent as an absolute one
+    let name = "kbm43-relative-attach.txt";
+    std::fs::write(name, b"x").unwrap();
+    let f = board_after_run(
+        json!([{"role": "executor", "status": "pass", "proof": null, "at": "2026-12-14T10:00:00Z"}]),
+    );
+    let res = exec_with(
+        &f,
+        &argv(&["test", "KAK-1", "TC-1", "run", "pass", "--attach", name]),
+        &mut std::io::empty(),
+    );
+    let sent = recorded(&f);
+    std::fs::remove_file(name).unwrap();
+    res.unwrap();
+    let path = sent[0]["files"][0].as_str().unwrap();
+    assert!(
+        std::path::Path::new(path).is_absolute() && path.ends_with(name),
+        "{path}"
+    );
+}
+
+fn tc1_with_files(notes: Value) -> ToolOutput {
+    ToolOutput {
+        is_error: false,
+        text: json!({"test_cases": [{"code": "TC-1", "runs": [], "notes_files": notes,
+            "test_data_files": [], "expected_files": []}]})
+        .to_string(),
+    }
+}
+
+#[test]
+fn test_edit_adds_to_the_files_the_case_has_in_all_three_lists() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b, c) = (
+        attach_file(d.path(), "n.png"),
+        attach_file(d.path(), "d.csv"),
+        attach_file(d.path(), "e.pdf"),
+    );
+    let old = json!({"id": "o1", "name": "old.log", "url": "/uploads/old-o1.log", "size": 3, "type": "text/plain"});
+    let f = board_with_tc1_files(&old);
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "test",
+            "KAK-1",
+            "TC-1",
+            "edit",
+            "--attach",
+            &a,
+            "--data-file",
+            &b,
+            "--expected-file",
+            &c,
+            "--dry-run",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    let line = o.lines.join("\n");
+    for (key, path) in [
+        ("notes_files", &a),
+        ("test_data_files", &b),
+        ("expected_files", &c),
+    ] {
+        assert!(
+            // the line shows the path as JSON does: a Windows path has its backslashes doubled
+            line.contains(key)
+                && line.contains(serde_json::to_string(path).unwrap().trim_matches('"')),
+            "{key}: {line}"
+        );
+    }
+    // the board adds them to what the case has, in one write: only the new paths are sent
+    assert!(line.contains("\"append_files\":true"), "{line}");
+    assert!(!line.contains("/uploads/old-o1.log"), "{line}");
+}
+
+fn board_with_tc1_files(old: &Value) -> Fake {
+    Fake::new(vec![tc1_with_files(json!([old]))])
+}
+
+#[test]
+fn test_edit_fails_when_the_board_kept_fewer_files_than_were_sent() {
+    let d = tempfile::tempdir().unwrap();
+    let a = attach_file(d.path(), "n.png");
+    let old = json!({"id": "o1", "name": "old.log", "url": "/uploads/old-o1.log"});
+    // the case, the write, and a read-back that shows only the old file
+    let f = Fake::new(vec![
+        tc1_with_files(json!([old.clone()])),
+        ToolOutput {
+            is_error: false,
+            text: "ok KAK-1 test_case update t-1".into(),
+        },
+        tc1_with_files(json!([old])),
+    ]);
+    let e = exec_with(
+        &f,
+        &argv(&["test", "KAK-1", "TC-1", "edit", "--attach", &a]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert_eq!(e.exit_code(), 1);
+    assert!(
+        e.to_string()
+            .contains("shows 1 file(s) in notes_files of TC-1 instead of 2"),
+        "{e}"
+    );
+}
+
+#[test]
+fn test_show_lists_the_files_of_every_case_even_a_passing_one() {
+    let f = Fake::new(vec![ToolOutput {
+        is_error: false,
+        text: json!({"test_cases": [{"code": "TC-1", "status": "pass", "title": "t",
+            "notes_files": [{"name": "a.png"}, {"name": "b.log"}], "expected_files": [{"name": "e.pdf"}]}]})
+        .to_string(),
+    }]);
+    let o = exec_with(
+        &f,
+        &argv(&["show", "KAK-1", "--only", "tests"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    let text = o.lines.join("\n");
+    assert!(
+        text.contains("test TC-1 files notes: a.png, b.log | expected: e.pdf"),
+        "{text}"
+    );
+}
+
+#[test]
+fn test_edit_fails_when_another_write_replaced_the_file_just_sent() {
+    let d = tempfile::tempdir().unwrap();
+    let a = attach_file(d.path(), "mine.png");
+    let other = json!({"id": "o1", "name": "theirs.log", "url": "/uploads/theirs-o1.log"});
+    // the list was empty, this edit sent [mine.png], and a parallel edit's write is what the board kept: same length
+    let f = Fake::new(vec![
+        tc1_with_files(json!([])),
+        ToolOutput {
+            is_error: false,
+            text: "ok KAK-1 test_case update t-1".into(),
+        },
+        tc1_with_files(json!([other])),
+    ]);
+    let e = exec_with(
+        &f,
+        &argv(&["test", "KAK-1", "TC-1", "edit", "--attach", &a]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("and not mine.png"), "{e}");
+}

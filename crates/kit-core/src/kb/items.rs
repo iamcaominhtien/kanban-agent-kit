@@ -111,6 +111,9 @@ const FLAGS: &[&str] = &[
     cli::STATUS,
     "notes",
     cli::TITLE,
+    "attach",
+    "data-file",
+    "expected-file",
 ];
 
 /// Where the items of a ticket are, as the board gives them.
@@ -711,6 +714,7 @@ fn stored_run(
     role: &str,
     st: &str,
     proof: Option<&str>,
+    with_files: bool,
 ) -> Result<String> {
     let check =
         format!("check it with `kb show {k} --only tests --full` before you record it again");
@@ -745,6 +749,8 @@ fn stored_run(
         .and_then(Value::as_str)
         == Some(st)
         && match proof {
+            // the board writes a link to each attached file after the proof
+            Some(p) if with_files => kept.is_some_and(|k| k.trim().starts_with(p.trim())),
             Some(p) => kept.map(str::trim) == Some(p.trim()),
             None => true,
         };
@@ -773,6 +779,28 @@ fn stored_run(
     ))
 }
 
+/// The files named by every `--NAME F` as absolute paths (a relative one is read from the folder the command runs
+/// in): the board reads them from this computer, so each must exist now. Nothing is sent for a file that is missing.
+fn attach_paths(a: &Args, flag: &str) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for raw in a.all(flag) {
+        if raw.trim().is_empty() {
+            return Err(KitError::User(format!(
+                "--{flag} needs the path of a file (it was empty)"
+            )));
+        }
+        let path = std::path::absolute(raw)
+            .map_err(|e| KitError::User(format!("cannot attach {raw}: {e}")))?;
+        if !path.is_file() {
+            return Err(KitError::User(format!(
+                "cannot attach {raw}: no such file (--{flag} takes the path of a file on this computer)"
+            )));
+        }
+        out.push(path.to_string_lossy().into_owned());
+    }
+    Ok(out)
+}
+
 /// Run a verb (run, rm or edit) on one test case, refusing flags the verb does not use.
 fn test_code(
     cx: &Cx,
@@ -785,7 +813,7 @@ fn test_code(
 ) -> Result<Outcome> {
     // A flag the verb does not use is refused, never dropped (KAK-20: dropped flags lost proofs).
     let takes: &[&str] = match verb {
-        "run" => &["role", "proof", "file", "as", "dry-run", "json"],
+        "run" => &["role", "proof", "file", "attach", "as", "dry-run", "json"],
         "rm" => &["as", "dry-run", "json"],
         "edit" => &[
             cli::TITLE,
@@ -795,6 +823,9 @@ fn test_code(
             "proof",
             cli::STATUS,
             "file",
+            "attach",
+            "data-file",
+            "expected-file",
             "as",
             "dry-run",
             "json",
@@ -806,7 +837,7 @@ fn test_code(
             return Err(KitError::User(format!(
                 "`kb test {k} {code} {verb}` does not take --{f}{}",
                 if verb == "run" {
-                    format!(" (it takes --proof T or --file F, and --role; a result is `run pass|fail`, while `kb test {k} {code} edit` changes the notes and the case text and records no run)")
+                    format!(" (it takes --proof T or --file F, --attach F for evidence files, and --role; a result is `run pass|fail`, while `kb test {k} {code} edit` changes the notes and the case text and records no run)")
                 } else {
                     String::new()
                 }
@@ -814,8 +845,9 @@ fn test_code(
         }
     }
     // The board answers `ok` for a code that does not exist and changes nothing: look first.
+    let mut have: Vec<Value> = Vec::new();
     if matches!(verb, "run" | "edit" | "rm") {
-        let have = items_of(cx, k, Noun::Test)?;
+        have = items_of(cx, k, Noun::Test)?;
         if !have
             .iter()
             .any(|t| t.get("code").and_then(Value::as_str) == Some(code))
@@ -862,6 +894,10 @@ fn test_code(
             if let Some(p) = &proof {
                 m.insert("proof".into(), json!(p));
             }
+            let attached = attach_paths(a, "attach")?;
+            if !attached.is_empty() {
+                m.insert("files".into(), json!(attached));
+            }
             if a.has("dry-run") {
                 return Ok(Outcome::text(format!(
                     "would call ticket_items {}",
@@ -869,7 +905,15 @@ fn test_code(
                 )));
             }
             let mut out = written(&cx.call("ticket_items", Value::Object(m))?);
-            match stored_run(cx, k, code, role, st, proof.as_deref()) {
+            match stored_run(
+                cx,
+                k,
+                code,
+                role,
+                st,
+                proof.as_deref(),
+                !attached.is_empty(),
+            ) {
                 Ok(line) => {
                     out.lines.push(line);
                     Ok(out)
@@ -889,8 +933,41 @@ fn test_code(
             if let Some(t) = a.get(cli::TITLE) {
                 m.insert(fields::TITLE.into(), json!(t));
             }
+            // `append_files`: the board adds the files to the lists the case has, in one write, so two edits at
+            // once lose nothing (sending the whole list back would let the later one overwrite the earlier).
+            let mine = have
+                .iter()
+                .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
+            let mut expect: Vec<(&str, usize, Vec<String>)> = Vec::new();
+            for (flag, key) in [
+                ("attach", "notes_files"),
+                ("data-file", "test_data_files"),
+                ("expected-file", "expected_files"),
+            ] {
+                let files = attach_paths(a, flag)?;
+                if !files.is_empty() {
+                    let had = mine
+                        .and_then(|t| t.get(key))
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len);
+                    let names = files
+                        .iter()
+                        .map(|f| {
+                            std::path::Path::new(f)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    expect.push((key, had + files.len(), names));
+                    m.insert(key.into(), json!(files));
+                }
+            }
+            if !expect.is_empty() {
+                m.insert("append_files".into(), json!(true));
+            }
             if m.len() == 5 {
-                return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected".into()));
+                return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected --attach --data-file --expected-file".into()));
             }
             if a.has("dry-run") {
                 return Ok(Outcome::text(format!(
@@ -898,7 +975,44 @@ fn test_code(
                     Value::Object(m)
                 )));
             }
-            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+            let out = written(&cx.call("ticket_items", Value::Object(m))?);
+            if expect.is_empty() {
+                return Ok(out);
+            }
+            // say what the board kept: a list that is shorter than it was sent lost a file
+            let now = items_of(cx, k, Noun::Test)?;
+            let case = now
+                .iter()
+                .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
+            for (key, want, names) in &expect {
+                let list: Vec<Value> = case
+                    .and_then(|t| t.get(*key))
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                // a file missing from the list shows a write that overwrote this one (two edits at once)
+                let lost: Vec<&String> = names
+                    .iter()
+                    .filter(|n| {
+                        !list
+                            .iter()
+                            .any(|f| f.get("name").and_then(Value::as_str) == Some(n.as_str()))
+                    })
+                    .collect();
+                if list.len() < *want || !lost.is_empty() {
+                    return Err(KitError::Io(format!(
+                        "{}\nthe change was sent, but the board shows {} file(s) in {key} of {code} instead of {want}{}: check it with `kb show {k} --only tests --full`; run the edit again, one at a time",
+                        out.lines.join("\n"),
+                        list.len(),
+                        if lost.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" and not {}", lost.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
+                        }
+                    )));
+                }
+            }
+            Ok(out)
         }
         "rm" => {
             let mut m = base(Noun::Test, k, "delete");

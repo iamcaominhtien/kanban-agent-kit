@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.34.0] - 2026-12-21
+
+### Added
+
+- **kb:** Attach evidence files to a test case ([#50](https://github.com/iamcaominhtien/kanban-agent-kit/pull/50))
+
+  `kanban-kit kb test KEY TC-n run pass --attach shot.png --attach run.log` attaches evidence files to a test case, and `kb test KEY TC-n edit` takes `--attach`, `--data-file` and `--expected-file` (they add to the files the case has); `kb show KEY --only tests` lists them. Needs board 5.9.0 or later.
+
 ## [0.33.1] - 2026-12-21
 
 ### Fixed
