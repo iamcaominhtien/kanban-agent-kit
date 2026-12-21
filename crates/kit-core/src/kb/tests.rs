@@ -1241,7 +1241,9 @@ fn test_edit_adds_to_the_files_the_case_has_in_all_three_lists() {
         ("expected_files", &c),
     ] {
         assert!(
-            line.contains(key) && line.contains(path.as_str()),
+            // the line shows the path as JSON does: a Windows path has its backslashes doubled
+            line.contains(key)
+                && line.contains(serde_json::to_string(path).unwrap().trim_matches('"')),
             "{key}: {line}"
         );
     }
