@@ -104,36 +104,90 @@ pub fn binary_for(harness: crate::paths::Harness) -> PathBuf {
     }
 }
 
-/// Map a Claude model alias to an Antigravity alias when invoking `agy -p`.
-fn agy_model(model: &str) -> &str {
-    match model {
-        "haiku" => "flash_lite",
-        "sonnet" => "flash",
-        "opus" => "pro",
-        other => other,
+/// Pick a valid `agy --model` id from `agy models` output for an alias (`haiku`/`flash_lite`, etc.).
+fn pick_agy_model(alias: &str, models_output: &str) -> Option<String> {
+    let ids: Vec<&str> = models_output
+        .lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|id| !id.is_empty() && id.contains('-'))
+        .collect();
+    if let Some(&exact) = ids.iter().find(|id| id.eq_ignore_ascii_case(alias)) {
+        return Some(exact.to_string());
+    }
+    let find_first = |preds: &[fn(&str) -> bool]| -> Option<String> {
+        for pred in preds {
+            if let Some(&id) = ids.iter().find(|id| pred(&id.to_ascii_lowercase())) {
+                return Some(id.to_string());
+            }
+        }
+        None
+    };
+    match alias {
+        "haiku" | "flash_lite" => find_first(&[
+            |s| s.contains("flash-lite") || s.contains("flash_lite"),
+            |s| s.starts_with("gemini-") && s.ends_with("-low") && !s.contains("carbon"),
+            |s| s.ends_with("-low"),
+        ]),
+        "sonnet" | "flash" => find_first(&[
+            |s| s.contains("flash") && !s.contains("lite"),
+            |s| s.starts_with("gemini-") && s.ends_with("-medium") && !s.contains("carbon"),
+            |s| s.ends_with("-medium"),
+        ]),
+        "opus" | "pro" => find_first(&[
+            |s| s.contains("pro") && !s.contains("orchestrator"),
+            |s| s.starts_with("gemini-") && s.ends_with("-high"),
+            |s| s.ends_with("-high"),
+        ]),
+        other => Some(other.to_string()),
     }
 }
 
-/// The exact argument list for `harness` (`claude -p` or `agy -p`).
+/// Resolve an alias to a model id supported by `binary` via `<binary> models`, or `None` to use default.
+fn resolve_agy_model(binary: &std::path::Path, model: &str) -> Option<String> {
+    let is_alias = matches!(
+        model,
+        "haiku" | "flash_lite" | "sonnet" | "flash" | "opus" | "pro"
+    );
+    if !is_alias {
+        return Some(model.to_string());
+    }
+    let out = Command::new(binary)
+        .arg("models")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    pick_agy_model(model, &String::from_utf8_lossy(&out.stdout))
+}
+
+/// The exact argument list for `harness` (`claude -p` or `agy`), without the `-p=...` prompt on `agy`.
 pub fn args_for(harness: crate::paths::Harness, c: &Call) -> Vec<String> {
     match harness {
         crate::paths::Harness::Claude => args(c),
-        crate::paths::Harness::Antigravity => vec![
-            "-p".into(),
-            "--output-format".into(),
-            "json".into(),
-            "--json-schema".into(),
-            c.schema.to_string(),
-            "--model".into(),
-            agy_model(c.model).into(),
-            "--disable-slash-commands".into(),
-            "--print-timeout".into(),
-            format!("{}s", c.timeout_secs),
-        ],
+        crate::paths::Harness::Antigravity => {
+            let mut v = vec![
+                "--output-format".into(),
+                "json".into(),
+                "--json-schema".into(),
+                c.schema.to_string(),
+                "--disable-slash-commands".into(),
+                "--print-timeout".into(),
+                format!("{}s", c.timeout_secs),
+            ];
+            if let Some(m) = resolve_agy_model(&c.binary, c.model) {
+                v.push("--model".into());
+                v.push(m);
+            }
+            v
+        }
     }
 }
 
-/// Runs one model call using the chosen harness (`claude -p` or `agy -p`).
+/// Runs one model call using the chosen harness (`claude -p` or `agy -p=...`).
 pub fn call_for(harness: crate::paths::Harness, c: &Call) -> Result<Reply, CallError> {
     if harness == crate::paths::Harness::Claude {
         return call(c);
@@ -141,18 +195,14 @@ pub fn call_for(harness: crate::paths::Harness, c: &Call) -> Result<Reply, CallE
     let prompt = format!("{}\n\n---\n\n{}", c.instructions, c.stdin);
     let mut cmd = Command::new(&c.binary);
     cmd.args(args_for(harness, c))
+        .arg(format!("-p={prompt}"))
         .current_dir(neutral_dir())
-        .stdin(Stdio::piped())
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
         .map_err(|e| CallError::Failed(format!("could not start {}: {e}", c.binary.display())))?;
-    let mut stdin = child.stdin.take().expect("piped");
-    let data = prompt.into_bytes();
-    let writer = std::thread::spawn(move || {
-        let _ = stdin.write_all(&data);
-    });
     let drain = |mut r: Box<dyn std::io::Read + Send>| {
         std::thread::spawn(move || {
             let mut kept = Vec::new();
@@ -194,7 +244,6 @@ pub fn call_for(harness: crate::paths::Harness, c: &Call) -> Result<Reply, CallE
         }
         std::thread::sleep(Duration::from_millis(15));
     };
-    let _ = writer.join();
     let (out_bytes, out_over) = out_t.join().unwrap_or_default();
     let (err_bytes, _) = err_t.join().unwrap_or_default();
     let stdout = String::from_utf8_lossy(&out_bytes).into_owned();
@@ -231,7 +280,9 @@ pub fn parse_agy_envelope(text: &str) -> Result<Reply, CallError> {
     }
     let v: Value = serde_json::from_str(text.trim())
         .map_err(|e| CallError::Malformed(format!("not JSON ({e})")))?;
-    if v.get("is_error").and_then(Value::as_bool).unwrap_or(false) {
+    if v.get("is_error").and_then(Value::as_bool).unwrap_or(false)
+        || v.get("status").and_then(Value::as_str) == Some("ERROR")
+    {
         let msg = v
             .get("error")
             .or_else(|| v.get("result"))
@@ -242,7 +293,8 @@ pub fn parse_agy_envelope(text: &str) -> Result<Reply, CallError> {
         ));
     }
     let value = v
-        .get("response")
+        .get("structured_output")
+        .or_else(|| v.get("response"))
         .or_else(|| v.get("output"))
         .or_else(|| v.get("content"))
         .and_then(|x| {
@@ -665,5 +717,55 @@ mod tests {
         let c = g.add(None, 30_000);
         assert!(c > 0.0);
         assert_eq!(g.unknown_costs, 1);
+    }
+
+    #[test]
+    fn antigravity_args_pick_models_dynamically_and_parse_structured_output() {
+        let sample_models = "\
+gemini-4-neon-medium          Gemini Neon (Medium)\n\
+gemini-4-carbon-high          Gemini Carbon (High)\n\
+gemini-4-hydrogen-low         Gemini Hydrogen (Low)\n";
+        assert_eq!(
+            pick_agy_model("flash_lite", sample_models).as_deref(),
+            Some("gemini-4-hydrogen-low")
+        );
+        assert_eq!(
+            pick_agy_model("flash", sample_models).as_deref(),
+            Some("gemini-4-neon-medium")
+        );
+        assert_eq!(
+            pick_agy_model("pro", sample_models).as_deref(),
+            Some("gemini-4-carbon-high")
+        );
+        assert_eq!(pick_agy_model("flash_lite", ""), None);
+
+        let schema = json!({"type": "object", "properties": {"ok": {"type": "boolean"}}});
+        let c = Call {
+            binary: PathBuf::from("/nonexistent/agy"),
+            model: "flash_lite",
+            instructions: "check",
+            schema: &schema,
+            stdin: "{}",
+            max_budget_usd: 0.05,
+            timeout_secs: 25,
+        };
+        let a = args_for(crate::paths::Harness::Antigravity, &c);
+        assert!(!a.iter().any(|x| x == "-p"), "prompt is passed via -p=...");
+        assert!(
+            !a.iter().any(|x| x == "--model"),
+            "unresolved alias omits --model so agy uses its default"
+        );
+
+        // agy returns status=SUCCESS + structured_output even when response has multiple JSON lines
+        let ok = parse_agy_envelope(
+            r#"{"status":"SUCCESS","response":"{\"ok\":false}\n{\"ok\":false}\n","structured_output":{"ok":false,"reason":"finish it"}}"#,
+        )
+        .unwrap();
+        assert_eq!(ok.value["ok"], json!(false));
+        assert_eq!(ok.value["reason"], json!("finish it"));
+
+        // agy returns status=ERROR on model/invocation failure
+        let err = parse_agy_envelope(r#"{"status":"ERROR","error":"bad model"}"#).unwrap_err();
+        assert!(matches!(err, CallError::Failed(m) if m == "bad model"));
     }
 }
