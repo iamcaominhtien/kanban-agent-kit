@@ -88,6 +88,10 @@ pub const EMBEDDED: &[Embedded] = &[
                 include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/SKILL.md"),
             ),
             (
+                "skills/kk-advisor/SKILL.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-advisor/SKILL.md"),
+            ),
+            (
                 "rules/kk-delegation.md",
                 include_str!("../../../bundles/lean-agents/files/rules/kk-delegation.md"),
             ),

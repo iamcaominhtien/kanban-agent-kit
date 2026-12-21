@@ -82,9 +82,9 @@ kanban-kit doctor                                    # check the kit's own recor
 
 **Keep big runs out of the main context**
 
-- `lean-agents`: five subagents, six skills and a rule, so work that floods the context runs in a clean one.
+- `lean-agents`: five subagents, seven skills and a rule, so work that floods the context runs in a clean one.
   - Subagents: a test runner, a test writer, a test executor, an adviser, an explorer.
-  - Skills: `kk-ship`, `kk-delegate`, `kk-verify`, `kk-no-slop`, `kk-breakdown`, `kk-idea`.
+  - Skills: `kk-ship`, `kk-delegate`, `kk-verify`, `kk-no-slop`, `kk-breakdown`, `kk-idea`, `kk-advisor`.
   - Whether it saves tokens is not measured: [docs/research/10-lean-agents-trials.md](docs/research/10-lean-agents-trials.md).
 - `limit-agents`: hooks that cap parallel subagents per session and per model (`kanban-kit limits`). They never block your work because of their own error.
 
