@@ -1110,3 +1110,129 @@ fn canvas_design_system_read_write_and_stream_anchors() {
         ]
     );
 }
+
+fn attach_file(dir: &std::path::Path, name: &str) -> String {
+    let p = dir.join(name);
+    std::fs::write(&p, b"evidence").unwrap();
+    p.to_string_lossy().into_owned()
+}
+
+#[test]
+fn test_run_sends_each_attach_as_an_absolute_path_in_files() {
+    let d = tempfile::tempdir().unwrap();
+    let (shot, log) = (
+        attach_file(d.path(), "a.png"),
+        attach_file(d.path(), "b.log"),
+    );
+    let f = board_after_run(json!([
+        {"role": "tester", "status": "pass", "proof": "seen\n![a.png](/uploads/x)", "at": "2026-12-14T10:00:00Z"}
+    ]));
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "test", "KAK-1", "TC-1", "run", "pass", "--proof", "seen", "--role", "tester",
+            "--attach", &shot, "--attach", &log,
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    let r = recorded(&f);
+    assert_eq!(r[0]["files"], json!([shot, log]));
+    assert_eq!(r[0]["proof"], "seen");
+    // the board added a link after the proof: that is what it was asked to do, not a lost proof
+    assert!(
+        o.lines
+            .iter()
+            .any(|l| l.starts_with("board has: TC-1 tester pass")),
+        "{:?}",
+        o.lines
+    );
+}
+
+#[test]
+fn test_run_resolves_a_relative_attach_and_refuses_a_missing_file_before_sending() {
+    let f = board_with_tc1();
+    let e = exec_with(
+        &f,
+        &argv(&[
+            "test",
+            "KAK-1",
+            "TC-1",
+            "run",
+            "pass",
+            "--attach",
+            "no-such-file-kbm43.png",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("cannot attach no-such-file-kbm43.png: no such file"),
+        "{e}"
+    );
+    assert!(
+        recorded(&f).is_empty(),
+        "nothing is sent for a missing file"
+    );
+
+    // a relative path that exists is sent as an absolute one
+    let name = "kbm43-relative-attach.txt";
+    std::fs::write(name, b"x").unwrap();
+    let f = board_after_run(
+        json!([{"role": "executor", "status": "pass", "proof": null, "at": "2026-12-14T10:00:00Z"}]),
+    );
+    let res = exec_with(
+        &f,
+        &argv(&["test", "KAK-1", "TC-1", "run", "pass", "--attach", name]),
+        &mut std::io::empty(),
+    );
+    let sent = recorded(&f);
+    std::fs::remove_file(name).unwrap();
+    res.unwrap();
+    let path = sent[0]["files"][0].as_str().unwrap();
+    assert!(
+        std::path::Path::new(path).is_absolute() && path.ends_with(name),
+        "{path}"
+    );
+}
+
+#[test]
+fn test_edit_sends_the_three_file_lists_and_dry_run_shows_them() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b, c) = (
+        attach_file(d.path(), "n.png"),
+        attach_file(d.path(), "d.csv"),
+        attach_file(d.path(), "e.pdf"),
+    );
+    let f = board_with_tc1();
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "test",
+            "KAK-1",
+            "TC-1",
+            "edit",
+            "--attach",
+            &a,
+            "--data-file",
+            &b,
+            "--expected-file",
+            &c,
+            "--dry-run",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    let line = o.lines.join("\n");
+    for (key, path) in [
+        ("notes_files", &a),
+        ("test_data_files", &b),
+        ("expected_files", &c),
+    ] {
+        assert!(
+            line.contains(key) && line.contains(path.as_str()),
+            "{key}: {line}"
+        );
+    }
+}

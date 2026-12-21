@@ -111,6 +111,9 @@ const FLAGS: &[&str] = &[
     cli::STATUS,
     "notes",
     cli::TITLE,
+    "attach",
+    "data-file",
+    "expected-file",
 ];
 
 /// Where the items of a ticket are, as the board gives them.
@@ -711,6 +714,7 @@ fn stored_run(
     role: &str,
     st: &str,
     proof: Option<&str>,
+    with_files: bool,
 ) -> Result<String> {
     let check =
         format!("check it with `kb show {k} --only tests --full` before you record it again");
@@ -745,6 +749,8 @@ fn stored_run(
         .and_then(Value::as_str)
         == Some(st)
         && match proof {
+            // the board writes a link to each attached file after the proof
+            Some(p) if with_files => kept.is_some_and(|k| k.trim().starts_with(p.trim())),
             Some(p) => kept.map(str::trim) == Some(p.trim()),
             None => true,
         };
@@ -773,6 +779,28 @@ fn stored_run(
     ))
 }
 
+/// The files named by every `--NAME F` as absolute paths (a relative one is read from the folder the command runs
+/// in): the board reads them from this computer, so each must exist now. Nothing is sent for a file that is missing.
+fn attach_paths(a: &Args, flag: &str) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for raw in a.all(flag) {
+        if raw.trim().is_empty() {
+            return Err(KitError::User(format!(
+                "--{flag} needs the path of a file (it was empty)"
+            )));
+        }
+        let path = std::path::absolute(raw)
+            .map_err(|e| KitError::User(format!("cannot attach {raw}: {e}")))?;
+        if !path.is_file() {
+            return Err(KitError::User(format!(
+                "cannot attach {raw}: no such file (--{flag} takes the path of a file on this computer)"
+            )));
+        }
+        out.push(path.to_string_lossy().into_owned());
+    }
+    Ok(out)
+}
+
 /// Run a verb (run, rm or edit) on one test case, refusing flags the verb does not use.
 fn test_code(
     cx: &Cx,
@@ -785,7 +813,7 @@ fn test_code(
 ) -> Result<Outcome> {
     // A flag the verb does not use is refused, never dropped (KAK-20: dropped flags lost proofs).
     let takes: &[&str] = match verb {
-        "run" => &["role", "proof", "file", "as", "dry-run", "json"],
+        "run" => &["role", "proof", "file", "attach", "as", "dry-run", "json"],
         "rm" => &["as", "dry-run", "json"],
         "edit" => &[
             cli::TITLE,
@@ -795,6 +823,9 @@ fn test_code(
             "proof",
             cli::STATUS,
             "file",
+            "attach",
+            "data-file",
+            "expected-file",
             "as",
             "dry-run",
             "json",
@@ -806,7 +837,7 @@ fn test_code(
             return Err(KitError::User(format!(
                 "`kb test {k} {code} {verb}` does not take --{f}{}",
                 if verb == "run" {
-                    format!(" (it takes --proof T or --file F, and --role; a result is `run pass|fail`, while `kb test {k} {code} edit` changes the notes and the case text and records no run)")
+                    format!(" (it takes --proof T or --file F, --attach F for evidence files, and --role; a result is `run pass|fail`, while `kb test {k} {code} edit` changes the notes and the case text and records no run)")
                 } else {
                     String::new()
                 }
@@ -862,6 +893,10 @@ fn test_code(
             if let Some(p) = &proof {
                 m.insert("proof".into(), json!(p));
             }
+            let attached = attach_paths(a, "attach")?;
+            if !attached.is_empty() {
+                m.insert("files".into(), json!(attached));
+            }
             if a.has("dry-run") {
                 return Ok(Outcome::text(format!(
                     "would call ticket_items {}",
@@ -869,7 +904,15 @@ fn test_code(
                 )));
             }
             let mut out = written(&cx.call("ticket_items", Value::Object(m))?);
-            match stored_run(cx, k, code, role, st, proof.as_deref()) {
+            match stored_run(
+                cx,
+                k,
+                code,
+                role,
+                st,
+                proof.as_deref(),
+                !attached.is_empty(),
+            ) {
                 Ok(line) => {
                     out.lines.push(line);
                     Ok(out)
@@ -889,8 +932,18 @@ fn test_code(
             if let Some(t) = a.get(cli::TITLE) {
                 m.insert(fields::TITLE.into(), json!(t));
             }
+            for (flag, key) in [
+                ("attach", "notes_files"),
+                ("data-file", "test_data_files"),
+                ("expected-file", "expected_files"),
+            ] {
+                let files = attach_paths(a, flag)?;
+                if !files.is_empty() {
+                    m.insert(key.into(), json!(files));
+                }
+            }
             if m.len() == 5 {
-                return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected".into()));
+                return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected --attach --data-file --expected-file".into()));
             }
             if a.has("dry-run") {
                 return Ok(Outcome::text(format!(
