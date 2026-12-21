@@ -245,7 +245,11 @@ fn a_relative_message_file_is_read_from_the_folder_of_cd_and_git_dash_c() {
     let trailer = ["a Co-Authored-By trailer"];
     assert_eq!(findings("cd sub && git commit -F m.txt", cwd), trailer);
     assert_eq!(findings("git -C sub commit -F m.txt", cwd), trailer);
-    let abs = format!("git commit -F {}/sub/m.txt", d.path().display());
+    // single quotes keep the backslashes of a Windows path
+    let abs = format!(
+        "git commit -F '{}'",
+        d.path().join("sub").join("m.txt").display()
+    );
     assert_eq!(findings(&abs, cwd), trailer);
     // the clean file in the session folder is not mistaken for the one in sub
     assert!(findings("git commit -F m.txt", cwd).is_empty());
