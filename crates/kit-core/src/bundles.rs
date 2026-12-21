@@ -137,6 +137,10 @@ pub const EMBEDDED: &[Embedded] = &[
             include_str!("../../../bundles/test-scope/files/rules/test-scope.md"),
         )],
     },
+    Embedded {
+        json: include_str!("../../../bundles/no-attribution/bundle.json"),
+        files: &[],
+    },
 ];
 
 /// Environment variable that names a folder of extra bundles (for development and tests).

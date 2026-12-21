@@ -1,0 +1,8 @@
+{
+  "name": "no-attribution",
+  "version": "1.0.0",
+  "description": "Stops Claude from signing a commit or crediting itself: a git commit or gh pr create, edit or merge command with a Co-Authored-By or Signed-off-by line, a \"Generated with Claude Code\" line, or -S, --gpg-sign or -s is refused before it runs, and Claude is told to remove it. Claude Code only. In every project. Off by default",
+  "hooks": [
+    {"event": "PreToolUse", "matcher": "Bash", "args": "hook no-attribution || true", "timeout": 5}
+  ]
+}
