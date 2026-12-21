@@ -4,6 +4,15 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.32.0] - 2026-12-21
+
+### Added
+
+- **agents:** Add the kk-advisor skill and the no-attribution hook ([#47](https://github.com/iamcaominhtien/kanban-agent-kit/pull/47))
+
+  - **agents:** new `kk-advisor` skill in `lean-agents`. Ask for an advisor, a review, a second opinion or a discussion and Claude works out what to hand over from the conversation, then starts the `kk-advisor` agent (Opus, medium effort). Run `kanban-kit install lean-agents` again to get it.
+  - **hooks:** new `no-attribution` bundle (`kanban-kit install no-attribution --scope user`). A `git commit` or `gh pr` command that signs the commit or adds a `Co-Authored-By`, `Signed-off-by` or "Generated with Claude Code" line is refused before it runs, and Claude is told what to remove. Off by default; Claude Code only.
+
 ## [0.31.0] - 2026-12-21
 
 ### Added

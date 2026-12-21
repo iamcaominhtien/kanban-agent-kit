@@ -82,9 +82,9 @@ kanban-kit doctor                                    # check the kit's own recor
 
 **Keep big runs out of the main context**
 
-- `lean-agents`: five subagents, six skills and a rule, so work that floods the context runs in a clean one.
+- `lean-agents`: five subagents, seven skills and a rule, so work that floods the context runs in a clean one.
   - Subagents: a test runner, a test writer, a test executor, an adviser, an explorer.
-  - Skills: `kk-ship`, `kk-delegate`, `kk-verify`, `kk-no-slop`, `kk-breakdown`, `kk-idea`.
+  - Skills: `kk-ship`, `kk-delegate`, `kk-verify`, `kk-no-slop`, `kk-breakdown`, `kk-idea`, `kk-advisor`.
   - Whether it saves tokens is not measured: [docs/research/10-lean-agents-trials.md](docs/research/10-lean-agents-trials.md).
 - `limit-agents`: hooks that cap parallel subagents per session and per model (`kanban-kit limits`). They never block your work because of their own error.
 
@@ -108,6 +108,10 @@ kanban-kit doctor                                    # check the kit's own recor
   - Questions about saving, deleting or spending are let through.
   - In a small test of version 1.0.0 it caught 3 of 9 such endings and let 4 of 4 normal endings through.
   - It adds one model call and up to 30 seconds per reply, runs in every session at user scope (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
+- `no-attribution`: a `PreToolUse` hook on `Bash` that stops Claude from signing a commit or crediting itself.
+  - A `git commit`, `gh pr create|edit|merge` or `gh api .../pulls|issues...` command is refused before it runs, and Claude is told what to remove, when it has a `Co-Authored-By` or `Signed-off-by` line, a "Generated with Claude Code" line, or `-S`, `--gpg-sign`, `-s`, `--signoff`. It also reads the file named by `-F`, `--body-file` or `body=@file`.
+  - Text that only talks about these (`grep Co-Authored-By`, a PR note that says "the hook refuses a Co-Authored-By: trailer") is let through: only a line that starts with the trailer, or is the "Generated with" line, counts.
+  - It reads the command text, not a shell: a message built in a script, an alias or a variable is not seen, nor is `git merge`, `git tag` or `gh pr comment`. Needs the `kanban-kit` binary; Claude Code only.
 
 **Fewer test runs**
 

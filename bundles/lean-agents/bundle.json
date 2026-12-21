@@ -1,7 +1,7 @@
 {
   "name": "lean-agents",
-  "version": "2.9.2",
-  "description": "Subagents and skills for work that floods the main context: test and build runs on a cheap model, an Opus adviser with the review views in its prompt, a test writer and a separate test executor, a wide-search agent, a short rule on when to delegate, and skills to ship a ticket, delegate, verify, write for a reader, develop an idea and break a ready ticket into pieces",
+  "version": "2.10.0",
+  "description": "Subagents and skills for work that floods the main context: test runs on a cheap model, an Opus adviser, a test writer and executor, a search agent, a delegation rule, and skills to ship, delegate, call the advisor, verify, write for a reader, develop an idea and break a ticket down",
   "files": [
     {
       "dest": "agents",
@@ -46,6 +46,10 @@
     {
       "dest": "skills",
       "path": "kk-breakdown/SKILL.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-advisor/SKILL.md"
     },
     {
       "dest": "rules",

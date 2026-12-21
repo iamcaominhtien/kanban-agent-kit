@@ -47,13 +47,14 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/skills").join(n).join("SKILL.md")
 }
 
-const SKILLS: [&str; 6] = [
+const SKILLS: [&str; 7] = [
     "kk-no-slop",
     "kk-delegate",
     "kk-verify",
     "kk-ship",
     "kk-idea",
     "kk-breakdown",
+    "kk-advisor",
 ];
 
 #[test]
@@ -1178,7 +1179,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0) is the only other addition
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0) and the kk-advisor skill (2.10.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1196,7 +1197,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 12, "{files:?}");
+    assert_eq!(files.len(), 13, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -1579,6 +1580,89 @@ fn kk_idea_description_says_when_to_use_it_and_when_not() {
     assert!(d.contains("idea"), "{d}");
     assert!(d.contains("not for"), "{d}");
     assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
+}
+
+// ---- kk-advisor skill: call the advisor agent from what the conversation holds ----
+
+fn advisor_skill_text(sb: &Sb) -> String {
+    sb.read(&skill_file(sb, "kk-advisor"))
+}
+
+#[test]
+fn the_kk_advisor_skill_ships_from_2_10_0_and_matches_its_source_file() {
+    let b: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    let v: Vec<u32> = b["version"]
+        .as_str()
+        .unwrap()
+        .split('.')
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(v >= vec![2, 10, 0], "{v:?}");
+    assert!(
+        b["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["dest"] == "skills" && f["path"] == "kk-advisor/SKILL.md"),
+        "bundle.json does not list kk-advisor/SKILL.md"
+    );
+    let sb = sb();
+    assert_eq!(
+        advisor_skill_text(&sb),
+        include_str!("../../../bundles/lean-agents/files/skills/kk-advisor/SKILL.md")
+    );
+}
+
+/// The skill starts the agent on the model and effort the agent file sets; if one side changes,
+/// the other must follow, or the skill says one thing and the spawn does another.
+#[test]
+fn the_kk_advisor_skill_spawns_the_agent_with_the_model_and_effort_its_file_sets() {
+    let sb = sb();
+    let skill = advisor_skill_text(&sb);
+    let agent = head(&sb, "kk-advisor");
+    let field = |name: &str| {
+        agent
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{name}: ")))
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    let (model, effort) = (field("model"), field("effort"));
+    assert!(
+        skill.contains(&format!(
+            "`subagent_type: kk-advisor`, `model: {model}`, `effort: {effort}`"
+        )),
+        "the skill's spawn line does not match the agent file ({model}, {effort})"
+    );
+}
+
+#[test]
+fn the_kk_advisor_skill_names_only_agents_and_skills_the_kit_installs() {
+    let sb = sb();
+    let t = advisor_skill_text(&sb);
+    let mut seen = std::collections::BTreeSet::new();
+    for w in t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+        let w = w.trim_end_matches('-');
+        if w.starts_with("kk-") && w.len() > 3 {
+            assert!(
+                agent_file(&sb, w).exists() || skill_file(&sb, w).exists(),
+                "kk-advisor names {w}, which the bundle does not install"
+            );
+            seen.insert(w.to_string());
+        }
+    }
+    // the brief rules live in kk-delegate; the work it does not take goes to the other agents
+    for n in [
+        "kk-delegate",
+        "kk-verify",
+        "kk-test-runner",
+        "kk-explorer",
+        "kk-ship",
+    ] {
+        assert!(seen.contains(n), "{seen:?} lacks {n}");
+    }
 }
 
 // ---- kk-breakdown: break a ready ticket into pieces, then ship (KAK-21) ----

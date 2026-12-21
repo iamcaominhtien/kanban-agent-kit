@@ -3,6 +3,7 @@
 pub mod agentcfg;
 pub mod agents;
 pub mod antigravity;
+pub mod attribution;
 pub mod bundles;
 pub mod changes;
 pub mod context;

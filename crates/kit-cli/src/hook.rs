@@ -70,6 +70,9 @@ pub fn run() -> ! {
         if is_agy && hook_name == "end-check" {
             return kit_core::antigravity::handle_end_check(&input);
         }
+        if hook_name == "no-attribution" {
+            return kit_core::attribution::handle(&input);
+        }
         let ctx = HookCtx::from_process()?;
         if is_agy {
             handle_antigravity(&ctx, &input)
