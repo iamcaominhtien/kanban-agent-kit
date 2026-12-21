@@ -14,6 +14,7 @@ mod meta;
 mod misc;
 mod more;
 pub mod render;
+mod stream;
 mod tickets;
 mod usage;
 pub mod words;
@@ -151,6 +152,7 @@ const COMMANDS: &[&str] = &[
     "member",
     "branch",
     "wait",
+    "stream",
     "workspace",
     "docs",
     "search",
@@ -240,6 +242,7 @@ pub fn exec(cx: &ctx::Cx, argv: &[String], stdin: &mut dyn Read) -> Result<Outco
         "member" => misc::member(cx, &a),
         "branch" => misc::branch(cx, &a),
         "wait" => misc::wait(cx, &a),
+        "stream" => stream::run(cx, &a),
         "workspace" => misc::workspace(cx, &a),
         "docs" => docs::tree(cx, &a),
         "search" => docs::search(cx, &a),
@@ -271,13 +274,13 @@ pub fn exec(cx: &ctx::Cx, argv: &[String], stdin: &mut dyn Read) -> Result<Outco
 /// `--timeout SECONDS` (or `--timeout=SECONDS`) is for every command: it is taken out of the words
 /// before the command sees them.
 fn take_timeout(argv: &[String]) -> Result<(Vec<String>, Option<u64>)> {
-    // `wait` has its own --timeout (how long the board waits for news): leave it alone.
-    if argv
-        .iter()
-        .find(|w| !w.starts_with("--"))
-        .map(String::as_str)
-        == Some("wait")
-    {
+    // `wait` and `stream` have their own --timeout (0 = wait forever on stream): leave it alone.
+    if matches!(
+        argv.iter()
+            .find(|w| !w.starts_with("--"))
+            .map(String::as_str),
+        Some("wait" | "stream")
+    ) {
         return Ok((argv.to_vec(), None));
     }
     let mut out = Vec::new();

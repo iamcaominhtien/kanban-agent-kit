@@ -4,10 +4,15 @@ use crate::error::Result;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
+/// One recorded REST request: `(method, path, body, timeout)`.
+type RestCall = (String, String, Option<Value>, Option<std::time::Duration>);
+
 /// A board that records what it was asked and answers from a list.
 pub struct Fake {
     pub calls: Mutex<Vec<(String, Value)>>,
     pub answers: Mutex<Vec<ToolOutput>>,
+    pub rest_calls: Mutex<Vec<RestCall>>,
+    pub rest_answers: Mutex<Vec<Value>>,
     pub tools: Value,
 }
 
@@ -16,6 +21,18 @@ impl Fake {
         Fake {
             calls: Mutex::new(vec![]),
             answers: Mutex::new(answers),
+            rest_calls: Mutex::new(vec![]),
+            rest_answers: Mutex::new(vec![]),
+            tools: json!({"tools": []}),
+        }
+    }
+
+    pub fn with_rest(rest_answers: Vec<Value>) -> Fake {
+        Fake {
+            calls: Mutex::new(vec![]),
+            answers: Mutex::new(vec![]),
+            rest_calls: Mutex::new(vec![]),
+            rest_answers: Mutex::new(rest_answers),
             tools: json!({"tools": []}),
         }
     }
@@ -39,6 +56,22 @@ impl Transport for Fake {
     }
     fn rpc(&self, _m: &str, _p: Value) -> Result<Value> {
         Ok(self.tools.clone())
+    }
+    fn rest(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<Value> {
+        self.rest_calls.lock().unwrap().push((
+            method.to_string(),
+            path.to_string(),
+            body.cloned(),
+            timeout,
+        ));
+        let mut a = self.rest_answers.lock().unwrap();
+        Ok(if a.is_empty() { json!({}) } else { a.remove(0) })
     }
     fn describe(&self) -> String {
         "fake".into()
@@ -506,4 +539,302 @@ fn test_run_whose_read_back_fails_says_the_run_was_recorded() {
         "{m}"
     );
     assert!(m.contains("kb show KAK-1 --only tests --full"), "{m}");
+}
+
+#[test]
+fn stream_lifecycle_calls_the_right_rest_endpoints_and_formats_output() {
+    let f = Fake::with_rest(vec![
+        json!({
+            "subscriber": {"id": "cs_abc123", "agent_name": "Antigravity"},
+            "stream": {"mode": "batch"}
+        }),
+        json!({
+            "mode": "batch",
+            "pending_count": 2,
+            "subscribers": [
+                {"id": "cs_abc123", "agent_name": "Antigravity", "status": "listening", "queued_count": 0, "active_thread_ids": []}
+            ]
+        }),
+        json!({
+            "events": [
+                {"thread_id": "ct_1", "author": "Tien", "body": "fix button", "board_id": "b_1", "is_reply": false}
+            ],
+            "timed_out": false,
+            "disconnected": false,
+            "mode": "batch"
+        }),
+        json!({
+            "events": [],
+            "timed_out": false,
+            "disconnected": true,
+            "disconnect_reason": "user_disconnected",
+            "do_not_reconnect": true,
+            "message": "Disconnected by user in the UI.",
+            "mode": "batch"
+        }),
+        json!({"mode": "realtime", "pending_count": 0}),
+        json!({"delivered": 2, "subscribers": 1}),
+        json!({"id": "cs_abc123", "status": "working"}),
+        json!({"removed": true}),
+    ]);
+
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "stream",
+            "subscribe",
+            "canvas",
+            "cv_1",
+            "--as",
+            "Antigravity",
+            "--session",
+            "s-1",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(o.value.as_deref(), Some("cs_abc123"));
+    assert!(o.lines[0].contains("ok stream subscribed cs_abc123 Antigravity (batch)"));
+
+    let o = exec_with(
+        &f,
+        &argv(&["stream", "status", "canvas", "cv_1"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert!(o.lines[0].contains("canvas cv_1: mode=batch, pending=2, subscribers=1"));
+    assert!(o.lines[1].contains("cs_abc123 Antigravity [listening]"));
+
+    let o = exec_with(
+        &f,
+        &argv(&["stream", "wait", "canvas", "cv_1", "cs_abc123"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(o.lines, vec!["ct_1 [new] Tien board=b_1: fix button"]);
+
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "stream",
+            "wait",
+            "canvas",
+            "cv_1",
+            "cs_abc123",
+            "--timeout",
+            "30",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert!(o.lines[0].contains("disconnected (user_disconnected, do_not_reconnect)"));
+
+    let o = exec_with(
+        &f,
+        &argv(&["stream", "mode", "canvas", "cv_1", "realtime"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(o.lines, vec!["ok stream mode realtime (pending 0)"]);
+
+    let o = exec_with(
+        &f,
+        &argv(&["stream", "flush", "canvas", "cv_1", "--sub", "cs_abc123"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(
+        o.lines,
+        vec!["ok stream flushed 2 comments to 1 subscribers"]
+    );
+
+    let o = exec_with(
+        &f,
+        &argv(&["stream", "state", "canvas", "cv_1", "cs_abc123", "working"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(o.lines, vec!["ok stream cs_abc123 working"]);
+
+    let o = exec_with(
+        &f,
+        &argv(&["stream", "unsubscribe", "canvas", "cv_1", "cs_abc123"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(o.lines, vec!["ok stream unsubscribed cs_abc123"]);
+
+    let calls = f.rest_calls.lock().unwrap();
+    assert_eq!(calls[0].0, "POST");
+    assert_eq!(calls[0].1, "/comment-streams/canvas/cv_1/subscribe");
+    assert_eq!(
+        calls[0].2,
+        Some(json!({"agent_name": "Antigravity", "session_id": "s-1"}))
+    );
+    // default wait uses timeout=0 and Duration::ZERO (wait forever)
+    assert_eq!(
+        calls[2].1,
+        "/comment-streams/canvas/cv_1/subscribers/cs_abc123/wait?timeout=0"
+    );
+    assert_eq!(calls[2].3, Some(std::time::Duration::ZERO));
+    // bounded wait adds 15s socket slack
+    assert_eq!(
+        calls[3].1,
+        "/comment-streams/canvas/cv_1/subscribers/cs_abc123/wait?timeout=30"
+    );
+    assert_eq!(calls[3].3, Some(std::time::Duration::from_secs(45)));
+    assert_eq!(calls[7].0, "DELETE");
+    assert_eq!(
+        calls[7].1,
+        "/comment-streams/canvas/cv_1/subscribers/cs_abc123"
+    );
+}
+
+#[test]
+fn stream_validation_errors_and_take_timeout_passthrough() {
+    let f = Fake::new(vec![]);
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&["stream", "status", "ticket", "KAK-1"]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&["stream", "mode", "canvas", "cv_1", "fast"]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&["stream", "state", "canvas", "cv_1", "cs_1", "idle"]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&[
+                "stream",
+                "wait",
+                "canvas",
+                "cv_1",
+                "cs_1",
+                "--timeout",
+                "9999"
+            ]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    // take_timeout leaves --timeout 0 alone for `stream`
+    let (kept, t) = take_timeout(&argv(&[
+        "stream",
+        "wait",
+        "canvas",
+        "cv_1",
+        "cs_1",
+        "--timeout",
+        "0",
+    ]))
+    .unwrap();
+    assert_eq!(t, None);
+    assert!(kept.contains(&"0".to_string()));
+}
+
+#[test]
+fn canvases_all_and_ai_author_on_canvas_and_doc_replies() {
+    let f = Fake::new(vec![
+        ToolOutput {
+            is_error: false,
+            text: "[]".into(),
+        },
+        ToolOutput {
+            is_error: false,
+            text: "{\"id\":\"ct_1\"}".into(),
+        },
+        ToolOutput {
+            is_error: false,
+            text: "{\"id\":\"t_1\"}".into(),
+        },
+    ]);
+    exec_with(&f, &argv(&["canvases", "--all"]), &mut std::io::empty()).unwrap();
+    // canvases --all with a project is refused
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&["canvases", "TST", "--all"]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    exec_with(
+        &f,
+        &argv(&[
+            "canvas",
+            "comment",
+            "cv_1",
+            "Fixed spacing",
+            "--thread",
+            "ct_1",
+            "--as",
+            "Antigravity",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    exec_with(
+        &f,
+        &argv(&[
+            "doc",
+            "reply",
+            "t_1",
+            "Updated section",
+            "--as",
+            "Antigravity",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+
+    let calls = f.calls.lock().unwrap();
+    assert_eq!(calls[0].0, "docs_read");
+    assert_eq!(calls[0].1, json!({"action": "canvases"}));
+    assert_eq!(calls[1].0, "docs_write");
+    assert_eq!(
+        calls[1].1,
+        json!({
+            "action": "canvas_comment",
+            "canvas_id": "cv_1",
+            "body": "Fixed spacing",
+            "thread_id": "ct_1",
+            "author": "Antigravity"
+        })
+    );
+    assert_eq!(calls[2].0, "docs_write");
+    assert_eq!(
+        calls[2].1,
+        json!({
+            "action": "reply",
+            "thread_id": "t_1",
+            "body": "Updated section",
+            "author": "Antigravity"
+        })
+    );
 }

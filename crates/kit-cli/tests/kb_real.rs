@@ -1935,6 +1935,88 @@ fn r5_the_examples_in_the_usage_help_run() {
     b.ok(&["knowledge", "search", "login", "--project", "TST"]);
 }
 
+#[test]
+fn stream_lifecycle_and_canvases_all_when_supported() {
+    let b = iso!();
+    let (code, sub_out, err) = b.kb(&[
+        "stream",
+        "subscribe",
+        "canvas",
+        "cv_smoke",
+        "--as",
+        "Antigravity",
+    ]);
+    if code != 0 && (err.contains("HTTP 404") || err.contains("HTTP 403")) {
+        // Older kanban-server (< 5.7.0) without exempted /comment-streams routes.
+        return;
+    }
+    assert_eq!(code, 0, "{err}");
+    let sub_id = sub_out
+        .split_whitespace()
+        .nth(3)
+        .expect("subscriber id in output")
+        .to_string();
+    let st = b.ok(&["stream", "status", "canvas", "cv_smoke"]);
+    assert!(st.contains(&sub_id) && st.contains("Antigravity"), "{st}");
+    assert!(b
+        .ok(&["stream", "mode", "canvas", "cv_smoke", "realtime"])
+        .contains("mode realtime"));
+    assert!(b
+        .ok(&["stream", "state", "canvas", "cv_smoke", &sub_id, "working"])
+        .contains("working"));
+    assert!(b
+        .ok(&["stream", "flush", "canvas", "cv_smoke"])
+        .contains("flushed"));
+    assert!(b
+        .ok(&[
+            "stream",
+            "wait",
+            "canvas",
+            "cv_smoke",
+            &sub_id,
+            "--timeout",
+            "1",
+        ])
+        .contains("timed out"));
+    assert!(b
+        .ok(&["stream", "unsubscribe", "canvas", "cv_smoke", &sub_id])
+        .contains("unsubscribed"));
+    let (c_all, _, err_all) = b.kb(&["canvases", "--all"]);
+    assert_eq!(c_all, 0, "{err_all}");
+    // Verify --as author on doc reply against the isolated board.
+    setup(&b);
+    let page = b.ok(&[
+        "doc",
+        "new",
+        "TST",
+        "Stream Doc",
+        "--text",
+        "## Intro\n\nhi\n",
+    ]);
+    let page_id = page.split_whitespace().nth(3).expect("page id").to_string();
+    let comment = b.ok(&["doc", "comment", &page_id, "--text", "please check"]);
+    let thread_id = comment
+        .split_whitespace()
+        .nth(3)
+        .expect("thread id")
+        .to_string();
+    let reply = b.ok(&[
+        "doc",
+        "reply",
+        &thread_id,
+        "--text",
+        "checked",
+        "--as",
+        "Antigravity",
+    ]);
+    assert!(reply.starts_with("ok doc replied"), "{reply}");
+    let comments = b.ok(&["doc", "comments", &page_id]);
+    assert!(
+        comments.contains("Antigravity") && comments.contains("checked"),
+        "{comments}"
+    );
+}
+
 /// What a child process needs from the system when its environment is cleared (Windows needs
 /// SystemRoot even to open a socket).
 fn os_env() -> Vec<(String, String)> {

@@ -247,6 +247,7 @@ const TABLE: &[C] = &[
             p("thread", "thread_id", Str, false),
             p("frame", "board_id", Str, false),
             p("at", "at", Str, false),
+            p("as", "author", Str, false),
         ],
         yes: false,
         who: false,
@@ -624,6 +625,9 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
     if c.yes {
         known.push("yes");
     }
+    if c.words == "canvases" {
+        known.push("all");
+    }
     if c.who {
         known.push("no-post");
     }
@@ -639,6 +643,11 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
             "too many words; usage: {} (put text with spaces in quotes)",
             usage(c)
         )));
+    }
+    if c.words == "canvases" && a.has("all") && (a.pos.get(skip).is_some() || a.has("project")) {
+        return Err(KitError::User(
+            "canvases --all lists every project: leave PROJECT and --project out".into(),
+        ));
     }
     let mut m = Map::new();
     let mut stdin_used = false;
@@ -712,7 +721,12 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
         || c.tool == "knowledge"
         || c.words == "schedule list"
         || c.words == "schedule new";
-    if !m.contains_key(fields::PROJECT_ID) && has_project_param && uses_project {
+    let skip_all_canvases = c.words == "canvases" && a.has("all");
+    if !skip_all_canvases
+        && !m.contains_key(fields::PROJECT_ID)
+        && has_project_param
+        && uses_project
+    {
         m.insert(
             fields::PROJECT_ID.into(),
             json!(cx.project(a.get("project"))?.id),
