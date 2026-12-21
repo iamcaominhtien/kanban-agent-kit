@@ -1128,6 +1128,30 @@ fn the_testers_reuse_their_driver_and_write_from_the_plan() {
     );
 }
 
+#[test]
+fn a_screen_is_judged_by_looking_at_its_screenshot() {
+    let sb = sb();
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(
+        ex.contains("open the image file with the Read tool")
+            && ex.contains("not passed by a text dump")
+            && ex.contains("never a pass"),
+        "{ex}"
+    );
+    let wr = sb.read(&agent_file(&sb, "kk-tester-writer"));
+    assert!(
+        wr.contains("Name the reference the screen must match")
+            && wr.contains("Vietnamese and CJK text"),
+        "{wr}"
+    );
+    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    assert!(
+        t.contains("A screen is judged by looking.")
+            && t.contains("the tester opens both images and looks at them"),
+        "{t}"
+    );
+}
+
 // ---- kk-idea: the skill that grows a rough idea (KAK-13) ----
 
 fn idea_text(sb: &Sb) -> String {
