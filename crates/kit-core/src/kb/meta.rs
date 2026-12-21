@@ -16,7 +16,7 @@ mod schema {
     pub const TYPE: &str = "type";
 }
 
-/// The tools of the board this kit was written against (board 5.7.1, MCP server 1.27).
+/// The tools of the board this kit was written against (board 5.8.0, MCP server 1.27).
 pub const EXPECTED_TOOLS: [&str; 13] = [
     "get_projects",
     "list_tickets",
@@ -49,6 +49,7 @@ kanban-kit kb: work the Kanban board with short commands (the board must be runn
            stream status|subscribe|wait|mode|flush|state|unsubscribe (canvas|doc) ID ...
   files    diagram new|save|show|rm|restore | sketch new|save|show | upload FILE | attach KEY FILE
            canvas new|update|comment|show|rm|restore | diagrams | sketches | canvases [--all]
+           canvas design-system ID [--section S] | canvas design-system-set ID JSON|--file F|-
   board    schedule list|get|new|edit|preview|pause|resume|rm|run
            knowledge index|search|read|memory|remember|forget
   rest     page settings and the guides: call TOOL '{json}' (kb tool NAME shows the arguments)
@@ -336,7 +337,7 @@ pub fn tool(t: &dyn Transport, a: &Args) -> Result<Outcome> {
 }
 
 /// `doctor`: what was tried and what answered. Needs no working board.
-/// The tools as this kit knows them: `kb tools --snapshot` of board 5.7.1.
+/// The tools as this kit knows them: `kb tools --snapshot` of board 5.8.0.
 const BASELINE: &str = include_str!("expected_tools.json");
 
 /// What is different between the tool list the board gave and the one this kit was written for.

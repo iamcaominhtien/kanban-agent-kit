@@ -61,7 +61,10 @@ kb diagram show ID --path OUT.drawio [--force]                kb diagram rm ID -
   file (XML): read the guide first: kb call docs_read '{\"action\":\"diagram_guide\"}'\n\
 kb sketch new FILE.png --title T --owner-kind doc|ticket --owner ID    kb sketch show ID --path DIR    kb sketches\n\
 kb canvas new FOLDER --owner-kind doc|ticket|idea --owner ID    (FOLDER has an index.html, or frame folders each with one)\n\
-kb canvases [PROJECT | --all]    kb canvas comment ID TEXT [--thread T] [--frame F] [--at POS] [--as NAME]\n\
+kb canvases [PROJECT | --all]    kb canvas show ID [--frame F] [--path DIR [--force]]\n\
+kb canvas comment ID TEXT [--thread T] [--frame F] [--at POS] [--as NAME]\n\
+kb canvas design-system ID [--section all|tokens|components|catalog]\n\
+kb canvas design-system-set ID (JSON | --file F | -)\n\
 kb upload FILE (--page PAGE | --ticket KEY) [--alt T]      kb attach KEY FILE [--no-post]\n\
 Files must exist where the board runs and not sit under a hidden (dot) folder.\n\
 Example: kb diagram new TST flow.drawio --title \"Login flow\"",

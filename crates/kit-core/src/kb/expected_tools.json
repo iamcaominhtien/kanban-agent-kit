@@ -89,6 +89,7 @@
       "action": [
         "block",
         "canvas",
+        "canvas_design_system",
         "canvases",
         "check_links",
         "comments",
@@ -413,6 +414,7 @@
         "canvas_comment",
         "canvas_create",
         "canvas_delete",
+        "canvas_design_system",
         "canvas_restore",
         "canvas_update",
         "comment",
