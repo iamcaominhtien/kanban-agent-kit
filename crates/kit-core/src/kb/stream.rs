@@ -270,6 +270,16 @@ fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
             if let Some(b) = ev.get("board_id").and_then(Value::as_str) {
                 ctx.push_str(&format!(" board={b}"));
             }
+            if let Some(rev) = ev
+                .get("design_system_rev")
+                .and_then(Value::as_i64)
+                .filter(|r| *r > 0)
+            {
+                ctx.push_str(&format!(" ds_rev={rev}"));
+            }
+            if let Some(anchor) = ev.get("anchor").and_then(format_anchor) {
+                ctx.push_str(&format!(" anchor={anchor}"));
+            }
             if let Some(q) = ev.get("quote").and_then(Value::as_str) {
                 ctx.push_str(&format!(" quote={:?}", cut(q, 60)));
             }
@@ -277,6 +287,68 @@ fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
         })
         .collect();
     Ok(Outcome::lines(lines))
+}
+
+/// Format a Canvas comment anchor JSON object concisely (`point`, `element`, `box`, `freehand`).
+fn format_anchor(anchor: &Value) -> Option<String> {
+    let o = anchor.as_object()?;
+    let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
+    let num = |v: Option<&Value>| -> Option<String> {
+        let f = v?.as_f64()?;
+        Some(if (f.fract()).abs() < 1e-6 {
+            format!("{}", f as i64)
+        } else {
+            format!("{f:.1}")
+        })
+    };
+    match kind {
+        "element" => {
+            if let Some(sel) = o.get("sel").and_then(Value::as_str) {
+                Some(format!("element(sel={:?})", cut(sel, 40)))
+            } else if let Some(txt) = o.get("text").and_then(Value::as_str) {
+                Some(format!("element(text={:?})", cut(txt, 40)))
+            } else {
+                Some("element".into())
+            }
+        }
+        "box" => {
+            if let Some(r) = o.get("rect").and_then(Value::as_object) {
+                let coords: Vec<String> = ["x", "y", "w", "h"]
+                    .iter()
+                    .filter_map(|k| num(r.get(*k)))
+                    .collect();
+                if coords.len() == 4 {
+                    return Some(format!("box({})", coords.join(",")));
+                }
+            }
+            Some("box".into())
+        }
+        "freehand" => {
+            let n = o
+                .get("points")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0);
+            Some(format!("freehand({n}pts)"))
+        }
+        "point" => {
+            if let (Some(x), Some(y)) = (num(o.get("x")), num(o.get("y"))) {
+                Some(format!("point({x},{y})"))
+            } else {
+                Some("point".into())
+            }
+        }
+        other if !other.is_empty() => Some(other.to_string()),
+        _ => o
+            .get("sel")
+            .and_then(Value::as_str)
+            .map(|sel| format!("sel={:?}", cut(sel, 40)))
+            .or_else(|| {
+                o.get("text")
+                    .and_then(Value::as_str)
+                    .map(|txt| format!("text={:?}", cut(txt, 40)))
+            }),
+    }
 }
 
 /// `kb stream mode (canvas|doc) ID (batch|realtime)`: switch delivery mode.

@@ -205,7 +205,31 @@ const TABLE: &[C] = &[
         tool: "docs_read",
         action: "canvas",
         pos: &[p("ID", "canvas_id", Str, true)],
-        flags: &[p("frame", "board_id", Str, false)],
+        flags: &[
+            p("frame", "board_id", Str, false),
+            p("path", "path", Out, false),
+        ],
+        yes: false,
+        who: false,
+    },
+    C {
+        words: "canvas design-system",
+        tool: "docs_read",
+        action: "canvas_design_system",
+        pos: &[p("ID", "canvas_id", Str, true)],
+        flags: &[p("section", "section", Str, false)],
+        yes: false,
+        who: false,
+    },
+    C {
+        words: "canvas design-system-set",
+        tool: "docs_write",
+        action: "canvas_design_system",
+        pos: &[
+            p("ID", "canvas_id", Str, true),
+            p("JSON", "data", Json, true),
+        ],
+        flags: &[],
         yes: false,
         who: false,
     },
@@ -538,9 +562,9 @@ fn usage(c: &C) -> String {
     s
 }
 
-/// A text argument written as `-` is read from standard input (once).
+/// A text or JSON argument written as `-` is read from standard input (once).
 fn dash(x: &P, raw: &str, used: &mut bool, stdin: &mut dyn std::io::Read) -> Result<String> {
-    if raw != "-" || !matches!(x.kind, Str) {
+    if raw != "-" || !matches!(x.kind, Str | Json) {
         return Ok(raw.to_string());
     }
     if *used {
@@ -565,12 +589,19 @@ pub(crate) fn home_expand(raw: &str) -> String {
 }
 
 /// Turns the text of one argument into the JSON value the board expects.
-fn value(cx: &Cx, x: &P, raw: &str) -> Result<Value> {
+fn value(cx: &Cx, x: &P, raw: &str, is_flag: bool) -> Result<Value> {
+    let label = || {
+        if is_flag {
+            format!("--{}", x.name)
+        } else {
+            x.name.to_string()
+        }
+    };
     Ok(match x.kind {
         Str => json!(raw),
-        Int => json!(raw
-            .parse::<u64>()
-            .map_err(|_| KitError::User(format!("--{} is a whole number, got {raw:?}", x.name)))?),
+        Int => json!(raw.parse::<u64>().map_err(|_| {
+            KitError::User(format!("{} is a whole number, got {raw:?}", label()))
+        })?),
         Abs => {
             let raw = &home_expand(raw);
             let p = std::fs::canonicalize(raw).map_err(|e| {
@@ -596,12 +627,9 @@ fn value(cx: &Cx, x: &P, raw: &str) -> Result<Value> {
         Key => json!(key(Some(&raw.to_string()))?),
         Json => {
             let v: Value = serde_json::from_str(raw)
-                .map_err(|e| KitError::User(format!("--{} must be a JSON object ({e})", x.name)))?;
+                .map_err(|e| KitError::User(format!("{} must be a JSON object ({e})", label())))?;
             if !v.is_object() {
-                return Err(KitError::User(format!(
-                    "--{} must be a JSON object",
-                    x.name
-                )));
+                return Err(KitError::User(format!("{} must be a JSON object", label())));
             }
             v
         }
@@ -619,7 +647,7 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
     if c.flags.iter().any(|f| matches!(f.kind, Out)) {
         known.push("force");
     }
-    if c.pos.iter().any(|x| x.name == "TEXT") {
+    if c.pos.iter().any(|x| matches!(x.name, "TEXT" | "JSON")) {
         known.push("file");
     }
     if c.yes {
@@ -657,15 +685,24 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
     m.insert(fields::ACTION.into(), json!(c.action));
     for (i, x) in c.pos.iter().enumerate() {
         match a.pos.get(skip + i) {
+            Some(_) if matches!(x.name, "TEXT" | "JSON") && a.has("file") => {
+                return Err(KitError::User(format!(
+                    "give {} or --file F, not both",
+                    x.name
+                )));
+            }
             Some(raw) => {
                 let raw = dash(x, raw, &mut stdin_used, stdin)?;
-                m.insert(x.param.into(), value(cx, x, &raw)?);
+                m.insert(x.param.into(), value(cx, x, &raw, false)?);
             }
-            None if x.name == "TEXT" && a.has("file") => {
+            None if matches!(x.name, "TEXT" | "JSON") && a.has("file") => {
                 let f = a.get("file").unwrap_or("");
                 let t = std::fs::read_to_string(f)
                     .map_err(|e| KitError::User(format!("cannot read {f}: {e}")))?;
-                m.insert(x.param.into(), json!(t.trim_end_matches('\n').to_string()));
+                m.insert(
+                    x.param.into(),
+                    value(cx, x, t.trim_end_matches('\n'), false)?,
+                );
             }
             None if x.required && !(matches!(x.kind, Project) && a.has("project")) => {
                 return Err(KitError::User(format!(
@@ -681,7 +718,7 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
         match a.get(x.name) {
             Some(raw) => {
                 let raw = dash(x, raw, &mut stdin_used, stdin)?;
-                m.insert(x.param.into(), value(cx, x, &raw)?);
+                m.insert(x.param.into(), value(cx, x, &raw, true)?);
             }
             None if x.required => {
                 return Err(KitError::User(format!(
@@ -703,6 +740,17 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
                     )));
                 }
             }
+        }
+    }
+    if c.words == "canvas design-system" {
+        if let Some(sec) = m.get("section").and_then(Value::as_str).map(str::to_string) {
+            let norm = sec.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "all" | "tokens" | "components" | "catalog") {
+                return Err(KitError::User(format!(
+                    "--section must be one of: all, tokens, components, catalog (got {sec:?})"
+                )));
+            }
+            m.insert("section".into(), json!(norm));
         }
     }
     if c.words == "canvas new" {
