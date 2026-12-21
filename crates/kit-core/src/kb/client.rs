@@ -26,6 +26,14 @@ pub trait Transport: Sync {
     fn call(&self, tool: &str, args: &Value) -> Result<ToolOutput>;
     /// Any JSON-RPC method (`tools/list`, `initialize`); returns the `result`.
     fn rpc(&self, method: &str, params: Value) -> Result<Value>;
+    /// One REST request; `timeout = Some(Duration::ZERO)` waits indefinitely.
+    fn rest(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+    ) -> Result<Value>;
     /// Where it talks to, for messages.
     fn describe(&self) -> String;
 }
@@ -175,6 +183,116 @@ impl Board {
         }
         msg
     }
+
+    /// One REST request to `path`; `timeout = Some(Duration::ZERO)` waits indefinitely.
+    pub fn rest_request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+    ) -> Result<Value> {
+        let payload = match body {
+            Some(v) => serde_json::to_vec(v).map_err(|e| KitError::Io(e.to_string()))?,
+            None => Vec::new(),
+        };
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+            .map_err(|e| self.unreachable(&e.to_string()))?;
+        let read_timeout = match timeout {
+            Some(d) if d.is_zero() => None,
+            Some(d) => Some(d),
+            None => Some(self.timeout),
+        };
+        s.set_read_timeout(read_timeout).ok();
+        s.set_write_timeout(Some(Duration::from_secs(30))).ok();
+        let mut head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: application/json\r\n",
+            self.port
+        );
+        if body.is_some() {
+            head.push_str(&format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                payload.len()
+            ));
+        }
+        head.push_str("Connection: close\r\n\r\n");
+        s.write_all(head.as_bytes())
+            .and_then(|_| {
+                if payload.is_empty() {
+                    Ok(())
+                } else {
+                    s.write_all(&payload)
+                }
+            })
+            .map_err(|e| self.unreachable(&e.to_string()))?;
+        /// The most bytes of one answer that are read; a larger answer is refused.
+        const CAP: u64 = 64 * 1024 * 1024;
+        let mut raw = Vec::new();
+        (&mut s).take(CAP + 1).read_to_end(&mut raw).map_err(|e| {
+            let wait_desc = match read_timeout {
+                Some(d) => format!("{}s", d.as_secs()),
+                None => "none".into(),
+            };
+            KitError::Io(format!(
+                "the board at 127.0.0.1:{} did not answer in time (timeout {wait_desc}) or closed the connection ({e})",
+                self.port
+            ))
+        })?;
+        if raw.len() as u64 > CAP {
+            return Err(KitError::Io(
+                "the board's answer is larger than 64 MB: not read".into(),
+            ));
+        }
+        let resp = parse_response(&raw)?;
+        parse_rest_json(&resp)
+    }
+}
+
+/// Extract a human-readable error message from a non-2xx REST response body.
+fn rest_detail(body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        if let Some(d) = v.get("detail") {
+            if let Some(s) = d.as_str() {
+                return s.to_string();
+            }
+            if let Some(m) = d.get("message").and_then(Value::as_str) {
+                return m.to_string();
+            }
+        }
+        if let Some(m) = v.get("message").and_then(Value::as_str) {
+            return m.to_string();
+        }
+    }
+    cut_text(body.trim(), 160)
+}
+
+/// Turn a parsed HTTP REST response into JSON, or an error with the right exit code.
+pub fn parse_rest_json(resp: &HttpResponse) -> Result<Value> {
+    if !(200..300).contains(&resp.status) {
+        let detail = rest_detail(&resp.body);
+        let msg = if detail.is_empty() {
+            format!("the board answered HTTP {}", resp.status)
+        } else {
+            format!("the board answered HTTP {}: {detail}", resp.status)
+        };
+        return Err(match resp.status {
+            422 => KitError::User(msg),
+            400..500 => KitError::Conflict(msg),
+            _ => KitError::Io(msg),
+        });
+    }
+    let text = resp.body.trim();
+    if text.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(text).map_err(|_| {
+        KitError::Io(format!(
+            "the board answered {} with something that is not JSON: {}",
+            resp.status,
+            cut_text(text, 160)
+        ))
+    })
 }
 
 /// A parsed HTTP answer.
@@ -377,6 +495,15 @@ impl Transport for Board {
         let body = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
         result_of(&self.post(&body)?)
     }
+    fn rest(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+    ) -> Result<Value> {
+        self.rest_request(method, path, body, timeout)
+    }
     fn describe(&self) -> String {
         format!("127.0.0.1:{}", self.port)
     }
@@ -431,5 +558,27 @@ mod tests {
         assert!(message_of(&r).is_err());
         assert!(dechunk(b"5\r\nab").is_err());
         assert!(parse_response(b"garbage").is_err());
+    }
+
+    #[test]
+    fn parses_rest_json_and_classifies_http_errors() {
+        let ok = parse_response(b"HTTP/1.1 200 OK\r\n\r\n{\"mode\":\"batch\"}").unwrap();
+        assert_eq!(parse_rest_json(&ok).unwrap(), json!({"mode": "batch"}));
+
+        let bad_req = parse_response(
+            b"HTTP/1.1 422 Unprocessable Entity\r\n\r\n{\"detail\":\"mode must be batch\"}",
+        )
+        .unwrap();
+        let err = parse_rest_json(&bad_req).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        assert!(err.to_string().contains("mode must be batch"));
+
+        let missing =
+            parse_response(b"HTTP/1.1 404 Not Found\r\n\r\n{\"detail\":\"Subscriber not found\"}")
+                .unwrap();
+        assert_eq!(parse_rest_json(&missing).unwrap_err().exit_code(), 3);
+
+        let srv = parse_response(b"HTTP/1.1 500 Internal Server Error\r\n\r\nboom").unwrap();
+        assert_eq!(parse_rest_json(&srv).unwrap_err().exit_code(), 1);
     }
 }

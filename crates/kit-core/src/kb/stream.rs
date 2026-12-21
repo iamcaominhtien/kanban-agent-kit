@@ -1,0 +1,389 @@
+//! Live AI comment streams for Canvas and Docs (`/comment-streams/{canvas|doc}/{id}...`).
+
+use super::args::Args;
+use super::ctx::Cx;
+use super::render::{compact, cut};
+use super::{Outcome, Who};
+use crate::error::{KitError, Result};
+use serde_json::{json, Map, Value};
+use std::time::Duration;
+
+/// Refuses a flag the command does not take, and names the ones it takes.
+fn check(a: &Args, known: &[&str]) -> Result<()> {
+    match a.unknown(known) {
+        Some(f) => Err(KitError::User(format!(
+            "unknown flag --{f} (this command takes: {})",
+            known.join(", ")
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The positional word at index `i`, or an error naming what is missing.
+fn need<'a>(a: &'a Args, i: usize, what: &str) -> Result<&'a String> {
+    a.pos.get(i).ok_or_else(|| {
+        KitError::User(format!(
+            "{what} is missing: see `kanban-kit kb help stream`"
+        ))
+    })
+}
+
+/// Normalize a stream target kind (`canvas` or `doc`, with `page` accepted as `doc`).
+fn kind_of(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "canvas" => Ok("canvas"),
+        "doc" | "page" => Ok("doc"),
+        other => Err(KitError::User(format!(
+            "stream target kind must be `canvas` or `doc`, not {other:?}"
+        ))),
+    }
+}
+
+/// Resolve the target id: a canvas id as given, or a doc page id/title via `docs::page_id`.
+fn target_id(cx: &Cx, a: &Args, kind: &str) -> Result<String> {
+    if kind == "doc" {
+        super::docs::page_id(cx, a, a.pos.get(3))
+    } else {
+        Ok(need(a, 3, "the canvas id (cv_...)")?.clone())
+    }
+}
+
+/// Percent-encode a single URL path segment.
+fn encode_seg(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Base REST path for a target's comment stream.
+fn base_path(kind: &str, id: &str) -> String {
+    format!("/comment-streams/{kind}/{}", encode_seg(id))
+}
+
+/// Print raw or compact JSON when `--json` or `--full` was requested.
+fn json_out(v: &Value, a: &Args) -> Option<Outcome> {
+    if a.has("full") {
+        Some(Outcome::text(serde_json::to_string(v).unwrap_or_default()))
+    } else if a.has("json") {
+        Some(Outcome::text(
+            serde_json::to_string(&compact(v)).unwrap_or_default(),
+        ))
+    } else {
+        None
+    }
+}
+
+/// Print what a dry-run REST call would send.
+fn dry_run(method: &str, path: &str, body: Option<&Value>) -> Outcome {
+    match body {
+        Some(b) => Outcome::text(format!("would {method} {path} {b}")),
+        None => Outcome::text(format!("would {method} {path}")),
+    }
+}
+
+/// Dispatch `kb stream VERB ...`.
+pub fn run(cx: &Cx, a: &Args) -> Result<Outcome> {
+    let verb = a.pos.get(1).map(String::as_str).unwrap_or("");
+    match verb {
+        "status" => status(cx, a),
+        "subscribe" => subscribe(cx, a),
+        "wait" => wait(cx, a),
+        "mode" => mode(cx, a),
+        "flush" => flush(cx, a),
+        "state" => state(cx, a),
+        "unsubscribe" => unsubscribe(cx, a),
+        "" => Err(KitError::User(
+            "stream needs a verb: status, subscribe, wait, mode, flush, state, unsubscribe".into(),
+        )),
+        other => Err(KitError::User(format!(
+            "stream has no verb {other:?}: status, subscribe, wait, mode, flush, state, unsubscribe"
+        ))),
+    }
+}
+
+/// `kb stream status (canvas|doc) ID [--project P]`: inspect mode, pending count and subscribers.
+fn status(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let path = base_path(kind, &id);
+    if a.has("dry-run") {
+        return Ok(dry_run("GET", &path, None));
+    }
+    let v = cx.t.rest("GET", &path, None, None)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let mode = v.get("mode").and_then(Value::as_str).unwrap_or("batch");
+    let pending = v.get("pending_count").and_then(Value::as_u64).unwrap_or(0);
+    let subs = v
+        .get("subscribers")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut lines = vec![format!(
+        "{kind} {id}: mode={mode}, pending={pending}, subscribers={}",
+        subs.len()
+    )];
+    for s in &subs {
+        let sid = s.get("id").and_then(Value::as_str).unwrap_or("?");
+        let name = s.get("agent_name").and_then(Value::as_str).unwrap_or("?");
+        let st = s.get("status").and_then(Value::as_str).unwrap_or("?");
+        let q = s.get("queued_count").and_then(Value::as_u64).unwrap_or(0);
+        let active = s
+            .get("active_thread_ids")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_default();
+        let active_part = if active.is_empty() {
+            String::new()
+        } else {
+            format!(" active={active}")
+        };
+        lines.push(format!("  {sid} {name} [{st}] queued={q}{active_part}"));
+    }
+    Ok(Outcome::lines(lines))
+}
+
+/// `kb stream subscribe (canvas|doc) ID [--as NAME] [--session ID]`: subscribe and print sub id.
+fn subscribe(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["as", "session", "project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let who = Who::from(a)?;
+    let mut body = Map::new();
+    body.insert("agent_name".into(), json!(who.author));
+    if let Some(sess) = a.get("session") {
+        body.insert("session_id".into(), json!(sess));
+    }
+    let body = Value::Object(body);
+    let path = format!("{}/subscribe", base_path(kind, &id));
+    if a.has("dry-run") {
+        return Ok(dry_run("POST", &path, Some(&body)));
+    }
+    let v = cx.t.rest("POST", &path, Some(&body), None)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let sub_id = v
+        .pointer("/subscriber/id")
+        .and_then(Value::as_str)
+        .unwrap_or("?")
+        .to_string();
+    let agent = v
+        .pointer("/subscriber/agent_name")
+        .and_then(Value::as_str)
+        .unwrap_or(&who.author);
+    let mode = v
+        .pointer("/stream/mode")
+        .and_then(Value::as_str)
+        .unwrap_or("batch");
+    Ok(Outcome {
+        lines: vec![format!("ok stream subscribed {sub_id} {agent} ({mode})")],
+        value: Some(sub_id),
+        failed: None,
+    })
+}
+
+/// `kb stream wait (canvas|doc) ID SUB_ID [--timeout S]`: long-poll for comment events (0 = forever).
+fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["timeout", "project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let sub_id = need(a, 4, "the subscriber id (cs_...)")?;
+    let secs = a.number("timeout")?.unwrap_or(0);
+    if secs > 3600 {
+        return Err(KitError::User(
+            "--timeout is from 0 (wait indefinitely) to 3600 seconds".into(),
+        ));
+    }
+    let path = format!(
+        "{}/subscribers/{}/wait?timeout={secs}",
+        base_path(kind, &id),
+        encode_seg(sub_id)
+    );
+    if a.has("dry-run") {
+        return Ok(dry_run("GET", &path, None));
+    }
+    let socket_timeout = if secs == 0 {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(secs + 15)
+    };
+    let v = cx.t.rest("GET", &path, None, Some(socket_timeout))?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    if v.get("disconnected").and_then(Value::as_bool) == Some(true) {
+        let reason = v
+            .get("disconnect_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("disconnected");
+        let dnr = if v.get("do_not_reconnect").and_then(Value::as_bool) == Some(true) {
+            ", do_not_reconnect"
+        } else {
+            ""
+        };
+        let msg = v
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("subscriber disconnected");
+        return Ok(Outcome::text(format!(
+            "disconnected ({reason}{dnr}): {msg}"
+        )));
+    }
+    if v.get("timed_out").and_then(Value::as_bool) == Some(true) {
+        let mode = v.get("mode").and_then(Value::as_str).unwrap_or("batch");
+        return Ok(Outcome::text(format!("timed out (mode={mode})")));
+    }
+    let events = v
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if events.is_empty() {
+        return Ok(Outcome::text("no new comments".into()));
+    }
+    let lines = events
+        .iter()
+        .map(|ev| {
+            let tid = ev.get("thread_id").and_then(Value::as_str).unwrap_or("?");
+            let author = ev.get("author").and_then(Value::as_str).unwrap_or("?");
+            let body = ev.get("body").and_then(Value::as_str).unwrap_or("");
+            let tag = if ev.get("is_reply").and_then(Value::as_bool) == Some(true) {
+                "reply"
+            } else {
+                "new"
+            };
+            let mut ctx = String::new();
+            if let Some(b) = ev.get("board_id").and_then(Value::as_str) {
+                ctx.push_str(&format!(" board={b}"));
+            }
+            if let Some(q) = ev.get("quote").and_then(Value::as_str) {
+                ctx.push_str(&format!(" quote={:?}", cut(q, 60)));
+            }
+            format!("{tid} [{tag}] {author}{ctx}: {body}")
+        })
+        .collect();
+    Ok(Outcome::lines(lines))
+}
+
+/// `kb stream mode (canvas|doc) ID (batch|realtime)`: switch delivery mode.
+fn mode(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let raw = need(a, 4, "the delivery mode (batch or realtime)")?;
+    let m = raw.trim().to_ascii_lowercase();
+    if !matches!(m.as_str(), "batch" | "realtime") {
+        return Err(KitError::User(format!(
+            "mode must be `batch` or `realtime`, not {raw:?}"
+        )));
+    }
+    let path = base_path(kind, &id);
+    let body = json!({"mode": m});
+    if a.has("dry-run") {
+        return Ok(dry_run("PATCH", &path, Some(&body)));
+    }
+    let v = cx.t.rest("PATCH", &path, Some(&body), None)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let mode = v.get("mode").and_then(Value::as_str).unwrap_or(&m);
+    let pending = v.get("pending_count").and_then(Value::as_u64).unwrap_or(0);
+    Ok(Outcome::text(format!(
+        "ok stream mode {mode} (pending {pending})"
+    )))
+}
+
+/// `kb stream flush (canvas|doc) ID [--sub SUB_ID]`: deliver queued batch comments to subscribers.
+fn flush(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["sub", "project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let mut body = Map::new();
+    if let Some(sub) = a.get("sub") {
+        body.insert("subscriber_id".into(), json!(sub));
+    }
+    let body = Value::Object(body);
+    let path = format!("{}/flush", base_path(kind, &id));
+    if a.has("dry-run") {
+        return Ok(dry_run("POST", &path, Some(&body)));
+    }
+    let v = cx.t.rest("POST", &path, Some(&body), None)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let delivered = v.get("delivered").and_then(Value::as_u64).unwrap_or(0);
+    let subs = v.get("subscribers").and_then(Value::as_u64).unwrap_or(0);
+    Ok(Outcome::text(format!(
+        "ok stream flushed {delivered} comments to {subs} subscribers"
+    )))
+}
+
+/// `kb stream state (canvas|doc) ID SUB_ID (listening|working)`: update a subscriber's status.
+fn state(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let sub_id = need(a, 4, "the subscriber id (cs_...)")?;
+    let raw = need(a, 5, "the status (listening or working)")?;
+    let st = raw.trim().to_ascii_lowercase();
+    if !matches!(st.as_str(), "listening" | "working") {
+        return Err(KitError::User(format!(
+            "status must be `listening` or `working`, not {raw:?}"
+        )));
+    }
+    let path = format!(
+        "{}/subscribers/{}",
+        base_path(kind, &id),
+        encode_seg(sub_id)
+    );
+    let body = json!({"status": st});
+    if a.has("dry-run") {
+        return Ok(dry_run("PATCH", &path, Some(&body)));
+    }
+    let v = cx.t.rest("PATCH", &path, Some(&body), None)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let got = v.get("status").and_then(Value::as_str).unwrap_or(&st);
+    Ok(Outcome::text(format!("ok stream {sub_id} {got}")))
+}
+
+/// `kb stream unsubscribe (canvas|doc) ID SUB_ID`: remove a subscriber from the stream.
+fn unsubscribe(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(a, &["project", "json", "full", "dry-run"])?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let sub_id = need(a, 4, "the subscriber id (cs_...)")?;
+    let path = format!(
+        "{}/subscribers/{}",
+        base_path(kind, &id),
+        encode_seg(sub_id)
+    );
+    if a.has("dry-run") {
+        return Ok(dry_run("DELETE", &path, None));
+    }
+    let v = cx.t.rest("DELETE", &path, None, None)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let removed = v.get("removed").and_then(Value::as_bool).unwrap_or(false);
+    Ok(Outcome::text(if removed {
+        format!("ok stream unsubscribed {sub_id}")
+    } else {
+        format!("stream subscriber {sub_id} not found")
+    }))
+}

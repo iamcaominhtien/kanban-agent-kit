@@ -47,7 +47,7 @@ kb doc edit PAGE (--section S | --find \"exact text\" | --block ID) [--mode repl
              (--text T | --file F | --attrs '{\"align\":\"center\"}') [--base N]      one part, never the whole page\n\
 kb doc update PAGE --base N (--text T | --file F)       the whole page (you must name the version you read)\n\
 kb doc comment PAGE --quote \"exact words of one paragraph\" --text T     (without --quote: a comment on the page)\n\
-kb doc comments PAGE    kb doc reply THREAD --text T    kb doc resolve|reopen THREAD\n\
+kb doc comments PAGE    kb doc reply THREAD --text T [--as NAME]    kb doc resolve|reopen THREAD\n\
 kb doc move|copy|rm|restore|versions|import ...    PAGE is an id, or a title with --project\n\
 Formatting (highlight ==text==, callouts `> [!WARNING]`, tables, pictures) is in the board's guide: read it before writing a page:\n\
   kb call docs_read '{\"action\":\"docs_guide\"}'\n\
@@ -61,9 +61,22 @@ kb diagram show ID --path OUT.drawio [--force]                kb diagram rm ID -
   file (XML): read the guide first: kb call docs_read '{\"action\":\"diagram_guide\"}'\n\
 kb sketch new FILE.png --title T --owner-kind doc|ticket --owner ID    kb sketch show ID --path DIR    kb sketches\n\
 kb canvas new FOLDER --owner-kind doc|ticket|idea --owner ID    (FOLDER has an index.html, or frame folders each with one)\n\
+kb canvases [PROJECT | --all]    kb canvas comment ID TEXT [--thread T] [--frame F] [--at POS] [--as NAME]\n\
 kb upload FILE (--page PAGE | --ticket KEY) [--alt T]      kb attach KEY FILE [--no-post]\n\
 Files must exist where the board runs and not sit under a hidden (dot) folder.\n\
 Example: kb diagram new TST flow.drawio --title \"Login flow\"",
+    ),
+    (
+        "stream streams subscribe unsubscribe flush listen",
+        "kb stream status (canvas|doc) ID [--project P]                     delivery mode, pending count and subscribers\n\
+kb stream subscribe (canvas|doc) ID [--as NAME] [--session ID]     returns subscriber id (cs_...; works in batch)\n\
+kb stream wait (canvas|doc) ID SUB_ID [--timeout S]                long-poll for comments (default 0 = wait forever)\n\
+kb stream mode (canvas|doc) ID batch|realtime                      switch between queued batch and realtime delivery\n\
+kb stream flush (canvas|doc) ID [--sub SUB_ID]                     send queued batch comments to watching AIs\n\
+kb stream state (canvas|doc) ID SUB_ID listening|working           update subscriber status\n\
+kb stream unsubscribe (canvas|doc) ID SUB_ID                       disconnect subscriber\n\
+Stop listening when wait returns disconnected (do_not_reconnect). Reply via `kb canvas comment ID TEXT --thread T --as NAME` or `kb doc reply T TEXT --as NAME`.\n\
+Example: kb stream subscribe canvas cv_abc123 --as Claude",
     ),
     (
         "schedule knowledge project member branch wait workspace",

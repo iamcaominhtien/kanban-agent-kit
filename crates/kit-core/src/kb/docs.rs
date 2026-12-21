@@ -469,10 +469,14 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             call(cx, m, a, "commented")
         }
         "reply" => {
-            known.extend(["text", "body", "file"]);
+            known.extend(["text", "body", "file", "as"]);
             check(a, &known)?;
             let t = a.pos.get(2).ok_or_else(|| KitError::User("doc reply THREAD TEXT".into()))?;
-            call(cx, obj(&[(fields::ACTION, json!("reply")), ("thread_id", json!(t)), ("body", json!(body(a, 3, "doc reply", stdin)?))]), a, "replied")
+            let mut m = obj(&[(fields::ACTION, json!("reply")), ("thread_id", json!(t)), ("body", json!(body(a, 3, "doc reply", stdin)?))]);
+            if a.has("as") {
+                m.insert("author".into(), json!(super::Who::from(a)?.author));
+            }
+            call(cx, m, a, "replied")
         }
         "resolve" | "reopen" => {
             check(a, &known)?;
