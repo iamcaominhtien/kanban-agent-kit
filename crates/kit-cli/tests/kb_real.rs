@@ -239,6 +239,66 @@ fn tests_cases_run_edit_and_the_role() {
 }
 
 #[test]
+fn test_cases_take_evidence_files_from_run_and_edit() {
+    // KBM-43: needs a board of 5.9.0 or later (the `files` argument of record_run).
+    let b = iso!();
+    let k = setup(&b);
+    b.ok(&["test", &k, "add", "evidence case"]);
+    let dir = std::env::temp_dir().join(format!("kb-evidence-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shot = dir.join("shot.png");
+    let log = dir.join("run.log");
+    let data = dir.join("users.csv");
+    std::fs::write(&shot, b"png-bytes").unwrap();
+    std::fs::write(&log, b"54 passed\n").unwrap();
+    std::fs::write(&data, b"id\n1\n").unwrap();
+    let (shot, log, data) = (
+        shot.to_string_lossy().into_owned(),
+        log.to_string_lossy().into_owned(),
+        data.to_string_lossy().into_owned(),
+    );
+
+    let o = b.ok(&[
+        "test", &k, "TC-1", "run", "pass", "--proof", "seen", "--attach", &shot, "--attach", &log,
+    ]);
+    assert!(o.contains("board has: TC-1 executor pass"), "{o}");
+    let o = b.ok(&["show", &k, "--only", "tests"]);
+    assert!(
+        o.contains("test TC-1 files notes: shot.png, run.log"),
+        "{o}"
+    );
+
+    // edit adds to the lists: the two files of the run stay
+    b.ok(&[
+        "test",
+        &k,
+        "TC-1",
+        "edit",
+        "--data-file",
+        &data,
+        "--attach",
+        &data,
+    ]);
+    let o = b.ok(&["show", &k, "--only", "tests"]);
+    assert!(
+        o.contains("notes: shot.png, run.log, users.csv | data: users.csv"),
+        "{o}"
+    );
+    // a missing file is refused before anything is sent
+    let (c, _, e) = b.kb(&[
+        "test",
+        &k,
+        "TC-1",
+        "run",
+        "pass",
+        "--attach",
+        "/no/such/file.png",
+    ]);
+    assert_eq!(c, 2, "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn errors_name_the_next_step() {
     let b = iso!();
     setup(&b);

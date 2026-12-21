@@ -845,8 +845,9 @@ fn test_code(
         }
     }
     // The board answers `ok` for a code that does not exist and changes nothing: look first.
+    let mut have: Vec<Value> = Vec::new();
     if matches!(verb, "run" | "edit" | "rm") {
-        let have = items_of(cx, k, Noun::Test)?;
+        have = items_of(cx, k, Noun::Test)?;
         if !have
             .iter()
             .any(|t| t.get("code").and_then(Value::as_str) == Some(code))
@@ -932,6 +933,12 @@ fn test_code(
             if let Some(t) = a.get(cli::TITLE) {
                 m.insert(fields::TITLE.into(), json!(t));
             }
+            // The board replaces a whole list, so the files the case has stay: they are sent first, as the
+            // objects the board gave, then the new paths.
+            let mine = have
+                .iter()
+                .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
+            let mut expect: Vec<(&str, usize)> = Vec::new();
             for (flag, key) in [
                 ("attach", "notes_files"),
                 ("data-file", "test_data_files"),
@@ -939,7 +946,14 @@ fn test_code(
             ] {
                 let files = attach_paths(a, flag)?;
                 if !files.is_empty() {
-                    m.insert(key.into(), json!(files));
+                    let mut all: Vec<Value> = mine
+                        .and_then(|t| t.get(key))
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    all.extend(files.iter().map(|f| json!(f)));
+                    expect.push((key, all.len()));
+                    m.insert(key.into(), Value::Array(all));
                 }
             }
             if m.len() == 5 {
@@ -951,7 +965,28 @@ fn test_code(
                     Value::Object(m)
                 )));
             }
-            Ok(written(&cx.call("ticket_items", Value::Object(m))?))
+            let out = written(&cx.call("ticket_items", Value::Object(m))?);
+            if expect.is_empty() {
+                return Ok(out);
+            }
+            // say what the board kept: a list that is shorter than it was sent lost a file
+            let now = items_of(cx, k, Noun::Test)?;
+            let case = now
+                .iter()
+                .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
+            for (key, want) in &expect {
+                let got = case
+                    .and_then(|t| t.get(*key))
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                if got != *want {
+                    return Err(KitError::Io(format!(
+                        "{}\nthe change was sent, but the board shows {got} file(s) in {key} of {code} instead of {want}: check it with `kb show {k} --only tests --full`",
+                        out.lines.join("\n")
+                    )));
+                }
+            }
+            Ok(out)
         }
         "rm" => {
             let mut m = base(Noun::Test, k, "delete");
