@@ -2015,6 +2015,43 @@ fn stream_lifecycle_and_canvases_all_when_supported() {
         comments.contains("Antigravity") && comments.contains("checked"),
         "{comments}"
     );
+    // Verify canvas design-system round-trip when server supports v5.8.0.
+    let frame_dir = b.dir.path().join("ds_frame");
+    std::fs::create_dir_all(&frame_dir).unwrap();
+    std::fs::write(frame_dir.join("index.html"), "<h1>Hi</h1>").unwrap();
+    let created = b.ok(&[
+        "canvas",
+        "new",
+        frame_dir.to_str().unwrap(),
+        "--owner-kind",
+        "doc",
+        "--owner",
+        &page_id,
+    ]);
+    let cv_id = created
+        .split("canvas:")
+        .nth(1)
+        .and_then(|s| s.split(')').next())
+        .expect("canvas id")
+        .to_string();
+    let (ds_code, ds_out, ds_err) = b.kb(&["canvas", "design-system", &cv_id]);
+    if ds_code == 0 {
+        assert!(ds_out.contains(&cv_id), "{ds_out}");
+        let set_out = b.ok(&[
+            "canvas",
+            "design-system-set",
+            &cv_id,
+            "{\"shared_css\":\":root{--brand:#112233;}\"}",
+        ]);
+        assert!(set_out.contains("--brand"), "{set_out}");
+        let tok_out = b.ok(&["canvas", "design-system", &cv_id, "--section", "tokens"]);
+        assert!(tok_out.contains("--brand"), "{tok_out}");
+    } else {
+        assert!(
+            ds_err.contains("canvas_design_system") || ds_err.contains("unknown action"),
+            "unexpected error: {ds_err}"
+        );
+    }
 }
 
 /// What a child process needs from the system when its environment is cleared (Windows needs

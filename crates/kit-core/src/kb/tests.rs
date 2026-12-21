@@ -838,3 +838,275 @@ fn canvases_all_and_ai_author_on_canvas_and_doc_replies() {
         })
     );
 }
+
+#[test]
+fn canvas_design_system_read_write_and_stream_anchors() {
+    let f = Fake::new(vec![
+        ToolOutput {
+            is_error: false,
+            text: "{\"canvas_id\":\"cv_1\",\"rev\":2,\"tokens\":[]}".into(),
+        },
+        ToolOutput {
+            is_error: false,
+            text: "{\"canvas_id\":\"cv_1\",\"rev\":3}".into(),
+        },
+        ToolOutput {
+            is_error: false,
+            text: "{\"canvas_id\":\"cv_1\",\"rev\":4}".into(),
+        },
+        ToolOutput {
+            is_error: false,
+            text: "{\"canvas_id\":\"cv_1\",\"rev\":5}".into(),
+        },
+        ToolOutput {
+            is_error: false,
+            text: "{\"id\":\"cv_1\"}".into(),
+        },
+    ]);
+    exec_with(
+        &f,
+        &argv(&["canvas", "design-system", "cv_1", "--section", " Tokens "]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    // Invalid --section exits 2
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&["canvas", "design-system", "cv_1", "--section", "bogus"]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    // Inline JSON
+    exec_with(
+        &f,
+        &argv(&["canvas", "design-system-set", "cv_1", "{\"tokens\":[]}"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    // Via stdin `-`
+    let mut stdin_json = b"{\"shared_css\":\":root{}\"}".as_slice();
+    exec_with(
+        &f,
+        &argv(&["canvas", "design-system-set", "cv_1", "-"]),
+        &mut stdin_json,
+    )
+    .unwrap();
+    // Via --file F
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(tmp.path(), "{\"source_canvas_id\":\"cv_base\"}\n").unwrap();
+    exec_with(
+        &f,
+        &argv(&[
+            "canvas",
+            "design-system-set",
+            "cv_1",
+            "--file",
+            tmp.path().to_str().unwrap(),
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    // Both JSON and --file refused
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&[
+                "canvas",
+                "design-system-set",
+                "cv_1",
+                "{}",
+                "--file",
+                tmp.path().to_str().unwrap(),
+            ]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    // Invalid JSON refused (and positional JSON error does not say `--JSON`)
+    let bad_json = exec_with(
+        &f,
+        &argv(&["canvas", "design-system-set", "cv_1", "[1,2]"]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert_eq!(bad_json.exit_code(), 2);
+    assert!(
+        bad_json
+            .to_string()
+            .starts_with("JSON must be a JSON object"),
+        "{bad_json}"
+    );
+    // TEXT + --file conflict on existing table command
+    let both_text = exec_with(
+        &f,
+        &argv(&[
+            "canvas",
+            "comment",
+            "cv_1",
+            "hello",
+            "--file",
+            tmp.path().to_str().unwrap(),
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap_err();
+    assert_eq!(both_text.exit_code(), 2);
+    assert!(both_text.to_string().contains("not both"), "{both_text}");
+
+    // canvas show --path: existing path refused without --force, accepted with --force
+    let existing = tempfile::tempdir().unwrap();
+    let existing_str = existing.path().to_str().unwrap();
+    assert_eq!(
+        exec_with(
+            &f,
+            &argv(&[
+                "canvas",
+                "show",
+                "cv_1",
+                "--frame",
+                "b_1",
+                "--path",
+                existing_str
+            ]),
+            &mut std::io::empty()
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
+    exec_with(
+        &f,
+        &argv(&[
+            "canvas",
+            "show",
+            "cv_1",
+            "--frame",
+            "b_1",
+            "--path",
+            existing_str,
+            "--force",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+
+    let calls = f.calls.lock().unwrap();
+    assert_eq!(calls[0].0, "docs_read");
+    assert_eq!(
+        calls[0].1,
+        json!({"action": "canvas_design_system", "canvas_id": "cv_1", "section": "tokens"})
+    );
+    assert_eq!(calls[1].0, "docs_write");
+    assert_eq!(
+        calls[1].1,
+        json!({"action": "canvas_design_system", "canvas_id": "cv_1", "data": {"tokens": []}})
+    );
+    assert_eq!(
+        calls[2].1,
+        json!({"action": "canvas_design_system", "canvas_id": "cv_1", "data": {"shared_css": ":root{}"}})
+    );
+    assert_eq!(
+        calls[3].1,
+        json!({"action": "canvas_design_system", "canvas_id": "cv_1", "data": {"source_canvas_id": "cv_base"}})
+    );
+    assert_eq!(calls[4].0, "docs_read");
+    assert_eq!(calls[4].1["action"], "canvas");
+    assert_eq!(calls[4].1["board_id"], "b_1");
+    assert_eq!(calls[4].1["path"], existing_str);
+
+    // Stream wait renders design_system_rev and all 4 anchor kinds
+    let sf = Fake::with_rest(vec![json!({
+        "events": [
+            {
+                "thread_id": "ct_1",
+                "author": "Tien",
+                "body": "tighten padding",
+                "board_id": "b_1",
+                "is_reply": false,
+                "design_system_rev": 3,
+                "anchor": {"kind": "element", "sel": ".cta-btn"}
+            },
+            {
+                "thread_id": "ct_2",
+                "author": "Tien",
+                "body": "move card",
+                "board_id": "b_1",
+                "is_reply": false,
+                "anchor": {"kind": "box", "rect": {"x": 10.0, "y": 20.0, "w": 100.0, "h": 50.0}}
+            },
+            {
+                "thread_id": "ct_3",
+                "author": "Tien",
+                "body": "sketch here",
+                "board_id": "b_1",
+                "is_reply": false,
+                "anchor": {"kind": "freehand", "points": [[0, 0], [1, 1], [2, 2]]}
+            },
+            {
+                "thread_id": "ct_4",
+                "author": "Tien",
+                "body": "pin",
+                "board_id": "b_1",
+                "is_reply": false,
+                "anchor": {"kind": "point", "x": 42.5, "y": 80.0}
+            },
+            {
+                "thread_id": "ct_5",
+                "author": "Tien",
+                "body": "fallbacks",
+                "is_reply": true,
+                "design_system_rev": 0,
+                "anchor": {"kind": "box", "rect": {"x": 10.0}}
+            },
+            {
+                "thread_id": "ct_6",
+                "author": "Tien",
+                "body": "bare elem",
+                "is_reply": false,
+                "anchor": {"kind": "element"}
+            },
+            {
+                "thread_id": "ct_7",
+                "author": "Tien",
+                "body": "legacy sel",
+                "is_reply": false,
+                "anchor": {"sel": "#hero"}
+            },
+            {
+                "thread_id": "ct_8",
+                "author": "Tien",
+                "body": "future kind",
+                "is_reply": false,
+                "anchor": {"kind": "lasso"}
+            }
+        ],
+        "timed_out": false,
+        "disconnected": false,
+        "mode": "batch"
+    })]);
+    let o = exec_with(
+        &sf,
+        &argv(&["stream", "wait", "canvas", "cv_1", "cs_1"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(
+        o.lines,
+        vec![
+            "ct_1 [new] Tien board=b_1 ds_rev=3 anchor=element(sel=\".cta-btn\"): tighten padding",
+            "ct_2 [new] Tien board=b_1 anchor=box(10,20,100,50): move card",
+            "ct_3 [new] Tien board=b_1 anchor=freehand(3pts): sketch here",
+            "ct_4 [new] Tien board=b_1 anchor=point(42.5,80): pin",
+            "ct_5 [reply] Tien anchor=box: fallbacks",
+            "ct_6 [new] Tien anchor=element: bare elem",
+            "ct_7 [new] Tien anchor=sel=\"#hero\": legacy sel",
+            "ct_8 [new] Tien anchor=lasso: future kind",
+        ]
+    );
+}
