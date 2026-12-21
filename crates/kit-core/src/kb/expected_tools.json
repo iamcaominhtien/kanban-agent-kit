@@ -258,6 +258,7 @@
   "ticket_items": {
     "props": [
       "action",
+      "append_files",
       "assignee",
       "author",
       "description",

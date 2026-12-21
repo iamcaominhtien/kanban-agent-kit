@@ -1245,12 +1245,9 @@ fn test_edit_adds_to_the_files_the_case_has_in_all_three_lists() {
             "{key}: {line}"
         );
     }
-    // the file the case already has is sent first, as the board gave it, so the replacement keeps it
-    assert!(line.contains("/uploads/old-o1.log"), "{line}");
-    assert!(
-        line.find("/uploads/old-o1.log") < line.find(a.as_str()),
-        "{line}"
-    );
+    // the board adds them to what the case has, in one write: only the new paths are sent
+    assert!(line.contains("\"append_files\":true"), "{line}");
+    assert!(!line.contains("/uploads/old-o1.log"), "{line}");
 }
 
 fn board_with_tc1_files(old: &Value) -> Fake {

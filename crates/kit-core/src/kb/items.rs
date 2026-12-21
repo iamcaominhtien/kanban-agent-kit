@@ -933,8 +933,8 @@ fn test_code(
             if let Some(t) = a.get(cli::TITLE) {
                 m.insert(fields::TITLE.into(), json!(t));
             }
-            // The board replaces a whole list, so the files the case has stay: they are sent first, as the
-            // objects the board gave, then the new paths.
+            // `append_files`: the board adds the files to the lists the case has, in one write, so two edits at
+            // once lose nothing (sending the whole list back would let the later one overwrite the earlier).
             let mine = have
                 .iter()
                 .find(|t| t.get("code").and_then(Value::as_str) == Some(code));
@@ -946,12 +946,10 @@ fn test_code(
             ] {
                 let files = attach_paths(a, flag)?;
                 if !files.is_empty() {
-                    let mut all: Vec<Value> = mine
+                    let had = mine
                         .and_then(|t| t.get(key))
                         .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    all.extend(files.iter().map(|f| json!(f)));
+                        .map_or(0, Vec::len);
                     let names = files
                         .iter()
                         .map(|f| {
@@ -961,9 +959,12 @@ fn test_code(
                                 .unwrap_or_default()
                         })
                         .collect();
-                    expect.push((key, all.len(), names));
-                    m.insert(key.into(), Value::Array(all));
+                    expect.push((key, had + files.len(), names));
+                    m.insert(key.into(), json!(files));
                 }
+            }
+            if !expect.is_empty() {
+                m.insert("append_files".into(), json!(true));
             }
             if m.len() == 5 {
                 return Err(KitError::User("test edit needs something to change: --title --status --proof --notes --steps --expected --attach --data-file --expected-file".into()));

@@ -299,6 +299,37 @@ fn test_cases_take_evidence_files_from_run_and_edit() {
 }
 
 #[test]
+fn parallel_edit_attach_calls_lose_no_file() {
+    // KBM-43 tester finding: edits that read the list and wrote it back whole overwrote each other.
+    let b = iso!();
+    let k = setup(&b);
+    b.ok(&["test", &k, "add", "race case"]);
+    let dir = std::env::temp_dir().join(format!("kb-race-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files: Vec<String> = (0..6)
+        .map(|n| {
+            let p = dir.join(format!("f{n}.txt"));
+            std::fs::write(&p, format!("{n}")).unwrap();
+            p.to_string_lossy().into_owned()
+        })
+        .collect();
+    std::thread::scope(|s| {
+        for f in &files {
+            let (b, k) = (&b, &k);
+            s.spawn(move || {
+                let (c, o, e) = b.kb(&["test", k, "TC-1", "edit", "--attach", f]);
+                assert_eq!(c, 0, "{o}{e}");
+            });
+        }
+    });
+    let o = b.ok(&["show", &k, "--only", "tests"]);
+    for n in 0..6 {
+        assert!(o.contains(&format!("f{n}.txt")), "f{n}.txt lost: {o}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn errors_name_the_next_step() {
     let b = iso!();
     setup(&b);
