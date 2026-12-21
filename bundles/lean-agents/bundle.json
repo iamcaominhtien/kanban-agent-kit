@@ -1,6 +1,6 @@
 {
   "name": "lean-agents",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "Subagents and skills for work that floods the main context: test runs on a cheap model, an Opus adviser, a test writer and executor, a search agent, a delegation rule, and skills to ship, delegate, call the advisor, verify, write for a reader, develop an idea and break a ticket down",
   "files": [
     {
