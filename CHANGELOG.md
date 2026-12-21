@@ -4,6 +4,17 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.31.0] - 2026-12-21
+
+### Added
+
+- **kb:** Support kanban-board-mcp v5.8.0 canvas design system and stream anchors ([#45](https://github.com/iamcaominhtien/kanban-agent-kit/pull/45))
+
+  - `kanban-kit kb canvas design-system ID [--section all|tokens|components|catalog]` and `kb canvas design-system-set ID (JSON | --file F | -)` for reading and updating Canvas Design Systems.
+  - `kanban-kit kb canvas show ID [--frame F] [--path DIR [--force]]` to export frame files.
+  - `kanban-kit kb stream wait` now displays `ds_rev` and Canvas comment anchor summaries (`point`, `element`, `box`, `freehand`).
+  - Updated `kb doctor` tool baseline for `kanban-board-mcp` v5.8.0.
+
 ## [0.30.0] - 2026-12-21
 
 ### Added
