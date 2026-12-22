@@ -54,65 +54,71 @@ jobs:
             --title "kanban-kit $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
   build:
-    name: Build ${{ matrix.target }}
+    name: Build ${{ matrix.name }}
     needs: plan
     if: needs.plan.outputs.version != ''
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
     strategy:
-      fail-fast: true
+      # a job that finds no runner must not cancel the others
+      fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-24.04, name: Linux, targets: x86_64-unknown-linux-gnu }
+          # both macOS archives in one job: macOS runners are the ones GitHub runs short of
+          - { os: macos-latest, name: macOS, targets: "aarch64-apple-darwin x86_64-apple-darwin" }
+          - { os: windows-latest, name: Windows, targets: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      - name: Add the targets
+        shell: bash
+        run: rustup target add ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
       # the usage window is built with the CLI: both go in every archive (and so in the npm packages)
-      - run: cargo build --release --locked -p kit-cli -p kit-app --target ${{ matrix.target }}
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p kit-cli -p kit-app $(printf -- '--target %s ' ${{ matrix.targets }})
       - name: Package and attach
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
-          TARGET: ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
         run: |
-          name="kanban-kit-v$VERSION-$TARGET"
-          mkdir "$name"
-          case "$TARGET" in
-            *windows*) bin=kanban-kit.exe; app=kanban-kit-app.exe ;;
-            *) bin=kanban-kit; app=kanban-kit-app ;;
-          esac
-          cp "target/$TARGET/release/$bin" "target/$TARGET/release/$app" LICENSE README.md "$name/"
-          # the binary must report the version of the release
-          if [ "$TARGET" != "x86_64-apple-darwin" ] || [ "$(uname -m)" = "x86_64" ]; then
-            test "$("$name/$bin" --version | tr -d '\r')" = "kanban-kit $VERSION"
-            # the window binary must start here (no window opens; see tools/app_smoke.py)
-            case "$TARGET" in *windows*) py=python ;; *) py=python3 ;; esac
-            "$py" tools/app_smoke.py "$name/$app"
-          fi
-          case "$TARGET" in
-            *windows*)
-              archive="$name.zip"
-              7z a -tzip "$archive" "$name" >/dev/null
-              sha256sum "$archive" > "$archive.sha256"
-              ;;
-            *)
-              archive="$name.tar.gz"
-              tar -czf "$archive" "$name"
-              shasum -a 256 "$archive" > "$archive.sha256"
-              ;;
-          esac
-          gh release upload "v$VERSION" "$archive" "$archive.sha256" --clobber
+          for TARGET in $TARGETS; do
+            name="kanban-kit-v$VERSION-$TARGET"
+            mkdir "$name"
+            case "$TARGET" in
+              *windows*) bin=kanban-kit.exe; app=kanban-kit-app.exe ;;
+              *) bin=kanban-kit; app=kanban-kit-app ;;
+            esac
+            cp "target/$TARGET/release/$bin" "target/$TARGET/release/$app" LICENSE README.md "$name/"
+            # the binary must report the version of the release
+            if [ "$TARGET" != "x86_64-apple-darwin" ] || [ "$(uname -m)" = "x86_64" ]; then
+              test "$("$name/$bin" --version | tr -d '\r')" = "kanban-kit $VERSION"
+              # the window binary must start here (no window opens; see tools/app_smoke.py)
+              case "$TARGET" in *windows*) py=python ;; *) py=python3 ;; esac
+              "$py" tools/app_smoke.py "$name/$app"
+            fi
+            case "$TARGET" in
+              *windows*)
+                archive="$name.zip"
+                7z a -tzip "$archive" "$name" >/dev/null
+                sha256sum "$archive" > "$archive.sha256"
+                ;;
+              *)
+                archive="$name.tar.gz"
+                tar -czf "$archive" "$name"
+                shasum -a 256 "$archive" > "$archive.sha256"
+                ;;
+            esac
+            gh release upload "v$VERSION" "$archive" "$archive.sha256" --clobber
+          done
 
   publish:
     name: Publish the release

@@ -61,6 +61,9 @@ pull request keeps it until it is marked ready.
 
 ## Releases
 
+When GitHub cancels a job of `Release` or `ci` on `main` because no runner took it,
+`rerun-no-runner.yml` asks for it again, up to three times (`tools/rerun_no_runner.py`).
+
 The merged commit of a pull request **is** the release, so a pull request that releases
 (`feat`, `fix`, `perf`, or breaking) carries its new version itself:
 

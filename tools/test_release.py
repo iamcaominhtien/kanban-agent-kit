@@ -123,6 +123,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         smoke = self.wf.index("tools/app_smoke.py")
         self.assertLess(smoke, self.wf.index("gh release upload"))
 
+    def test_both_mac_archives_come_from_one_job_and_no_job_cancels_another(self):
+        self.assertIn('targets: "aarch64-apple-darwin x86_64-apple-darwin"', self.wf)
+        self.assertEqual(self.wf.count("os: macos-latest"), 1)
+        self.assertIn("fail-fast: false", self.wf)
+        self.assertIn("for TARGET in $TARGETS; do", self.wf)
+
     def test_the_npm_tool_wants_what_the_workflow_ships(self):
         import npm_pack
 

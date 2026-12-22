@@ -1,0 +1,33 @@
+name: Re-run lost jobs
+
+# GitHub sometimes cancels a job because no hosted runner took it, most often on macOS. This
+# asks for those jobs again, up to three times; any other failure is left as it is.
+on:
+  workflow_run:
+    workflows: [Release, ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: rerun-no-runner-${{ github.event.workflow_run.id }}
+
+jobs:
+  rerun:
+    name: Run the lost jobs again
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the lost jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 tools/rerun_no_runner.py
