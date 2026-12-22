@@ -803,31 +803,41 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn std::io::Read) -> Result<Outcome> 
         )));
     }
     let text = cx.call(c.tool, Value::Object(m))?;
-    Ok(render(&text, a.has("full")))
+    Ok(render(&text, a))
 }
 
 /// One line for the answer; a `markdown` line the board returns is printed on its own line, so it
 /// can be pasted into a page as it is.
-fn render(text: &str, full: bool) -> Outcome {
+pub(super) fn render(text: &str, a: &Args) -> Outcome {
     let Ok(v) = serde_json::from_str::<Value>(text) else {
         return Outcome::text(text.trim().to_string());
     };
-    if full {
+    if a.has("full") {
         return Outcome::text(serde_json::to_string(&v).unwrap_or_default());
     }
     let mut lines = Vec::new();
+    // --json keeps one line of JSON; else the `watch` field becomes a line that says what to run
+    let listen = (!a.has("json"))
+        .then(|| super::stream::watch_line(&v, a))
+        .flatten();
     let mut v = compact(&v);
     if let Some(o) = v.as_object_mut() {
+        if listen.is_some() {
+            o.remove("watch");
+        }
         if let Some(Value::String(md)) = o.remove("markdown") {
             lines.push(format!(
                 "ok {}",
                 serde_json::to_string(&Value::Object(o.clone())).unwrap_or_default()
             ));
             lines.push(md);
+            lines.extend(listen);
             return Outcome::lines(lines);
         }
     }
-    Outcome::text(serde_json::to_string(&v).unwrap_or_default())
+    lines.push(serde_json::to_string(&v).unwrap_or_default());
+    lines.extend(listen);
+    Outcome::lines(lines)
 }
 
 /// A canvas folder is one frame (an `index.html` in it) or a folder of frame folders, each with its

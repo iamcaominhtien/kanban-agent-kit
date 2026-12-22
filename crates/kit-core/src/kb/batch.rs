@@ -15,7 +15,7 @@ use super::cli;
 use super::ctx::Cx;
 use super::{exec, Outcome};
 use crate::error::{KitError, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 /// One line of a batch file: its number, its text and the words it runs.
@@ -206,6 +206,19 @@ fn with_defaults(mut v: Vec<String>, a: &Args) -> Vec<String> {
 /// The exit code of an error, as the batch reports it.
 fn code_of(e: &KitError) -> i32 {
     e.exit_code()
+}
+
+/// Keeps the first of the `listen:` lines that say the same thing: one background run per page is enough, however
+/// many lines changed it.
+fn one_listen_each(lines: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    lines
+        .into_iter()
+        .filter(|line| {
+            line.split_once("] listen: ")
+                .is_none_or(|(_, command)| seen.insert(command.to_string()))
+        })
+        .collect()
 }
 
 /// Runs a batch: groups in order; a parallel group runs up to --parallel N (default 4) lines at once.
@@ -482,7 +495,7 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
                             lines_out.push(format!("  {}", r.raw));
                         }
                     }
-                    let mut o = Outcome::lines(lines_out);
+                    let mut o = Outcome::lines(one_listen_each(lines_out));
                     o.failed = first_fail;
                     return Ok(o);
                 }
@@ -510,7 +523,7 @@ pub fn run(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             ""
         }
     ));
-    let mut o = Outcome::lines(lines_out);
+    let mut o = Outcome::lines(one_listen_each(lines_out));
     o.failed = first_fail;
     Ok(o)
 }
