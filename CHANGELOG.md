@@ -11,6 +11,7 @@ pull requests (see CONTRIBUTING.md).
 - **agents:** Ship without a board, with GitHub issues as tickets ([#54](https://github.com/iamcaominhtien/kanban-agent-kit/pull/54))
 
   - `lean-agents` 2.12.0: `kk-breakdown` and `kk-ship` now work without a Kanban board (for example in a Claude cloud session). Tickets become GitHub issues, after you approve, and test cases, runs and evidence are kept on the issue and pull request. A plan file is still available.
+  - `kk-breakdown`: when the coordinating session is itself in the cloud, it now checks its cloud children about every 20 minutes instead of running a background loop, and tells you when one waits for your approval. Restarting the watcher on your machine no longer gives a piece more time.
 
 ## [0.34.1] - 2026-12-22
 
