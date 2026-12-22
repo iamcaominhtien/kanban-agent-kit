@@ -4,13 +4,16 @@ name: Strip footer
 # writes, after the session sent it, so it can only be removed here. The edit is made with
 # GITHUB_TOKEN, which starts no new workflow run. `issues` and `issue_comment` run the copy on
 # the main branch.
+#
+# A draft pull request is left alone: its description is rewritten while the work runs, and a
+# removal made at the same moment would overwrite the newer text. It is stripped when it is ready.
 on:
   issues:
     types: [opened, edited]
   issue_comment:
     types: [created, edited]
   pull_request:
-    types: [opened, edited]
+    types: [opened, edited, ready_for_review]
 
 permissions:
   contents: read
@@ -28,6 +31,7 @@ jobs:
       contains(github.event.comment.body || github.event.issue.body || github.event.pull_request.body, 'Claude Code]')
       && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.issue.author_association || github.event.pull_request.author_association)
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
