@@ -125,7 +125,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_both_mac_archives_come_from_one_job_and_no_job_cancels_another(self):
         self.assertIn('targets: "aarch64-apple-darwin x86_64-apple-darwin"', self.wf)
-        self.assertEqual(self.wf.count("os: macos-latest"), 1)
+        self.assertEqual(len(re.findall(r"os: macos-", self.wf)), 1)
+        self.assertIn("os: macos-15-intel", self.wf)
+        self.assertIn("aarch64-apple-darwin:x86_64)", self.wf)
         self.assertIn("fail-fast: false", self.wf)
         self.assertIn("for TARGET in $TARGETS; do", self.wf)
 

@@ -67,8 +67,9 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, name: Linux, targets: x86_64-unknown-linux-gnu }
-          # both macOS archives in one job: macOS runners are the ones GitHub runs short of
-          - { os: macos-latest, name: macOS, targets: "aarch64-apple-darwin x86_64-apple-darwin" }
+          # both macOS archives in one job, on an Intel machine: GitHub runs short of arm64 macOS
+          # runners. It cross-compiles arm64, which it cannot run: ci covers macOS on arm64.
+          - { os: macos-15-intel, name: macOS, targets: "aarch64-apple-darwin x86_64-apple-darwin" }
           - { os: windows-latest, name: Windows, targets: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
@@ -98,13 +99,16 @@ jobs:
               *) bin=kanban-kit; app=kanban-kit-app ;;
             esac
             cp "target/$TARGET/release/$bin" "target/$TARGET/release/$app" LICENSE README.md "$name/"
-            # the binary must report the version of the release
-            if [ "$TARGET" != "x86_64-apple-darwin" ] || [ "$(uname -m)" = "x86_64" ]; then
-              test "$("$name/$bin" --version | tr -d '\r')" = "kanban-kit $VERSION"
-              # the window binary must start here (no window opens; see tools/app_smoke.py)
-              case "$TARGET" in *windows*) py=python ;; *) py=python3 ;; esac
-              "$py" tools/app_smoke.py "$name/$app"
-            fi
+            # the binary must report the version of the release, where this machine can run it
+            case "$TARGET:$(uname -m)" in
+              aarch64-apple-darwin:x86_64) echo "$TARGET cannot run here" ;;
+              *)
+                test "$("$name/$bin" --version | tr -d '\r')" = "kanban-kit $VERSION"
+                # the window binary must start here (no window opens; see tools/app_smoke.py)
+                case "$TARGET" in *windows*) py=python ;; *) py=python3 ;; esac
+                "$py" tools/app_smoke.py "$name/$app"
+                ;;
+            esac
             case "$TARGET" in
               *windows*)
                 archive="$name.zip"
