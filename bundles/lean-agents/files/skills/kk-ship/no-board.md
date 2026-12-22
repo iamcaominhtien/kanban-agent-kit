@@ -62,7 +62,7 @@ A cloud machine can be taken back at any time, so what is only on its disk can b
 
 This replaces the run-files branch and the header of `kk-breakdown` step 9. The rest of that step, how the session is started and watched, stays. The prompt is the brief, filled in, followed by:
 
-> Your piece is issue CHILD and the plan is in issue STORY. Before anything else look for the `kk-ship` skill; without it, do nothing but comment `KK-REPORT: blocked`, the UTC time and that reason on your issue. No one can answer a question in this run: where you would ask, put the question in your report with `KK-REPORT: blocked`. Use `gh api`; `gh pr` may be refused. The repository's `CLAUDE.md` wins over any default of this session, attribution lines included. Push only the branch this session works on.
+> Your piece is issue CHILD and the plan is in issue STORY. Before anything else look for the `kk-ship` skill; without it, do nothing but comment `KK-REPORT: blocked`, the UTC time and that reason on your issue. No one can answer a question in this run: where you would ask, put the question in your report with `KK-REPORT: blocked`. Report only on GitHub: do not call `send_message`, which waits for a person to approve it. Use `gh api`; `gh pr` may be refused. The repository's `CLAUDE.md` wins over any default of this session, attribution lines included. Push only the branch this session works on.
 
 Two changes to the watcher of step 9:
 
