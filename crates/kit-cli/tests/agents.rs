@@ -2577,7 +2577,7 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "**Waiting for a child.** Do not poll in this conversation.",
         "`since` is `0` the first time",
         "so an old report or an old silence is not taken for a new one",
-        "cannot message you back (a message from a cloud session to another needs a person's approval each time)",
+        "cannot message you back (a message from a child to the session that started it waits for a person's approval)",
         "Find it by its title, not its branch.",
         "then start the watcher again with a new `since`; restart a child at most twice, then report it to the user",
         "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
@@ -2878,6 +2878,9 @@ fn the_watcher_with_the_no_board_changes_sees_the_child_and_no_one_else() {
     assert_eq!(run(&pr("o/r", "story/gh-1-x"), "[]"), "ended: merged u5");
     assert_eq!(run(&pr("stranger/r", "story/gh-1-x"), "[]"), "waiting");
     assert_eq!(run(&pr("o/r", "main"), "[]"), "waiting");
+    assert!(page.contains(
+        "For the story's own run, whose pull request targets the main branch, write that branch"
+    ));
     assert_eq!(run("[]", &comment("OWNER")), "ended: report on issue 2");
     assert_eq!(run("[]", &comment("NONE")), "waiting");
 }
