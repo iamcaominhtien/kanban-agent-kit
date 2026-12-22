@@ -1327,3 +1327,151 @@ fn test_edit_fails_when_another_write_replaced_the_file_just_sent() {
     .unwrap_err();
     assert!(e.to_string().contains("and not mine.png"), "{e}");
 }
+
+/// A board answer to a change, with the `watch` field an outside AI is given.
+fn changed_with_watch(id: &str, kind: &str) -> ToolOutput {
+    ToolOutput {
+        is_error: false,
+        text: json!({
+            "id": id,
+            "version": 2,
+            "watch": {"kind": kind, "id": id, "session": "s9", "command": "curl ...", "note": "..."}
+        })
+        .to_string(),
+    }
+}
+
+#[test]
+fn a_batch_prints_each_listen_command_once() {
+    let f = Fake::new(vec![
+        changed_with_watch("p1", "doc"),
+        changed_with_watch("p1", "doc"),
+        changed_with_watch("p2", "doc"),
+    ]);
+    let text = "doc reply p1 --text a\ndoc reply p1 --text b\ndoc reply p2 --text c\n";
+    let o = exec_with(&f, &argv(&["batch", "-"]), &mut text.as_bytes()).unwrap();
+    let listens: Vec<&String> = o.lines.iter().filter(|l| l.contains("listen: ")).collect();
+    assert_eq!(listens.len(), 2, "{:?}", o.lines);
+}
+
+#[test]
+fn a_change_prints_the_command_that_listens_for_comments() {
+    let f = Fake::new(vec![changed_with_watch("cv_1", "canvas")]);
+    let o = exec_with(
+        &f,
+        &argv(&["canvas", "rm", "cv_1", "--yes"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert!(!o.lines[0].contains("curl"), "{:?}", o.lines);
+    // the program is named by its full path: an older `kanban-kit` on PATH has no `listen`
+    let kit = std::env::current_exe().unwrap();
+    let kit = crate::install::shell_word(&kit);
+    assert_eq!(
+        o.lines[1],
+        format!(
+            "listen: run `{kit} kb stream listen canvas cv_1 --session s9` in the background now; \
+             it returns when the user sends comments"
+        )
+    );
+
+    let f = Fake::new(vec![changed_with_watch("th_1", "doc")]);
+    let o = exec_with(
+        &f,
+        &argv(&[
+            "doc",
+            "reply",
+            "th_1",
+            "--text",
+            "done",
+            "--as",
+            "Antigravity",
+        ]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    assert!(
+        o.lines[0].starts_with("ok doc replied th_1"),
+        "{:?}",
+        o.lines
+    );
+    assert!(
+        o.lines[1].contains("kb stream listen doc th_1 --session s9 --as Antigravity`"),
+        "{:?}",
+        o.lines
+    );
+}
+
+#[test]
+fn stream_listen_subscribes_and_waits_in_one_call_and_says_how_to_go_on() {
+    let f = Fake::with_rest(vec![
+        json!({"events": [{"thread_id": "th_1", "author": "Tien", "body": "Sửa đoạn đầu"}]}),
+        json!({"events": [], "disconnected": true, "disconnect_reason": "replaced"}),
+    ]);
+    let line = ["stream", "listen", "canvas", "cv_1", "--session", "s9"];
+    let o = exec_with(&f, &argv(&line), &mut std::io::empty()).unwrap();
+    assert_eq!(o.lines[0], "th_1 [new] Tien: Sửa đoạn đầu");
+    assert!(
+        o.lines[1].starts_with("next: answer each thread")
+            && o.lines[1].ends_with(" kb stream listen canvas cv_1 --session s9"),
+        "{:?}",
+        o.lines
+    );
+    let calls = f.rest_calls.lock().unwrap().clone();
+    assert_eq!(
+        calls[0].1,
+        "/comment-streams/canvas/cv_1/listen?agent=Claude&session=s9&timeout=0"
+    );
+
+    // another wait has taken over: no command to run
+    let o = exec_with(&f, &argv(&line), &mut std::io::empty()).unwrap();
+    assert_eq!(o.lines.len(), 1, "{:?}", o.lines);
+}
+
+/// A board that answers every REST call with one error.
+struct Failing(Fake, fn() -> crate::error::KitError);
+
+impl Transport for Failing {
+    fn call(&self, tool: &str, args: &Value) -> Result<ToolOutput> {
+        self.0.call(tool, args)
+    }
+    fn rpc(&self, m: &str, p: Value) -> Result<Value> {
+        self.0.rpc(m, p)
+    }
+    fn rest(
+        &self,
+        _method: &str,
+        _path: &str,
+        _body: Option<&Value>,
+        _timeout: Option<std::time::Duration>,
+    ) -> Result<Value> {
+        Err((self.1)())
+    }
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+}
+
+#[test]
+fn stream_listen_on_a_board_without_the_route_says_to_update_the_app() {
+    use crate::error::KitError;
+    let line = argv(&["stream", "listen", "canvas", "cv_1"]);
+    let page = || {
+        KitError::Io(
+            "the board answered 200 with something that is not JSON: <!doctype html>".into(),
+        )
+    };
+    for answer in [page as fn() -> KitError, || {
+        KitError::Conflict("the board answered HTTP 404: UI not built".into())
+    }] {
+        let f = Failing(Fake::new(vec![]), answer);
+        let e = exec_with(&f, &line, &mut std::io::empty()).unwrap_err();
+        assert!(e.to_string().contains("too old"), "{e}");
+    }
+    // a target that does not exist is not an old app
+    let f = Failing(Fake::new(vec![]), || {
+        KitError::Conflict("the board answered HTTP 404: No canvas with id cv_1".into())
+    });
+    let e = exec_with(&f, &line, &mut std::io::empty()).unwrap_err();
+    assert!(e.to_string().contains("No canvas"), "{e}");
+}

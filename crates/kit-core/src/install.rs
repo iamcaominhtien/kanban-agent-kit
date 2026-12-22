@@ -829,7 +829,7 @@ fn same_hook(r: &Value, h: &WantHook) -> bool {
 pub const KIT_PLACEHOLDER: &str = "{{KANBAN_KIT}}";
 
 /// The path as a shell word: plain when it is made of safe characters, else in single quotes.
-fn shell_word(p: &std::path::Path) -> String {
+pub(crate) fn shell_word(p: &std::path::Path) -> String {
     let s = crate::paths::for_shell(p);
     if !s.is_empty()
         && s.chars()
