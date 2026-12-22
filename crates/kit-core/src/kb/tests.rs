@@ -1342,6 +1342,19 @@ fn changed_with_watch(id: &str, kind: &str) -> ToolOutput {
 }
 
 #[test]
+fn a_batch_prints_each_listen_command_once() {
+    let f = Fake::new(vec![
+        changed_with_watch("p1", "doc"),
+        changed_with_watch("p1", "doc"),
+        changed_with_watch("p2", "doc"),
+    ]);
+    let text = "doc reply p1 --text a\ndoc reply p1 --text b\ndoc reply p2 --text c\n";
+    let o = exec_with(&f, &argv(&["batch", "-"]), &mut text.as_bytes()).unwrap();
+    let listens: Vec<&String> = o.lines.iter().filter(|l| l.contains("listen: ")).collect();
+    assert_eq!(listens.len(), 2, "{:?}", o.lines);
+}
+
+#[test]
 fn a_change_prints_the_command_that_listens_for_comments() {
     let f = Fake::new(vec![changed_with_watch("cv_1", "canvas")]);
     let o = exec_with(
