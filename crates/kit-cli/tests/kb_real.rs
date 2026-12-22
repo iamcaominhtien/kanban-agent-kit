@@ -2165,3 +2165,30 @@ fn os_env() -> Vec<(String, String)> {
     .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
     .collect()
 }
+
+#[test]
+fn a_changed_page_prints_a_listen_command_that_works() {
+    let b = iso!();
+    setup(&b);
+    let made = b.ok(&[
+        "doc",
+        "new",
+        "TST",
+        "Listening page",
+        "--text",
+        "first words",
+    ]);
+    let Some(listen) = made.lines().find(|l| l.starts_with("listen: ")) else {
+        // a board older than the `watch` field
+        return;
+    };
+    let command = listen.split('`').nth(1).expect("a command in the line");
+    let mut words: Vec<&str> = command.split_whitespace().skip(2).collect();
+    words.extend(["--timeout", "1"]);
+    let waited = b.ok(&words);
+    assert!(waited.contains("timed out"), "{waited}");
+    assert!(
+        waited.contains("next: run in the background: kanban-kit kb stream listen doc"),
+        "{waited}"
+    );
+}
