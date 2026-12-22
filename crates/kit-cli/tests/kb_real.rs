@@ -2183,12 +2183,18 @@ fn a_changed_page_prints_a_listen_command_that_works() {
         return;
     };
     let command = listen.split('`').nth(1).expect("a command in the line");
+    let program = command.split_whitespace().next().expect("a program");
+    assert!(
+        std::path::Path::new(program.trim_matches('\'')).is_absolute(),
+        "{command}"
+    );
     let mut words: Vec<&str> = command.split_whitespace().skip(2).collect();
     words.extend(["--timeout", "1"]);
     let waited = b.ok(&words);
     assert!(waited.contains("timed out"), "{waited}");
     assert!(
-        waited.contains("next: run in the background: kanban-kit kb stream listen doc"),
+        waited.contains("next: run in the background: ")
+            && waited.contains(" kb stream listen doc"),
         "{waited}"
     );
 }

@@ -294,6 +294,14 @@ fn heard(v: &Value) -> Outcome {
     Outcome::lines(lines)
 }
 
+/// How to run this very kanban-kit: its full path, so that the background run does not depend on
+/// `PATH` or find an older copy there that has no `listen`.
+fn this_kit() -> String {
+    std::env::current_exe()
+        .map(|p| crate::install::shell_word(&p))
+        .unwrap_or_else(|_| "kanban-kit".to_string())
+}
+
 /// The command that listens to a target again, under the same session.
 fn listen_command(kind: &str, id: &str, session: &str, name: Option<&str>) -> String {
     let name = match name {
@@ -301,7 +309,10 @@ fn listen_command(kind: &str, id: &str, session: &str, name: Option<&str>) -> St
         Some(n) => format!(" --as {n}"),
         None => String::new(),
     };
-    format!("kanban-kit kb stream listen {kind} {id} --session {session}{name}")
+    format!(
+        "{} kb stream listen {kind} {id} --session {session}{name}",
+        this_kit()
+    )
 }
 
 /// The line that tells an AI how to hear the comments on what it has just changed, from the `watch`

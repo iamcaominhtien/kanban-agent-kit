@@ -1351,10 +1351,15 @@ fn a_change_prints_the_command_that_listens_for_comments() {
     )
     .unwrap();
     assert!(!o.lines[0].contains("curl"), "{:?}", o.lines);
+    // the program is named by its full path: an older `kanban-kit` on PATH has no `listen`
+    let kit = std::env::current_exe().unwrap();
+    let kit = crate::install::shell_word(&kit);
     assert_eq!(
         o.lines[1],
-        "listen: run `kanban-kit kb stream listen canvas cv_1 --session s9` in the background now; \
-         it returns when the user sends comments"
+        format!(
+            "listen: run `{kit} kb stream listen canvas cv_1 --session s9` in the background now; \
+             it returns when the user sends comments"
+        )
     );
 
     let f = Fake::new(vec![changed_with_watch("th_1", "doc")]);
@@ -1395,7 +1400,7 @@ fn stream_listen_subscribes_and_waits_in_one_call_and_says_how_to_go_on() {
     assert_eq!(o.lines[0], "th_1 [new] Tien: Sửa đoạn đầu");
     assert!(
         o.lines[1].starts_with("next: answer each thread")
-            && o.lines[1].ends_with("kanban-kit kb stream listen canvas cv_1 --session s9"),
+            && o.lines[1].ends_with(" kb stream listen canvas cv_1 --session s9"),
         "{:?}",
         o.lines
     );
