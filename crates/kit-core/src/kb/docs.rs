@@ -179,7 +179,7 @@ pub fn read(cx: &Cx, a: &Args) -> Result<Outcome> {
 }
 
 /// The one-line answer for a page that was written: its id, version, title and changes.
-fn page_line(v: &Value, what: &str) -> Outcome {
+fn page_line(v: &Value, what: &str, a: &Args) -> Outcome {
     let id = v
         .get("id")
         .and_then(Value::as_str)
@@ -208,8 +208,10 @@ fn page_line(v: &Value, what: &str) -> Outcome {
         .and_then(Value::as_str)
         .map(|t| format!(" \"{t}\""))
         .unwrap_or_default();
+    let mut lines = vec![format!("ok doc {what} {id}{ver}{title}{ch}")];
+    lines.extend(super::stream::watch_line(v, a));
     Outcome {
-        lines: vec![format!("ok doc {what} {id}{ver}{title}{ch}")],
+        lines,
         value: Some(id),
         failed: None,
     }
@@ -224,7 +226,7 @@ fn call(cx: &Cx, m: Map<String, Value>, a: &Args, what: &str) -> Result<Outcome>
         )));
     }
     let v = cx.call_json("docs_write", Value::Object(m))?;
-    Ok(page_line(&v, what))
+    Ok(page_line(&v, what, a))
 }
 
 /// The text of a command: --text or --body, else the words after the verb or a --file.
@@ -499,7 +501,8 @@ pub fn write(cx: &Cx, a: &Args, stdin: &mut dyn Read) -> Result<Outcome> {
             if a.has("dry-run") {
                 return Ok(Outcome::text(format!("would call docs_write {}", Value::Object(m))));
             }
-            Ok(Outcome::text(cx.call("docs_write", Value::Object(m))?.trim().to_string()))
+            let text = cx.call("docs_write", Value::Object(m))?;
+            Ok(super::more::render(&text, a))
         }
         "versions" => {
             check(a, &["project", "limit"])?;

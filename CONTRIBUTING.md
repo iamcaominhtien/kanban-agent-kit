@@ -81,19 +81,29 @@ The merged commit of a pull request **is** the release, so a pull request that r
    the version files disagree, or `CHANGELOG.md` has no section for it.
 4. When the PR is merged, `.github/workflows/release.yml` builds `kanban-kit` for
    `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin` and
-   `x86_64-pc-windows-msvc`, checks that
-   each binary reports the release's version, and publishes the GitHub release `vX.Y.Z`
-   (tagged on the merged commit) with that `CHANGELOG.md` section as notes and one
-   `kanban-kit-vX.Y.Z-<target>.tar.gz` (`.zip` for Windows) plus its `.sha256` per target. The release stays a
-   draft until every build is attached, so a failed build leaves no tag. Nothing more is
-   committed to `main`.
-5. When that workflow has finished, `.github/workflows/npm.yml` puts the release's binaries on
-   npm (`tools/npm_pack.py`): `kanban-kit-darwin-arm64`, `-darwin-x64`, `-linux-x64`,
-   `-windows-x64`, then `kanban-kit`, which runs the one that fits. It needs the repository
-   secret `NPM_TOKEN` (an npm automation token) and says so, without failing, when it is
-   missing. Run it by hand (Actions, npm, Run workflow) to publish a release again: a package
-   already on npm is skipped. The Windows package needs the Windows archive, so a release
-   made before the Windows build existed cannot be published this way.
+   `x86_64-pc-windows-msvc` (`tools/release_build.sh`), checks that each binary reports the
+   release's version, and attaches one `kanban-kit-vX.Y.Z-<target>.tar.gz` (`.zip` for Windows)
+   plus its `.sha256` per target to a draft. It then publishes the GitHub release `vX.Y.Z`
+   (tagged on the merged commit) with that `CHANGELOG.md` section as notes. No target waits for
+   another: one that failed or got no runner is named in the notes. **Re-run failed jobs** on that
+   run adds it (GitHub allows this for 30 days) and leaves the files already there as they are. Do
+   not use **Re-run all jobs**, and do not count on a new run: once the tag exists both skip
+   everything. The notes say what is missing, not the run's colour (a job that got no runner keeps
+   the run red even when the Intel job covered it). With no complete target the release stays a
+   draft. Nothing more is committed to `main`.
+
+   Both macOS targets are built by one job on `macos-latest`. Only when that job gets no runner,
+   a second one builds them on `macos-15-intel`, where the Apple silicon binaries are built but
+   not run.
+5. When that workflow has finished, red or green, `.github/workflows/npm.yml` puts the published
+   release's binaries on npm (`tools/npm_pack.py`): `kanban-kit-darwin-arm64`, `-darwin-x64`,
+   `-linux-x64`, `-windows-x64`, then `kanban-kit`, which runs the one that fits. A platform the
+   release does not hold yet is asked for as `"<its last version> || X.Y.Z"`, so that system gets
+   the old binary (the launcher says so) until the new one is published; a fresh
+   `npm i -g kanban-kit` then picks it up. A published `kanban-kit` cannot be changed. It needs
+   the repository secret `NPM_TOKEN` (an npm automation token) and says so, without failing, when
+   it is missing. Run it by hand (Actions, npm, Run workflow) to publish a release again: a
+   package already on npm is skipped.
 
 Before the first tag exists, the version already in `Cargo.toml` is the first release and
 `bump` only writes its `CHANGELOG.md` section. After it, two PRs that both release cannot both

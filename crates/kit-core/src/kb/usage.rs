@@ -73,14 +73,15 @@ Example: kb diagram new TST flow.drawio --title \"Login flow\"",
     (
         "stream streams subscribe unsubscribe flush listen",
         "kb stream status (canvas|doc) ID [--project P]                     delivery mode, pending count and subscribers\n\
+kb stream listen (canvas|doc) ID [--as NAME] [--session ID]       subscribe and wait in one call (run in background)\n\
 kb stream subscribe (canvas|doc) ID [--as NAME] [--session ID]     returns subscriber id (cs_...; works in batch)\n\
 kb stream wait (canvas|doc) ID SUB_ID [--timeout S]                long-poll for comments (default 0 = wait forever)\n\
 kb stream mode (canvas|doc) ID batch|realtime                      switch between queued batch and realtime delivery\n\
 kb stream flush (canvas|doc) ID [--sub SUB_ID]                     send queued batch comments to watching AIs\n\
 kb stream state (canvas|doc) ID SUB_ID listening|working           update subscriber status\n\
 kb stream unsubscribe (canvas|doc) ID SUB_ID                       disconnect subscriber\n\
-Stop listening when wait returns disconnected (do_not_reconnect). Reply via `kb canvas comment ID TEXT --thread T --as NAME` or `kb doc reply T TEXT --as NAME`.\n\
-Example: kb stream subscribe canvas cv_abc123 --as Claude",
+Commands that change a page or canvas print the `listen` command to run. Stop listening when it returns disconnected (do_not_reconnect). Reply via `kb canvas comment ID TEXT --thread T --as NAME` or `kb doc reply T TEXT --as NAME`.\n\
+Example: kb stream listen doc 3f2a... --as Claude",
     ),
     (
         "schedule knowledge project member branch wait workspace",

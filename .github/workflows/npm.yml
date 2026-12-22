@@ -1,10 +1,12 @@
 name: npm
 
-# After a release is published, put its binaries on npm: one package per platform
-# (`kanban-kit-darwin-arm64`, ...) and the main package `kanban-kit` that runs the right one
-# (tools/npm_pack.py). Needs the repository secret NPM_TOKEN (an npm automation token);
-# without it this only says so. Run it by hand to publish a release again: a package that
-# is already on npm is skipped.
+# After a Release run, red or green, put the binaries of its published release on
+# npm: one package per platform (`kanban-kit-darwin-arm64`, ...) and the main package
+# `kanban-kit` that runs the right one (tools/npm_pack.py). A platform the release
+# does not hold yet falls back to its last package until it is added and this runs
+# again. Needs the repository secret NPM_TOKEN (an npm automation token); without it
+# this only says so. Run it by hand to publish a release again: a package that is
+# already on npm is skipped.
 on:
   workflow_run:
     workflows: [Release]
@@ -17,7 +19,8 @@ on:
 
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # a Release run with a platform missing is red and still publishes: the draft check below decides
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -60,7 +63,21 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir assets --pattern 'kanban-kit-v*'
-          python3 tools/npm_pack.py build "$VERSION" assets out
+          # what npm already holds of each platform: a missing one falls back to it. A failed
+          # query stops here, since a published package cannot be changed
+          for name in kanban-kit-darwin-arm64 kanban-kit-darwin-x64 kanban-kit-linux-x64 kanban-kit-windows-x64; do
+            npm view "$name" versions --json > "$RUNNER_TEMP/$name.json"
+          done
+          python3 - <<'PY'
+          import json, os, pathlib
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          found = {}
+          for file in temp.glob("kanban-kit-*.json"):
+              versions = json.loads(file.read_text())
+              found[file.stem] = [versions] if isinstance(versions, str) else versions
+          (temp / "published.json").write_text(json.dumps(found))
+          PY
+          python3 tools/npm_pack.py build "$VERSION" assets out "$RUNNER_TEMP/published.json"
       - name: Publish
         if: steps.plan.outputs.version != ''
         env:
@@ -74,5 +91,8 @@ jobs:
               echo "$name@$VERSION is on npm already"
               continue
             fi
-            (cd "$dir" && npm publish --access public --provenance)
+            # filling an old release must not move `latest` back to it
+            versions="$(npm view "$name" versions --json)"
+            tag="$(python3 tools/npm_pack.py tag "$VERSION" "$(printf '%s' "$versions" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(json.dumps([v] if isinstance(v, str) else v))')")"
+            (cd "$dir" && npm publish --access public --provenance --tag "$tag")
           done
