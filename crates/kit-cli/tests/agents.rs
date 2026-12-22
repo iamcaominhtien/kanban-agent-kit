@@ -1807,7 +1807,7 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         "never run the whole batch again",
         // a child waits for its blockers to merge into the story branch; the run merges them
         // itself when the user allowed it, and never closes a ticket
-        "A child starts only when every ticket it waits for is merged",
+        "A child starts building only when every ticket it waits for is merged",
         "it never closes a ticket",
         "if a gate failed or the user did not allow the merge, tell the user which pull requests to merge",
     ] {
@@ -1961,6 +1961,40 @@ fn kk_breakdown_uses_only_kb_commands_and_flags_the_board_skill_documents() {
         }
     }
     assert!(seen >= 8, "found {seen} kb commands");
+}
+
+/// A story run on 2026-12-22 merged with a severe finding left out of a reviewer's brief and with
+/// failed cases, and stood still for 5.6 hours because a woken turn could not start a session.
+#[test]
+fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "never tells the advisor or a tester to skip a finding or to stop reporting it",
+        "stays open until a later run confirms the fix",
+        "no severe or blocker finding open from any run",
+        "every written case passed",
+        "Changed for safety, please confirm",
+        "summed from the usage records in the transcripts",
+    ] {
+        assert!(ship.contains(rule), "kk-ship lacks: {rule}");
+    }
+    let t = breakdown_text(&sb);
+    for rule in [
+        "**Waiting sessions (desktop app, local or cloud):**",
+        "start every child and the story's own run",
+        "send that session a message to go on",
+        "`kk-ship`'s step 11 gates apply here too",
+        "compare it with what ships before you split it",
+        "**Design against product:**",
+        "Say where each check can run",
+        "in its prompt BASE is the story branch",
+        "message the story's waiting session to go on",
+        "the descriptions of the pull requests merged into BASE before you",
+        "all children are started at once, the ones not ready yet included",
+    ] {
+        assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
+    }
 }
 
 /// `kk-ship` always runs Phase 1 on its own; `kk-breakdown` owns the skip-Phase-1 handoff
