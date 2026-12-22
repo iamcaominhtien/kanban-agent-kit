@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.35.0] - 2026-12-22
+
+### Added
+
+- **agents:** Ship without a board, with GitHub issues as tickets ([#54](https://github.com/iamcaominhtien/kanban-agent-kit/pull/54))
+
+  - `lean-agents` 2.12.0: `kk-breakdown` and `kk-ship` now work without a Kanban board (for example in a Claude cloud session). Tickets become GitHub issues, after you approve, and test cases, runs and evidence are kept on the issue and pull request. A plan file is still available.
+
 ## [0.34.1] - 2026-12-22
 
 ### Fixed
