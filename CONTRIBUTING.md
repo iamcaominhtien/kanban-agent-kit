@@ -85,10 +85,12 @@ The merged commit of a pull request **is** the release, so a pull request that r
    release's version, and attaches one `kanban-kit-vX.Y.Z-<target>.tar.gz` (`.zip` for Windows)
    plus its `.sha256` per target to a draft. It then publishes the GitHub release `vX.Y.Z`
    (tagged on the merged commit) with that `CHANGELOG.md` section as notes. No target waits for
-   another: one that failed or got no runner is named in the notes, and the run stays red. **Re-run
-   failed jobs** on that run adds it (GitHub allows this for 30 days); a new run does nothing once
-   the tag exists. With no complete target the release stays a draft. Nothing more is committed to
-   `main`.
+   another: one that failed or got no runner is named in the notes. **Re-run failed jobs** on that
+   run adds it (GitHub allows this for 30 days) and leaves the files already there as they are. Do
+   not use **Re-run all jobs**, and do not count on a new run: once the tag exists both skip
+   everything. The notes say what is missing, not the run's colour (a job that got no runner keeps
+   the run red even when the Intel job covered it). With no complete target the release stays a
+   draft. Nothing more is committed to `main`.
 
    Both macOS targets are built by one job on `macos-latest`. Only when that job gets no runner,
    a second one builds them on `macos-15-intel`, where the Apple silicon binaries are built but

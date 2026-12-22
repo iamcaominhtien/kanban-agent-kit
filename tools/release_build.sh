@@ -7,6 +7,16 @@ set -euo pipefail
 
 target="$1"
 name="kanban-kit-v$VERSION-$target"
+case "$target" in
+  *windows*) archive="$name.zip" ;;
+  *) archive="$name.tar.gz" ;;
+esac
+# a re-run must not replace what the release already holds: npm keeps the first build
+there="$(gh release view "v$VERSION" --json assets -q '.assets[].name' | tr -d '\r')"
+if grep -qxF "$archive" <<<"$there" && grep -qxF "$archive.sha256" <<<"$there"; then
+  echo "$archive is in v$VERSION already: not built again"
+  exit 0
+fi
 # the usage window is built with the CLI: both go in every archive (and so in the npm packages)
 cargo build --release --locked -p kit-cli -p kit-app --target "$target"
 
@@ -31,12 +41,10 @@ esac
 
 case "$target" in
   *windows*)
-    archive="$name.zip"
     7z a -tzip "$archive" "$name" >/dev/null
     sha256sum "$archive" > "$archive.sha256"
     ;;
   *)
-    archive="$name.tar.gz"
     tar -czf "$archive" "$name"
     shasum -a 256 "$archive" > "$archive.sha256"
     ;;

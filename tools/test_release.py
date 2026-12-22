@@ -4,7 +4,9 @@ notes made of the titles and "Release notes" sections of the pull requests.
 Run with: python3 -m unittest discover -s tools -p 'test_*.py'
 """
 
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -116,6 +118,28 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def test_every_build_job_runs_that_script(self):
         self.assertNotIn("cargo build", self.wf)
         self.assertEqual(self.wf.count("bash tools/release_build.sh"), 5)
+
+    @unittest.skipIf(sys.platform == "win32", "needs a POSIX shell and a stand-in gh")
+    def test_a_target_the_release_holds_already_is_not_built_or_replaced(self):
+        script = Path(__file__).resolve().parent / "release_build.sh"
+        archive = "kanban-kit-v1.2.3-x86_64-unknown-linux-gnu.tar.gz"
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log"
+            for name, body in {
+                "gh": f'echo "gh $*" >> "{log}"\nprintf "%s\\n" {archive} {archive}.sha256',
+                "cargo": f'echo cargo >> "{log}"\nexit 1',
+            }.items():
+                tool = Path(tmp) / name
+                tool.write_text(f"#!/bin/sh\n{body}\n")
+                tool.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", VERSION="1.2.3")
+            run = subprocess.run(
+                ["bash", str(script), "x86_64-unknown-linux-gnu"], cwd=tmp, env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            called = log.read_text()
+            self.assertNotIn("cargo", called)
+            self.assertNotIn("upload", called)
 
     def test_it_builds_the_window_binary_with_the_cli(self):
         self.assertRegex(self.build, r"cargo build --release --locked -p kit-cli -p kit-app ")

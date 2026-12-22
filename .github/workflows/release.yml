@@ -7,9 +7,10 @@ name: Release
 # release `vX.Y.Z` (tagged on the pushed commit) with that section as notes.
 # No platform waits for another: each attaches its archive when it is built, and the
 # release is published with the ones there are, its notes naming the rest. A run
-# with a platform missing stays red: "Re-run failed jobs" on it adds the platform
-# (a new run does nothing once the tag exists). A release with no complete platform
-# stays a draft and has no tag. Nothing is committed to main.
+# with a job that failed or got no runner stays red: "Re-run failed jobs" on it adds
+# what is missing (a new run, or "Re-run all jobs", does nothing once the tag
+# exists). A release with no complete platform stays a draft and has no tag.
+# Nothing is committed to main.
 on:
   push:
     branches: [main]
