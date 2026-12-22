@@ -4,6 +4,16 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.34.1] - 2026-12-22
+
+### Fixed
+
+- **agents:** Keep findings open at the merge gate and start story sessions up front ([#51](https://github.com/iamcaominhtien/kanban-agent-kit/pull/51))
+
+  - `kk-ship` no longer lets a reviewer's brief hide a finding, and merges only when every written case passes, with a few logged exceptions.
+  - A `kk-breakdown` story run in the desktop app starts all its sessions at once, so it no longer waits for you to click between pieces.
+  - `kk-breakdown` compares a design with what already ships before splitting the work.
+
 ## [0.34.0] - 2026-12-21
 
 ### Added
