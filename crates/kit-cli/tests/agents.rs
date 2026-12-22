@@ -2784,6 +2784,9 @@ fn the_cloud_watcher_in_kk_breakdown_ends_on_a_report_a_merge_or_a_stall() {
     );
 }
 
+/// The watcher with the two changes of `no-board.md` sees the child's merged pull request and
+/// its report on the issue, and ignores a fork, another base and a stranger's comment.
+#[cfg(unix)]
 #[test]
 fn the_watcher_with_the_no_board_changes_sees_the_child_and_no_one_else() {
     use std::os::unix::fs::PermissionsExt;
