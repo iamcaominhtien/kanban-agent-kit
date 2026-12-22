@@ -5,8 +5,12 @@ name: Release
 # and tools/release.py). On every push to main, when the version in Cargo.toml has
 # no tag yet, this builds `kanban-kit` and `kanban-kit-app` for Linux and macOS and publishes the GitHub
 # release `vX.Y.Z` (tagged on the pushed commit) with that section as notes.
-# The release stays a draft until every binary is attached, so a failed build
-# leaves no half release and no tag. Nothing is committed to main.
+# No platform waits for another: each attaches its archive when it is built, and the
+# release is published with the ones there are, its notes naming the rest. A run
+# with a job that failed or got no runner stays red: "Re-run failed jobs" on it adds
+# what is missing (a new run, or "Re-run all jobs", does nothing once the tag
+# exists). A release with no complete platform stays a draft and has no tag.
+# Nothing is committed to main.
 on:
   push:
     branches: [main]
@@ -48,8 +52,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          # a draft left by an earlier failed run is replaced
-          gh release delete "v$VERSION" --yes >/dev/null 2>&1 || true
+          # a draft left by an earlier failed run is replaced; a published release is never touched
+          draft="$(gh release view "v$VERSION" --json isDraft -q .isDraft 2>/dev/null || true)"
+          if [ "$draft" = "false" ]; then
+            echo "::error::v$VERSION is published but its tag is missing: sort that out by hand"
+            exit 1
+          fi
+          if [ "$draft" = "true" ]; then gh release delete "v$VERSION" --yes; fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
             --title "kanban-kit $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
@@ -62,12 +71,10 @@ jobs:
     permissions:
       contents: write
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
@@ -77,54 +84,94 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      # the usage window is built with the CLI: both go in every archive (and so in the npm packages)
-      - run: cargo build --release --locked -p kit-cli -p kit-app --target ${{ matrix.target }}
-      - name: Package and attach
+      - name: Build, package and attach
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          name="kanban-kit-v$VERSION-$TARGET"
-          mkdir "$name"
-          case "$TARGET" in
-            *windows*) bin=kanban-kit.exe; app=kanban-kit-app.exe ;;
-            *) bin=kanban-kit; app=kanban-kit-app ;;
-          esac
-          cp "target/$TARGET/release/$bin" "target/$TARGET/release/$app" LICENSE README.md "$name/"
-          # the binary must report the version of the release
-          if [ "$TARGET" != "x86_64-apple-darwin" ] || [ "$(uname -m)" = "x86_64" ]; then
-            test "$("$name/$bin" --version | tr -d '\r')" = "kanban-kit $VERSION"
-            # the window binary must start here (no window opens; see tools/app_smoke.py)
-            case "$TARGET" in *windows*) py=python ;; *) py=python3 ;; esac
-            "$py" tools/app_smoke.py "$name/$app"
-          fi
-          case "$TARGET" in
-            *windows*)
-              archive="$name.zip"
-              7z a -tzip "$archive" "$name" >/dev/null
-              sha256sum "$archive" > "$archive.sha256"
-              ;;
-            *)
-              archive="$name.tar.gz"
-              tar -czf "$archive" "$name"
-              shasum -a 256 "$archive" > "$archive.sha256"
-              ;;
-          esac
-          gh release upload "v$VERSION" "$archive" "$archive.sha256" --clobber
+        run: bash tools/release_build.sh "${{ matrix.target }}"
+
+  # both macOS targets in one job: two jobs wait for two of the runners that are scarcest
+  macos:
+    name: Build macOS
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: macos-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    outputs:
+      started: ${{ steps.started.outputs.started }}
+    steps:
+      - id: started
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+      - name: Build, package and attach (Apple silicon)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash tools/release_build.sh aarch64-apple-darwin
+      - name: Build, package and attach (Intel)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash tools/release_build.sh x86_64-apple-darwin
+
+  # only when the job above got no runner at all. A build or a binary that failed there
+  # is not built again here, where the Apple silicon binary cannot be run
+  macos-intel:
+    name: Build macOS on an Intel runner
+    needs: [plan, macos]
+    if: ${{ !cancelled() && needs.plan.outputs.version != '' && needs.macos.result != 'success' && needs.macos.outputs.started != 'true' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-intel
+      - name: Build, package and attach (Intel)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash tools/release_build.sh x86_64-apple-darwin
+      - name: Build, package and attach (Apple silicon)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash tools/release_build.sh aarch64-apple-darwin
 
   publish:
     name: Publish the release
-    needs: [plan, build]
+    needs: [plan, build, macos, macos-intel]
+    if: ${{ !cancelled() && needs.plan.outputs.version != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Publish
+      - uses: actions/checkout@v4
+      - name: Publish what was built
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.plan.outputs.version }}
-        run: gh release edit "v$VERSION" --draft=false
+        run: |
+          assets="$(gh release view "v$VERSION" --json assets -q '.assets[].name')"
+          gh release view "v$VERSION" --json body -q .body > "$RUNNER_TEMP/body.md"
+          # fails, and leaves the draft, when no platform is complete
+          # shellcheck disable=SC2086  # one argument per asset; their names have no spaces
+          python3 tools/release_assets.py notes "$VERSION" "$RUNNER_TEMP/body.md" $assets > "$RUNNER_TEMP/notes.md"
+          gh release edit "v$VERSION" --draft=false --notes-file "$RUNNER_TEMP/notes.md"

@@ -4,7 +4,9 @@ notes made of the titles and "Release notes" sections of the pull requests.
 Run with: python3 -m unittest discover -s tools -p 'test_*.py'
 """
 
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -110,24 +112,52 @@ class ReleaseWorkflowTest(unittest.TestCase):
     """The release must ship the window binary next to the CLI, and prove it starts."""
 
     wf = (Path(__file__).resolve().parent.parent / ".github/workflows/release.yml").read_text()
+    #: What builds, packs and attaches one target.
+    build = (Path(__file__).resolve().parent / "release_build.sh").read_text()
+
+    def test_every_build_job_runs_that_script(self):
+        self.assertNotIn("cargo build", self.wf)
+        self.assertEqual(self.wf.count("bash tools/release_build.sh"), 5)
+
+    @unittest.skipIf(sys.platform == "win32", "needs a POSIX shell and a stand-in gh")
+    def test_a_target_the_release_holds_already_is_not_built_or_replaced(self):
+        script = Path(__file__).resolve().parent / "release_build.sh"
+        archive = "kanban-kit-v1.2.3-x86_64-unknown-linux-gnu.tar.gz"
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log"
+            for name, body in {
+                "gh": f'echo "gh $*" >> "{log}"\nprintf "%s\\n" {archive} {archive}.sha256',
+                "cargo": f'echo cargo >> "{log}"\nexit 1',
+            }.items():
+                tool = Path(tmp) / name
+                tool.write_text(f"#!/bin/sh\n{body}\n")
+                tool.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", VERSION="1.2.3")
+            run = subprocess.run(
+                ["bash", str(script), "x86_64-unknown-linux-gnu"], cwd=tmp, env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            called = log.read_text()
+            self.assertNotIn("cargo", called)
+            self.assertNotIn("upload", called)
 
     def test_it_builds_the_window_binary_with_the_cli(self):
-        self.assertRegex(self.wf, r"cargo build --release --locked -p kit-cli -p kit-app ")
+        self.assertRegex(self.build, r"cargo build --release --locked -p kit-cli -p kit-app ")
 
     def test_both_binaries_go_into_every_archive(self):
-        self.assertIn("app=kanban-kit-app.exe", self.wf)
-        self.assertIn("app=kanban-kit-app ;;", self.wf)
-        self.assertIn('"target/$TARGET/release/$app"', self.wf)
+        self.assertIn("app=kanban-kit-app.exe", self.build)
+        self.assertIn("app=kanban-kit-app;", self.build)
+        self.assertIn('"target/$target/release/$app"', self.build)
 
     def test_the_window_binary_must_start_before_the_archive_is_attached(self):
-        smoke = self.wf.index("tools/app_smoke.py")
-        self.assertLess(smoke, self.wf.index("gh release upload"))
+        smoke = self.build.index("tools/app_smoke.py")
+        self.assertLess(smoke, self.build.index("gh release upload"))
 
     def test_the_npm_tool_wants_what_the_workflow_ships(self):
         import npm_pack
 
         for p in npm_pack.PLATFORMS:
-            self.assertIn(p["app"].replace(".exe", ""), self.wf)
+            self.assertIn(p["app"].replace(".exe", ""), self.build)
 
 
 if __name__ == "__main__":

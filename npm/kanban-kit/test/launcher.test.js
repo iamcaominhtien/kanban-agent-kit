@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { binaryPath, PACKAGES } = require('../bin/kanban-kit.js');
+const { binaryPath, olderBinary, PACKAGES } = require('../bin/kanban-kit.js');
 
 const launcher = path.join(__dirname, '..', 'bin', 'kanban-kit.js');
 
@@ -34,6 +34,18 @@ test('a missing platform package is told how npm skipped it', () => {
   assert.ok(e instanceof Error);
   assert.match(e.message, /kanban-kit-linux-x64/);
   assert.match(e.message, /omit=optional/);
+});
+
+test('a platform package of another version is reported, the same one is not', () => {
+  const load = (platformVersion) => (p) => ({ version: p === '../package.json' ? '1.1.0' : platformVersion });
+  assert.deepStrictEqual(olderBinary('darwin', 'arm64', load('1.0.0')), { got: '1.0.0', own: '1.1.0' });
+  assert.strictEqual(olderBinary('darwin', 'arm64', load('1.1.0')), null);
+  assert.strictEqual(
+    olderBinary('darwin', 'arm64', () => {
+      throw new Error('no such file');
+    }),
+    null
+  );
 });
 
 // A fake platform package whose binary is a script: the launcher must pass the arguments,
