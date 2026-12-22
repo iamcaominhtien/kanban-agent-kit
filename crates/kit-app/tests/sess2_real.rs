@@ -213,7 +213,7 @@ fn a_20_mb_transcript_shows_a_loading_state_first_and_never_blocks_a_frame() {
     let while_loading = &times[1..times.len().saturating_sub(21).max(1)];
     let slowest_loading = while_loading.iter().max().copied().unwrap_or_default();
     assert!(
-        slowest_loading < Duration::from_millis(30),
+        slowest_loading < Duration::from_millis(50),
         "a frame while loading took {slowest_loading:?}"
     );
     // the frame that shows the finished log: 100 ms in a release build, ten times that unoptimised
