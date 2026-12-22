@@ -1180,7 +1180,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0) and the kk-advisor skill (2.10.0) are the only other additions
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0) and no-board.md (2.12.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1198,7 +1198,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 13, "{files:?}");
+    assert_eq!(files.len(), 14, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -2123,6 +2123,73 @@ fn kk_breakdown_description_says_when_to_use_it_and_when_not() {
     assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
 }
 
+// ---- no board: GitHub holds the tickets, cases, runs and evidence ----
+
+fn no_board_file(sb: &Sb) -> std::path::PathBuf {
+    skill_file(sb, "kk-ship").with_file_name("no-board.md")
+}
+
+#[test]
+fn no_board_md_is_installed_beside_kk_ship_and_removed_with_the_bundle() {
+    let sb = sb();
+    let f = no_board_file(&sb);
+    assert_eq!(
+        sb.read(&f),
+        include_str!("../../../bundles/lean-agents/files/skills/kk-ship/no-board.md")
+    );
+    sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    assert!(!f.exists(), "uninstall left {}", f.display());
+}
+
+#[test]
+fn both_skills_read_no_board_md_only_when_there_is_no_board() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let split = breakdown_text(&sb);
+    for t in [&ship, &split] {
+        assert!(t.contains("`no-board.md`"), "no pointer");
+    }
+    assert!(
+        ship.contains("**No board** (no `kanban-ticket` skill, or `kb` does not answer)"),
+        "kk-ship does not say when to read it"
+    );
+    assert!(
+        split.contains(
+            "If that skill is not installed or the board does not answer, read `no-board.md`"
+        ),
+        "kk-breakdown does not say when to read it"
+    );
+}
+
+#[test]
+fn no_board_md_keeps_the_rules_that_protect_the_user() {
+    let sb = sb();
+    let t = sb.read(&no_board_file(&sb));
+    for rule in [
+        "With a board, use none of it",
+        "**Write nothing to GitHub before the user approves the plan.**",
+        "anyone can read the issues, comments and pull request text",
+        "key is `gh-N`",
+        "sub_issues",
+        "`OWNER`, `MEMBER` or `COLLABORATOR`",
+        "**Never close an issue.**",
+        "Never open an issue just to hold a record",
+        "**Create a branch only when it will be merged through a pull request.**",
+        "No `kk/` run-files branch",
+        "`refs #N`, never with `Closes`, `Fixes` or `Resolves`",
+        "`cases.md`",
+        "one comment on the pull request per round",
+        "Read it back",
+        "Split before 60,000",
+        "`evidence not stored`",
+        "Never commit evidence to a branch",
+        "take out secrets",
+        "`KK-REPORT: blocked`",
+    ] {
+        assert!(t.contains(rule), "no-board.md lacks: {rule}");
+    }
+}
+
 // ---- a denied write is an I/O failure: exit 1, and the message says what to do ----
 
 #[cfg(unix)]
@@ -2498,13 +2565,19 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "in a background run it stops with \"--cloud requires an interactive terminal\"",
         "give the user that line to paste",
         "whether `--model` and `--effort` apply to a cloud session is not documented",
-        "There is no command that lists a cloud session's state or prints its result",
+        "there is no command that lists a cloud session's state or prints its result",
+        "**A cloud coordinator** (this conversation has `send_later` and `get_session`) runs no script",
+        "Keep one `send_later` check-in for the whole story",
+        "call `get_session` only for those not ended",
+        "a restart gives the piece no more time",
+        "a stop that printed no line means start it again with the same values",
+        "Do not call `send_message`: it waits for a person to approve it.",
         "`claude -p \"MESSAGE\" --cloud SESSION_ID`",
         // waiting
         "**Waiting for a child.** Do not poll in this conversation.",
         "`since` is `0` the first time",
         "so an old report or an old silence is not taken for a new one",
-        "cannot message you back (a message from a cloud session to another needs a person's approval each time)",
+        "cannot message you back (a message from a child to the session that started it waits for a person's approval)",
         "Find it by its title, not its branch.",
         "then start the watcher again with a new `since`; restart a child at most twice, then report it to the user",
         "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
@@ -2566,7 +2639,9 @@ fn the_cloud_watcher_in_kk_breakdown_ends_on_a_report_a_merge_or_a_stall() {
     let run = |settings: &str, prs: &str| -> String {
         let fixture = dir.path().join("prs.json");
         fs::write(&fixture, prs).unwrap();
-        let body = script.replacen(first.trim_start(), settings, 1);
+        let body = script
+            .replacen(first.trim_start(), settings, 1)
+            .replace("start=STARTED", "start=$(date +%s)");
         let out = Command::new("bash")
             .arg("-c")
             .arg(&body)
@@ -2684,6 +2759,130 @@ fn the_cloud_watcher_in_kk_breakdown_ends_on_a_report_a_merge_or_a_stall() {
         "[]",
     );
     assert_eq!(v, "no pull request within the piece's minute limit");
+    // the start time is the child's, not the script's: started long ago, the limit is over
+    let late = script.replacen("start=STARTED", "start=1000", 1);
+    assert_ne!(late, script);
+    let fixture = dir.path().join("prs.json");
+    fs::write(&fixture, "[]").unwrap();
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(late.replacen(first.trim_start(), &settings("kak-12", 0), 1))
+        .env("FIXTURE", &fixture)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.path().display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "no pull request within the piece's minute limit"
+    );
+}
+
+/// The watcher with the two changes of `no-board.md` sees the child's merged pull request and
+/// its report on the issue, and ignores a fork, another base and a stranger's comment.
+#[cfg(unix)]
+#[test]
+fn the_watcher_with_the_no_board_changes_sees_the_child_and_no_one_else() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    if Command::new("jq").arg("--version").output().is_err() {
+        eprintln!("skipped: jq is not installed");
+        return;
+    }
+    let sb = sb();
+    let t = breakdown_text(&sb);
+    let page = sb.read(&no_board_file(&sb));
+    let line = |start: &str| {
+        page.lines()
+            .find(|l| l.starts_with(start))
+            .unwrap_or_else(|| panic!("no-board.md lacks the line {start}"))
+            .to_string()
+    };
+    let block = &t[t
+        .find("    repo=OWNER/REPO; key=")
+        .expect("the watcher block")..];
+    let block = &block[..block.find("\n    ```").expect("end of the block")];
+    let script: String = block
+        .lines()
+        .map(|l| l.strip_prefix("    ").unwrap_or(l))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let old_select = "select(.title | test(\\\"\\\\\\\\($key\\\\\\\\)\\\"; \\\"i\\\"))";
+    assert_eq!(script.matches(old_select).count(), 1, "the script's select");
+    let script = script
+        .replace(old_select, &line("select(("))
+        .replace("story/gh-N-slug", "story/gh-1-x")
+        .replace("OWNER/REPO", "o/r")
+        .replace("CHILD_LOWER", "gh-2")
+        .replace("LIMIT_SECONDS", "100000")
+        .replace("start=STARTED", "start=$(date +%s)")
+        .replace(
+            "while :; do",
+            &format!(
+                "while :; do\n  {}",
+                line("[ \"$(gh api")
+                    .replace("issues/N/", "issues/2/")
+                    .replace("on issue N", "on issue 2")
+            ),
+        );
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    fs::write(
+        &gh,
+        "#!/bin/sh\nfile=$PRS\ncase \"$2\" in */comments*) file=$COMMENTS;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$file\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |prs: &str, comments: &str| -> String {
+        fs::write(dir.path().join("prs.json"), prs).unwrap();
+        fs::write(dir.path().join("comments.json"), comments).unwrap();
+        // a sleeping loop means nothing ended it: stop it and say so
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(format!("sleep() {{ echo waiting; exit 0; }}\n{script}"))
+            .env("PRS", dir.path().join("prs.json"))
+            .env("COMMENTS", dir.path().join("comments.json"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    dir.path().display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            out.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let pr = |repo: &str, base: &str| {
+        format!(
+            r#"[{{"number":5,"title":"chore(gh-2): a","html_url":"u5","merged_at":"2026-01-01T00:00:00Z","updated_at":"2999-01-01T00:00:00Z","body":"","head":{{"repo":{{"full_name":"{repo}"}}}},"base":{{"ref":"{base}"}}}}]"#
+        )
+    };
+    let comment = |who: &str| {
+        format!(
+            r#"[{{"author_association":"{who}","body":"KK-REPORT: blocked","created_at":"2999-01-01T00:00:00Z"}}]"#
+        )
+    };
+    assert_eq!(run(&pr("o/r", "story/gh-1-x"), "[]"), "ended: merged u5");
+    assert_eq!(run(&pr("stranger/r", "story/gh-1-x"), "[]"), "waiting");
+    assert_eq!(run(&pr("o/r", "main"), "[]"), "waiting");
+    assert!(page.contains(
+        "For the story's own run, whose pull request targets the main branch, write that branch"
+    ));
+    assert_eq!(run("[]", &comment("OWNER")), "ended: report on issue 2");
+    assert_eq!(run("[]", &comment("NONE")), "waiting");
 }
 
 /// The footer step of `kk-breakdown` runs: with a stand-in `gh`, the platform's footer is cut from
