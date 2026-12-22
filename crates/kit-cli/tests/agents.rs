@@ -1180,7 +1180,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0) and the kk-advisor skill (2.10.0) are the only other additions
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0) and no-board.md (2.12.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1198,7 +1198,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 13, "{files:?}");
+    assert_eq!(files.len(), 14, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -2121,6 +2121,73 @@ fn kk_breakdown_description_says_when_to_use_it_and_when_not() {
     assert!(d.contains("ready") && d.contains("kk-ship"), "{d}");
     assert!(d.contains("not for"), "{d}");
     assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
+}
+
+// ---- no board: GitHub holds the tickets, cases, runs and evidence ----
+
+fn no_board_file(sb: &Sb) -> std::path::PathBuf {
+    skill_file(sb, "kk-ship").with_file_name("no-board.md")
+}
+
+#[test]
+fn no_board_md_is_installed_beside_kk_ship_and_removed_with_the_bundle() {
+    let sb = sb();
+    let f = no_board_file(&sb);
+    assert_eq!(
+        sb.read(&f),
+        include_str!("../../../bundles/lean-agents/files/skills/kk-ship/no-board.md")
+    );
+    sb.ok(&["uninstall", "lean-agents", "--scope", "user"]);
+    assert!(!f.exists(), "uninstall left {}", f.display());
+}
+
+#[test]
+fn both_skills_read_no_board_md_only_when_there_is_no_board() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let split = breakdown_text(&sb);
+    for t in [&ship, &split] {
+        assert!(t.contains("`no-board.md`"), "no pointer");
+    }
+    assert!(
+        ship.contains("**No board** (no `kanban-ticket` skill, or `kb` does not answer)"),
+        "kk-ship does not say when to read it"
+    );
+    assert!(
+        split.contains(
+            "If that skill is not installed or the board does not answer, read `no-board.md`"
+        ),
+        "kk-breakdown does not say when to read it"
+    );
+}
+
+#[test]
+fn no_board_md_keeps_the_rules_that_protect_the_user() {
+    let sb = sb();
+    let t = sb.read(&no_board_file(&sb));
+    for rule in [
+        "With a board, use none of it",
+        "**Write nothing to GitHub before the user approves the plan.**",
+        "anyone can read the issues, comments and pull request text",
+        "key is `gh-N`",
+        "sub_issues",
+        "`OWNER`, `MEMBER` or `COLLABORATOR`",
+        "**Never close an issue.**",
+        "Never open an issue just to hold a record",
+        "**Create a branch only when it will be merged through a pull request.**",
+        "No `kk/` run-files branch",
+        "`refs #N`, never with `Closes`, `Fixes` or `Resolves`",
+        "`cases.md`",
+        "one comment on the pull request per round",
+        "Read it back",
+        "Split before 60,000",
+        "`evidence not stored`",
+        "Never commit evidence to a branch",
+        "take out secrets",
+        "`KK-REPORT: blocked`",
+    ] {
+        assert!(t.contains(rule), "no-board.md lacks: {rule}");
+    }
 }
 
 // ---- a denied write is an I/O failure: exit 1, and the message says what to do ----

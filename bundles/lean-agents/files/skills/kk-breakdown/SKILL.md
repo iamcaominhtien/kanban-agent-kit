@@ -7,7 +7,7 @@ license: MIT
 
 The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: building is `kk-ship`, and it starts only when the user says so. The user decides everything that needs a decision once, in step 7; after "Create and ship" the run needs no further click: it opens the pull requests, watches and fixes CI, merges what the gates allow and reports.
 
-Use the board's `kb` commands from the `kanban-ticket` skill. If that skill is not installed or the board does not answer, write the breakdown to one plan file where the user says, and keep the same steps. Talk to the user in their language; tickets follow the project's rules.
+Use the board's `kb` commands from the `kanban-ticket` skill. If that skill is not installed or the board does not answer, read `no-board.md` in the `kk-ship` skill's folder and follow it wherever this skill says `kb`, "the board" or "Docs page": the tickets become GitHub issues, or one plan file where the user says, and the steps stay the same. Talk to the user in their language; tickets follow the project's rules.
 
 ## 1. Check that the ticket is ready
 
@@ -125,9 +125,13 @@ Show the user the plan and the drafts, in chat or in the harness's plan feature,
 - **Create only:** create the pieces and stop.
 - **Change it:** the user says what to change; fix it, send a change to the pieces or the criteria back to the advisor, and show the plan again.
 
+With no board, also say where the tickets will go, and what a public repository publishes (`no-board.md`, "Where the record goes").
+
 A question that is not answered yet is not a yes. Picking one of the first two takes the defaults of the open questions and of the two questions above that were not answered. Do not create tickets, items or pages on the board before the user picks one of the first two. The step-4 work-log line naming the drafts folder is the one exception.
 
 ## 8. Put it on the board
+
+With no board, create the tickets as `no-board.md` says, after the same answer, and skip the `kb` commands below.
 
 Create everything in one `kb batch -` call, so new keys flow into the later lines. Write a literal `$` in a batch line as `\$`. For a story: the type change, each child with its draft as the description (`--file`), its criteria and `--parent`, then the blockers. For one task: the type change, its sub-tasks and any missing criteria. Its description is replaced whole by `--desc` or `--file`, so never put the draft in alone: write one file with the user's text unchanged under a heading "Original request", then the draft below it, and set it with `kb edit KEY --file F`. Copy that text from the `description` field of `kb show KEY --full`: the default view cuts it short and joins its lines. After the edit, read it back the same way and check the original is there unchanged. If the batch stops, run only the lines it printed as not run; never run the whole batch again. Then:
 
@@ -172,7 +176,7 @@ This plan is `kk-ship`'s Phase 1, done once, here: the questions, the read-back 
       ```
 
     - With no `claude` command either, stop and give the user, for each ready child, the line to paste into a new session: the filled-in brief above (with CHILD, S and PAGE filled in), so the new session skips Phase 1 and keeps every rule of the brief. Go on when they say a child is done.
-  - **In Claude's cloud sessions** (only if the user chose it in step 7; a piece whose cases need an image or video attached as evidence runs on this machine instead). A cloud session clones the repository from GitHub at the branch you name. It reads that branch's `CLAUDE.md` and `.claude/`, not this machine's `~/.claude`, so the kit is not installed there, and it has no board and no `kb`. Everything it needs therefore travels in a file on a branch, which you build with shell commands, so the text never passes through your own output:
+  - **In Claude's cloud sessions** (only if the user chose it in step 7; a piece whose cases need an image or video attached as evidence runs on this machine instead). A cloud session clones the repository from GitHub at the branch you name. It reads that branch's `CLAUDE.md` and `.claude/`, not this machine's `~/.claude`, so the kit is not installed there, and it has no board and no `kb`. When this run has no board either, follow "Cloud child sessions" in `no-board.md` instead of the run-files branch below. Everything it needs therefore travels in a file on a branch, which you build with shell commands, so the text never passes through your own output:
     1. In a clean worktree of a separate branch `kk/KEY-slug` that no pull request targets (cut from `origin/main`: `git worktree add -b kk/KEY-slug DIR origin/main`), write `.kk/CHILD/brief.md` with `cat`: the header below; the brief above, filled in; the ticket's draft and the whole text of the plan page (`kb show CHILD --full`, `kb doc PAGE`), because it cannot read the board; then the installed `kk-ship`, `kk-delegate` and `kk-verify` skills and the `kk-tester-writer`, `kk-tester-execute`, `kk-advisor` and `kk-test-runner` agents, copied unchanged, each under its name (`~/.claude/skills/NAME/SKILL.md` and `~/.claude/agents/NAME.md`, or the same under the project's `.claude/`), so a later kit version reaches the cloud run too. Write the briefs of every child you are about to start before starting the first, in one commit with the story's key in lower case (`chore(STORY-in-lower-case): run files`), and push. A separate branch keeps the story branch still, so no running child has its base moved by it.
     2. Check the visibility of the repository (`gh api repos/OWNER/REPO --jq .visibility`). On a public one the plan text and the kit files are published on GitHub in that branch, and deleting the branch later does not unpublish what was fetched: step 7's Where question says so. Delete `kk/KEY-slug` (`gh api -X DELETE repos/OWNER/REPO/git/refs/heads/kk/KEY-slug`) when the story is merged.
 
