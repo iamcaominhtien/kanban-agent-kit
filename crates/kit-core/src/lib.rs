@@ -22,6 +22,7 @@ pub mod jobrun;
 pub mod jobs;
 pub mod jsondoc;
 pub mod kb;
+pub mod known;
 pub mod learner;
 pub mod lesson;
 pub mod limits;
