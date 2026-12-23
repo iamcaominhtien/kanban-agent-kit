@@ -218,9 +218,11 @@ fn documents_job_converts_only_what_changed() {
     git(&w.sb.proj(), &["mv", "docs/b.pdf", "docs/c.pdf"]);
     git(&w.sb.proj(), &["add", "-A"]);
     assert!(w.commit("edit and rename").status.success());
+    // the job moves the file first and writes the manifest last: wait for the manifest
     w.wait_for("rename", || {
-        w.sb.proj().join(".kk/converted/docs/c.pdf.md").exists()
+        w.manifest()["entries"]["docs/c.pdf"].is_object()
     });
+    assert!(w.sb.proj().join(".kk/converted/docs/c.pdf.md").exists());
     assert!(
         !w.sb.proj().join(".kk/converted/docs/b.pdf.md").exists(),
         "a rename moves the converted file"
