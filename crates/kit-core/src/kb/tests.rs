@@ -1355,6 +1355,27 @@ fn a_batch_prints_each_listen_command_once() {
 }
 
 #[test]
+fn a_change_after_the_user_stopped_a_listener_does_not_ask_to_listen_unconditionally() {
+    let mut answer = changed_with_watch("p1", "doc");
+    let mut body: serde_json::Value = serde_json::from_str(&answer.text).unwrap();
+    body["watch"]["after_stop"] = json!(true);
+    answer.text = body.to_string();
+    let f = Fake::new(vec![answer]);
+    let o = exec_with(
+        &f,
+        &argv(&["doc", "reply", "p1", "--text", "done"]),
+        &mut std::io::empty(),
+    )
+    .unwrap();
+    let line = o.lines.iter().find(|l| l.starts_with("listen: ")).unwrap();
+    assert!(
+        line.starts_with("listen: the user stopped an earlier listener here. Only if"),
+        "{line}"
+    );
+    assert!(!line.contains("background now"), "{line}");
+}
+
+#[test]
 fn a_change_prints_the_command_that_listens_for_comments() {
     let f = Fake::new(vec![changed_with_watch("cv_1", "canvas")]);
     let o = exec_with(

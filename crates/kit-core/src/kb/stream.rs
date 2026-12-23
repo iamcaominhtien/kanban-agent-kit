@@ -321,8 +321,17 @@ pub(super) fn watch_line(v: &Value, a: &Args) -> Option<String> {
     let watch = v.get("watch")?;
     let field = |k: &str| watch.get(k).and_then(Value::as_str);
     let command = listen_command(field("kind")?, field("id")?, field("session")?, a.get("as"));
+    // the board marks a session that follows the user's ×, so that a reply does not undo it
+    let after_stop = watch.get("after_stop").and_then(Value::as_bool) == Some(true);
+    let start = if after_stop {
+        "the user stopped an earlier listener here. Only if this change is for a request they made \
+         after that (not while you finish earlier comments), run"
+    } else {
+        "run"
+    };
+    let now = if after_stop { "" } else { " now" };
     Some(format!(
-        "listen: run `{command}` in the background now; it returns when the user sends comments"
+        "listen: {start} `{command}` in the background{now}; it returns when the user sends comments"
     ))
 }
 
