@@ -532,18 +532,19 @@ pub fn run_toggle(cli: &Cli, t: &Toggle, enable: bool) -> Result<(), KitError> {
             "this directory is your home folder, not a project; run kanban-kit inside a project or use --scope user".into(),
         ));
     }
-    if kind == Kind::Tool {
-        if let Ok(items) = kit_core::items::load(&eng, cli.scope()) {
-            if !items.iter().any(|i| i.kind == Kind::Tool && i.name == name) {
-                eprintln!("warning: no built-in tool named {name:?} appears in your recent sessions (names are case-sensitive, e.g. Artifact); the rule may do nothing");
-            }
-        }
-    }
-    let (plan, written) = if cli.dry_run {
+    // Asked before the write: the entry this switch adds must not make the name look real.
+    let unknown = kit_core::known::unknown_name_warning(&eng, kind, &name);
+    let (mut plan, written) = if cli.dry_run {
         (eng.plan(&[ch])?, Vec::new())
     } else {
         eng.apply(&[ch])?
     };
+    if let Some(w) = unknown {
+        eprintln!("{w}");
+        if cli.json {
+            plan.notes.insert(0, w);
+        }
+    }
     if !cli.dry_run
         && plan.files.iter().any(|f| f.path == eng.env.claude_json())
         && claude_running()

@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.35.1] - 2026-12-23
+
+### Fixed
+
+- **kb:** Do not ask to listen again right after the user stopped a listener ([#60](https://github.com/iamcaominhtien/kanban-agent-kit/pull/60))
+
+  After you stop a listening AI in the app, `kb` no longer tells it to listen again while it finishes the comments it already had.
+
 ## [0.35.0] - 2026-12-22
 
 ### Added
