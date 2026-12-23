@@ -3,16 +3,40 @@ on:
   push:
     branches: [main]
   pull_request:
+
+# a new push to a pull request ends the run of the one before, which would keep a macOS runner busy for nothing
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # no debug info: half the disk, so half the cache to restore; a failing test still names its file and line
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
+  # macOS runs on pull requests only. On main the same change is being released at that moment, and the two jobs
+  # competed for the macOS runners, which are often not to be had for 5 to 15 minutes.
+  systems:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - id: pick
+        env:
+          MACOS: ${{ github.event_name == 'pull_request' }}
+        run: |
+          list='{"os":"ubuntu-24.04","py":"python3"},{"os":"windows-latest","py":"python"}'
+          if [ "$MACOS" = true ]; then list="$list"',{"os":"macos-latest","py":"python3"}'; fi
+          echo "list=[$list]" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: systems
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, py: python3 }
-          - { os: macos-latest, py: python3 }
-          - { os: windows-latest, py: python }
+        include: ${{ fromJSON(needs.systems.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -23,7 +47,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # every item outside test code needs a doc comment (see CLAUDE.md, Documenting)
       - run: cargo clippy --workspace --locked -- -D missing_docs -D clippy::missing_docs_in_private_items
-      - run: cargo test --workspace --locked --no-fail-fast
+      # nextest runs the test files side by side (cargo test runs them one after the other), but no doc tests
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: cargo nextest run --workspace --locked --no-fail-fast
+      - run: cargo test --workspace --locked --doc
       # tools/design_compare.py (the usage app's design gate) reads pictures with these two
       - run: ${{ matrix.py }} -m pip install --break-system-packages pillow numpy
       - run: ${{ matrix.py }} -m unittest discover -s tools -p 'test_*.py'
