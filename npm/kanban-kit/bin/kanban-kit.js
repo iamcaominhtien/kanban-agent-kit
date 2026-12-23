@@ -29,11 +29,31 @@ function binaryPath(platform, arch, resolve) {
   }
 }
 
+// The version of the platform package when it is not this package's own, else null: a release
+// reaches npm before every platform is built, and until then npm installs the one before.
+// `load` is require.
+function olderBinary(platform, arch, load) {
+  try {
+    const own = load('../package.json').version;
+    const got = load(`${PACKAGES[`${platform}-${arch}`]}/package.json`).version;
+    return got === own ? null : { got, own };
+  } catch (_) {
+    return null;
+  }
+}
+
 function main() {
   const bin = binaryPath(process.platform, process.arch, require.resolve);
   if (bin instanceof Error) {
     process.stderr.write(`kanban-kit: ${bin.message}\n`);
     process.exit(1);
+  }
+  const old = olderBinary(process.platform, process.arch, require);
+  if (old) {
+    process.stderr.write(
+      `kanban-kit: this is the ${old.got} binary, not ${old.own}: this system's ${old.own} build was not on npm ` +
+        'when it was installed. Run `npm i -g kanban-kit` to get it.\n'
+    );
   }
   if (process.platform !== 'win32') {
     try {
@@ -63,4 +83,4 @@ function main() {
 if (require.main === module) {
   main();
 }
-module.exports = { binaryPath, PACKAGES };
+module.exports = { binaryPath, olderBinary, PACKAGES };

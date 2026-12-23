@@ -1,6 +1,6 @@
 {
   "name": "kanban-ticket",
-  "version": "2.2.0",
+  "version": "2.3.1",
   "description": "Work the Kanban board with short `kanban-kit kb` commands (tickets, items, docs, batches) instead of the Kanban MCP tools",
   "files": [
     {

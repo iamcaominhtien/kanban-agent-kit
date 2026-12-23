@@ -94,15 +94,17 @@ pub fn run(cx: &Cx, a: &Args) -> Result<Outcome> {
         "status" => status(cx, a),
         "subscribe" => subscribe(cx, a),
         "wait" => wait(cx, a),
+        "listen" => listen(cx, a),
         "mode" => mode(cx, a),
         "flush" => flush(cx, a),
         "state" => state(cx, a),
         "unsubscribe" => unsubscribe(cx, a),
         "" => Err(KitError::User(
-            "stream needs a verb: status, subscribe, wait, mode, flush, state, unsubscribe".into(),
+            "stream needs a verb: status, listen, subscribe, wait, mode, flush, state, unsubscribe"
+                .into(),
         )),
         other => Err(KitError::User(format!(
-            "stream has no verb {other:?}: status, subscribe, wait, mode, flush, state, unsubscribe"
+            "stream has no verb {other:?}: status, listen, subscribe, wait, mode, flush, state, unsubscribe"
         ))),
     }
 }
@@ -225,6 +227,11 @@ fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
     if let Some(o) = json_out(&v, a) {
         return Ok(o);
     }
+    Ok(heard(&v))
+}
+
+/// What a wait or a listen returned, one line per comment.
+fn heard(v: &Value) -> Outcome {
     if v.get("disconnected").and_then(Value::as_bool) == Some(true) {
         let reason = v
             .get("disconnect_reason")
@@ -239,13 +246,11 @@ fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("subscriber disconnected");
-        return Ok(Outcome::text(format!(
-            "disconnected ({reason}{dnr}): {msg}"
-        )));
+        return Outcome::text(format!("disconnected ({reason}{dnr}): {msg}"));
     }
     if v.get("timed_out").and_then(Value::as_bool) == Some(true) {
         let mode = v.get("mode").and_then(Value::as_str).unwrap_or("batch");
-        return Ok(Outcome::text(format!("timed out (mode={mode})")));
+        return Outcome::text(format!("timed out (mode={mode})"));
     }
     let events = v
         .get("events")
@@ -253,7 +258,7 @@ fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
         .cloned()
         .unwrap_or_default();
     if events.is_empty() {
-        return Ok(Outcome::text("no new comments".into()));
+        return Outcome::text("no new comments".into());
     }
     let lines = events
         .iter()
@@ -286,7 +291,137 @@ fn wait(cx: &Cx, a: &Args) -> Result<Outcome> {
             format!("{tid} [{tag}] {author}{ctx}: {body}")
         })
         .collect();
-    Ok(Outcome::lines(lines))
+    Outcome::lines(lines)
+}
+
+/// How to run this very kanban-kit: its full path, so that the background run does not depend on
+/// `PATH` or find an older copy there that has no `listen`.
+fn this_kit() -> String {
+    std::env::current_exe()
+        .map(|p| crate::install::shell_word(&p))
+        .unwrap_or_else(|_| "kanban-kit".to_string())
+}
+
+/// The command that listens to a target again, under the same session.
+fn listen_command(kind: &str, id: &str, session: &str, name: Option<&str>) -> String {
+    let name = match name {
+        Some(n) if n.contains(char::is_whitespace) => format!(" --as \"{n}\""),
+        Some(n) => format!(" --as {n}"),
+        None => String::new(),
+    };
+    format!(
+        "{} kb stream listen {kind} {id} --session {session}{name}",
+        this_kit()
+    )
+}
+
+/// The line that tells an AI how to hear the comments on what it has just changed, from the `watch`
+/// field of the board's answer. None when the board asks for nothing (or is older).
+pub(super) fn watch_line(v: &Value, a: &Args) -> Option<String> {
+    let watch = v.get("watch")?;
+    let field = |k: &str| watch.get(k).and_then(Value::as_str);
+    let command = listen_command(field("kind")?, field("id")?, field("session")?, a.get("as"));
+    // the board marks a session that follows the user's ×, so that a reply does not undo it
+    let after_stop = watch.get("after_stop").and_then(Value::as_bool) == Some(true);
+    let start = if after_stop {
+        "the user stopped an earlier listener here. Only if this change is for a request they made \
+         after that (not while you finish earlier comments), run"
+    } else {
+        "run"
+    };
+    let now = if after_stop { "" } else { " now" };
+    Some(format!(
+        "listen: {start} `{command}` in the background{now}; it returns when the user sends comments"
+    ))
+}
+
+/// A session name for a `listen` that was not given one.
+fn new_session() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("kb-{:x}-{nanos:x}", std::process::id())
+}
+
+/// A board without the `listen` route answers it with its web page (or a bare 404 when it has
+/// none); say what to do about it.
+fn too_old(e: KitError) -> KitError {
+    let old = match &e {
+        KitError::Io(m) => m.contains("not JSON") && m.to_ascii_lowercase().contains("<!doctype"),
+        KitError::Conflict(m) => m.starts_with("the board answered HTTP 404: UI not built"),
+        _ => false,
+    };
+    if !old {
+        return e;
+    }
+    KitError::User(
+        "this Kanban app is too old for `kb stream listen`: update the app (or use \
+         `kb stream subscribe`, then `kb stream wait`)"
+            .into(),
+    )
+}
+
+/// `kb stream listen (canvas|doc) ID [--as NAME] [--session ID] [--timeout S]`: subscribe and wait in
+/// one call.
+fn listen(cx: &Cx, a: &Args) -> Result<Outcome> {
+    check(
+        a,
+        &[
+            "as", "session", "timeout", "project", "json", "full", "dry-run",
+        ],
+    )?;
+    let kind = kind_of(need(a, 2, "the target kind (canvas or doc)")?)?;
+    let id = target_id(cx, a, kind)?;
+    let who = Who::from(a)?;
+    let session = a.get("session").map_or_else(new_session, str::to_string);
+    let secs = a.number("timeout")?.unwrap_or(0);
+    if secs > 3600 {
+        return Err(KitError::User(
+            "--timeout is from 0 (wait indefinitely) to 3600 seconds".into(),
+        ));
+    }
+    let path = format!(
+        "{}/listen?agent={}&session={}&timeout={secs}",
+        base_path(kind, &id),
+        encode_seg(&who.author),
+        encode_seg(&session)
+    );
+    if a.has("dry-run") {
+        return Ok(dry_run("GET", &path, None));
+    }
+    let socket_timeout = if secs == 0 {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(secs + 15)
+    };
+    let v =
+        cx.t.rest("GET", &path, None, Some(socket_timeout))
+            .map_err(too_old)?;
+    if let Some(o) = json_out(&v, a) {
+        return Ok(o);
+    }
+    let mut out = heard(&v);
+    let stop = v.get("do_not_reconnect").and_then(Value::as_bool) == Some(true)
+        || v.get("disconnect_reason").and_then(Value::as_str) == Some("replaced");
+    if !stop {
+        let answered = v
+            .get("events")
+            .and_then(Value::as_array)
+            .is_some_and(|e| !e.is_empty());
+        let reply = match (answered, kind) {
+            (false, _) => "",
+            (true, "doc") => "answer each thread (`kanban-kit kb doc reply THREAD TEXT`), then ",
+            (true, _) => {
+                "answer each thread (`kanban-kit kb canvas comment ID TEXT --thread THREAD`), then "
+            }
+        };
+        out.lines.push(format!(
+            "next: {reply}run in the background: {}",
+            listen_command(kind, &id, &session, a.get("as"))
+        ));
+    }
+    Ok(out)
 }
 
 /// Format a Canvas comment anchor JSON object concisely (`point`, `element`, `box`, `freehand`).

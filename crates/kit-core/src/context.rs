@@ -570,6 +570,15 @@ impl Calibration {
         self.merged.tok(kind, name, known)
     }
 
+    /// The skill or agent names any session read has listed; empty for other kinds.
+    pub fn listed_names(&self, kind: Kind) -> Vec<String> {
+        match kind {
+            Kind::Skill => self.merged.skills.keys().cloned().collect(),
+            Kind::Agent => self.merged.agents.keys().cloned().collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Set the token estimate of each measured item, and say where it comes from.
     pub fn apply(&self, items: &mut [Item]) {
         let known = known_mcp(items);
