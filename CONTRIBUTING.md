@@ -92,6 +92,10 @@ The merged commit of a pull request **is** the release, so a pull request that r
    the run red even when the Intel job covered it). With no complete target the release stays a
    draft. Nothing more is committed to `main`.
 
+   `.github/workflows/rerun-no-runner.yml` presses **Re-run failed jobs** by itself, up to three
+   times, when every job of a `Release` or `ci` run on `main` that did not succeed only lacked a
+   runner. A job that failed for any other reason leaves the whole run as it is.
+
    Both macOS targets are built by one job on `macos-latest`. Only when that job gets no runner,
    a second one builds them on `macos-15-intel`, where the Apple silicon binaries are built but
    not run.
