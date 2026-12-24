@@ -324,7 +324,13 @@ fn a_commit_that_takes_over_claudes_authorship_is_refused() {
             "git commit --reuse-message=HEAD --allow-empty",
             "Add --reset-author",
         ),
+        ("git commit -qC HEAD --allow-empty", "Add --reset-author"),
+        ("git commit -aCHEAD", "Add --reset-author"),
         ("git cherry-pick HEAD", "use `cherry-pick -n`"),
+        ("git cherry-pick HEAD", "commit.gpgsign=false commit ..."),
+        ("git cherry-pick -m 1 HEAD", "use `cherry-pick -n`"),
+        ("git cherry-pick -X theirs HEAD", "use `cherry-pick -n`"),
+        ("git cherry-pick HEAD~1..HEAD", "use `cherry-pick -n`"),
         (
             "git commit --author='Claude <noreply@anthropic.com>' -m x",
             "Drop --author",
@@ -340,6 +346,7 @@ fn a_commit_that_takes_over_claudes_authorship_is_refused() {
     for cmd in [
         "git commit --allow-empty -C HEAD --reset-author",
         "git commit -C HEAD~1",
+        "git commit -am 'C HEAD'",
         "git cherry-pick HEAD~1",
         "git cherry-pick -n HEAD",
     ] {
@@ -390,4 +397,44 @@ fn a_squash_message_given_to_the_merge_call_is_read() {
         "gh api -X PUT repos/o/r/pulls/1/merge -f commit_message='x\n\nCo-Authored-By: Claude'"
             .replace("\\n", "\n");
     assert!(refusal(&sb, &cmd).contains("a Co-Authored-By trailer"));
+}
+
+#[test]
+fn ending_a_stopped_cherry_pick_of_claudes_commit_needs_the_author_reset() {
+    let sb = repo("[user]\n\tname = A\n\temail = a@b.c\n");
+    commit_by(&sb, "Claude", "noreply@anthropic.com");
+    git(
+        &sb,
+        &["update-ref", "--no-deref", "CHERRY_PICK_HEAD", "HEAD"],
+    );
+    for cmd in ["git commit -m x", "git cherry-pick --continue"] {
+        let why = refusal(&sb, cmd);
+        assert!(
+            why.contains("Claude as the author. ") && why.contains("--reset-author"),
+            "{cmd}: {why}"
+        );
+    }
+    assert_eq!(refusal(&sb, "git commit --reset-author -m x"), "");
+}
+
+#[test]
+fn the_hook_never_makes_a_partial_clone_fetch() {
+    let sb = repo("[user]\n\tname = A\n\temail = a@b.c\n");
+    let ran = sb.proj().join("ran");
+    for (k, v) in [
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", "ssh://host.invalid/x"),
+        ("remote.origin.promisor", "true"),
+        ("core.sshCommand", "touch ran; false"),
+    ] {
+        git(&sb, &["config", k, v]);
+    }
+    let missing = "1".repeat(40);
+    refusal(&sb, &format!("git commit --allow-empty -C {missing}"));
+    refusal(&sb, &format!("git cherry-pick {missing}"));
+    assert!(
+        !ran.exists(),
+        "the hook ran the ssh command of the repository"
+    );
 }

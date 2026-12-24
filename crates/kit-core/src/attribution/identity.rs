@@ -141,6 +141,9 @@ impl Place<'_> {
         let mut child = c
             .args(args)
             .envs(env.iter().filter(|(k, _)| names_a_person(k)).cloned())
+            // a partial clone fetches a missing commit, through a program its config names
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "none")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -172,7 +175,14 @@ impl Place<'_> {
 
     /// Is Claude the author of one of these commits?
     fn claude_wrote(&self, revs: &[&str]) -> Option<bool> {
-        let mut args = vec!["log", "--no-walk", "--no-show-signature", "--format=%ae"];
+        let mut args = vec![
+            "log",
+            "--no-walk",
+            "-n",
+            LOOK_BACK,
+            "--no-show-signature",
+            "--format=%ae",
+        ];
         args.push("--end-of-options");
         args.extend(revs);
         self.ask(&[], &[], &args)
@@ -186,22 +196,52 @@ fn reused(args: &[String]) -> Option<&str> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--" => return None,
-            "-C" | "-c" | "--reuse-message" | "--reedit-message" => {
-                return it.next().map(String::as_str)
-            }
-            "-m" | "-F" | "--message" | "--file" => {
+            "--reuse-message" | "--reedit-message" => return it.next().map(String::as_str),
+            "--message" | "--file" | "--author" | "--date" | "--template" | "--trailer" => {
                 it.next();
             }
-            _ => {
-                for p in ["--reuse-message=", "--reedit-message=", "-C", "-c"] {
-                    if let Some(v) = a.strip_prefix(p) {
+            long if long.starts_with("--") => {
+                for p in ["--reuse-message=", "--reedit-message="] {
+                    if let Some(v) = long.strip_prefix(p) {
                         return Some(v);
                     }
                 }
             }
+            // a cluster (`-aC HEAD`): the first flag that takes a value ends it
+            short if short.starts_with('-') => {
+                let Some(pos) = short.find(['C', 'c', 'm', 'F', 't', 'S', 'u']) else {
+                    continue;
+                };
+                let rest = &short[pos + 1..];
+                let next = match short.as_bytes()[pos] {
+                    b'S' | b'u' => continue,
+                    _ if rest.is_empty() => it.next().map(String::as_str),
+                    _ => Some(rest),
+                };
+                if matches!(short.as_bytes()[pos], b'C' | b'c') {
+                    return next;
+                }
+            }
+            _ => {}
         }
     }
     None
+}
+
+/// The commits and ranges a `git cherry-pick` names.
+fn picked(args: &[String]) -> Vec<&str> {
+    let mut revs = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-m" | "--mainline" | "-X" | "--strategy-option" | "--strategy" => {
+                it.next();
+            }
+            _ if a.starts_with('-') => {}
+            _ => revs.push(a.as_str()),
+        }
+    }
+    revs
 }
 
 /// The value of `--author`, in either form.
@@ -278,22 +318,27 @@ pub(super) fn problem(m: &Making, cwd: Option<&Path>) -> Option<String> {
                 hints.push_str(" Add --reset-author: this commit keeps the author it had.");
                 place.claude_wrote(&[rev])
             } else {
-                current("GIT_AUTHOR_IDENT")
+                // the commit that ends a stopped cherry-pick keeps the author of the picked one
+                let pick = (!has("--reset-author"))
+                    .then(|| place.claude_wrote(&["CHERRY_PICK_HEAD"]))
+                    .flatten();
+                if pick == Some(true) {
+                    hints.push_str(" Add --reset-author: a cherry-pick keeps the author it had.");
+                }
+                pick.or_else(|| current("GIT_AUTHOR_IDENT"))
             }
         }
         "cherry-pick" => {
-            hints.push_str(
-                " A cherry-pick keeps the author: use `cherry-pick -n`, then commit as below.",
-            );
-            let revs: Vec<&str> = m
-                .args
-                .iter()
-                .map(String::as_str)
-                .filter(|a| !a.starts_with('-') && !a.contains(".."))
-                .collect();
-            (!revs.is_empty())
-                .then(|| place.claude_wrote(&revs))
-                .flatten()
+            let mut revs = picked(&m.args);
+            if revs.is_empty() {
+                revs.push("CHERRY_PICK_HEAD"); // --continue
+                hints.push_str(" End it with `git commit --reset-author` as below.");
+            } else {
+                hints.push_str(
+                    " A cherry-pick keeps the author: use `cherry-pick -n`, then commit as below.",
+                );
+            }
+            place.claude_wrote(&revs)
         }
         // the authors of these are in the commits or patches they replay
         "rebase" | "am" => None,
@@ -318,6 +363,10 @@ pub(super) fn problem(m: &Making, cwd: Option<&Path>) -> Option<String> {
     if what.is_empty() {
         return None;
     }
+    let then = match m.sub.as_str() {
+        "cherry-pick" if author == Some(true) => "commit",
+        sub => sub,
+    };
     if matches!(m.sub.as_str(), "merge" | "pull") {
         hints.push_str(" If a fast-forward is enough, --ff-only makes no commit.");
     }
@@ -327,7 +376,7 @@ pub(super) fn problem(m: &Making, cwd: Option<&Path>) -> Option<String> {
          otherwise. Leave that config as it is and set it for this command.{hints} {}",
         m.sub,
         what.join(", "),
-        way_out(&place, &m.sub)
+        way_out(&place, then)
     ))
 }
 
