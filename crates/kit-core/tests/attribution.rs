@@ -148,7 +148,10 @@ fn the_hook_answers_with_a_deny_decision_only_for_a_bash_command_with_something_
         "{why}"
     );
 
-    assert!(handle(&bash("git commit -m x")).is_none());
+    // with an identity of its own, so the git settings of the machine do not matter
+    let own = "git -c user.name=A -c user.email=a@b.c -c author.email=a@b.c \
+               -c committer.email=a@b.c -c commit.gpgsign=false commit -m x";
+    assert!(handle(&bash(own)).is_none());
     let other = json!({"tool_name":"Write","tool_input":{"command":"git commit -S"}}).to_string();
     assert!(handle(&other).is_none(), "only Bash is read");
     for junk in ["", "not json", "{}", "[1]", "{\"tool_name\":\"Bash\"}"] {

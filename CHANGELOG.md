@@ -4,6 +4,18 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.37.0] - 2026-12-24
+
+### Added
+
+- **agents:** Run a story fully autonomously and let cloud children report back ([#64](https://github.com/iamcaominhtien/kanban-agent-kit/pull/64))
+
+  - `lean-agents` 2.14.0: when you choose "Create and ship" for a story, `kk-breakdown` asks whether it should run fully autonomously. With yes, the planning session runs every piece itself in the background with `claude -p`, on its own machine or in its cloud session, answers and restarts the pieces, and comes back with one report. With no (the default) each piece stays a session you can open and step into. Yes does not widen what may be merged.
+  - When a story runs in Claude's cloud sessions, each piece now messages the coordinating session as soon as it is done, blocked or failed. The coordinator still looks every 30 minutes, for a session that died or hangs.
+  - Fixed: pieces run with `claude -p` in a terminal started from the main branch and missed what the story had already merged. They now start from the story branch.
+  - `no-attribution` 1.1.0: the hook now also refuses a commit that git would record with Claude as author or committer, or sign with Claude's preset key, and gives the command that uses your identity. Before, it read only the text of the command, so commits made in a Claude cloud container carried Claude's name although the message was clean. Your own git config and signing are left alone. The check is in the `kanban-kit` binary: update it where you use the bundle, also in your cloud environment.
+  - `kk-ship` checks the commit identity before its first commit, and gives a squash merge its own text, when the project wants no attribution: GitHub otherwise adds `Co-authored-by: Claude`.
+
 ## [0.36.0] - 2026-12-24
 
 ### Added

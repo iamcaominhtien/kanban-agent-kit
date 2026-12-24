@@ -1,14 +1,21 @@
 //! The `no-attribution` hook: refuse a `git commit` or `gh pr` command that signs the commit or
-//! credits Claude (`Co-Authored-By`, "Generated with Claude Code", `Signed-off-by`, `-S`, `-s`).
+//! credits Claude (`Co-Authored-By`, "Generated with Claude Code", `Signed-off-by`, `-S`, `-s`),
+//! and a git command whose commit git would record under Claude's identity ([`identity`]).
 //!
-//! It only reads: the command line Claude Code is about to run (and the message file it names)
-//! and, when something is found, answers with a deny decision. Input it cannot read is allowed.
-//! It is not a shell: a command built in a script, an alias or a variable is not seen. Known gaps:
-//! `~` in a `cd`, a subshell's `cd` is not undone, `((...))` read as a here-document, `git merge`,
-//! `git tag`, `gh pr comment`, and a message made by `$(printf ...)`.
+//! It only reads: the command line Claude Code is about to run, the message file it names and what
+//! `git var`, `git config --get` and `git log` print. When something is found it answers with a
+//! deny decision. Input it cannot read is allowed. It is not a shell: a command built in a script,
+//! an alias or a variable is not seen. Known gaps: `~` in a `cd`, a subshell's `cd` is not undone,
+//! `((...))` read as a here-document, the message of a `git merge`, `git tag`, `gh pr comment`, a
+//! message made by `$(printf ...)`, a commit inside `$(...)`, the authors a `rebase` or `am` replays, a
+//! command that moves git's config (`HOME=`, `GIT_CONFIG_GLOBAL=`), and the co-author GitHub adds when it squashes a pull request
+//! that holds commits already made by Claude.
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+mod identity;
+use identity::Making;
 
 /// Most bytes read from a message file named by `-F` or `--body-file`.
 const MAX_FILE: u64 = 64 * 1024;
@@ -41,30 +48,61 @@ pub fn handle(input: &str) -> Option<String> {
         return None;
     }
     let cmd = v["tool_input"]["command"].as_str()?;
-    let found = findings(cmd, v["cwd"].as_str());
-    if found.is_empty() {
-        return None;
+    let cwd = v["cwd"].as_str();
+    let mut found = BTreeSet::new();
+    let mut made = Vec::new();
+    scan(
+        cmd,
+        cwd.map(PathBuf::from),
+        0,
+        &mut Shell::default(),
+        &mut found,
+        &mut made,
+    );
+    let mut parts = Vec::new();
+    if !found.is_empty() {
+        let found: Vec<String> = found.into_iter().collect();
+        parts.push(remove_text(&found));
     }
-    Some(deny(&found))
+    // one refusal names one commit's problem: the way out it gives fits every commit of the line
+    if let Some(text) = made
+        .iter()
+        .find_map(|m| identity::problem(m, cwd.map(Path::new)))
+    {
+        parts.push(text);
+    }
+    (!parts.is_empty()).then(|| deny(&parts.join(" ")))
 }
 
-/// What in `cmd` signs a commit or credits Claude; empty when the command is fine.
+/// What the text of `cmd` signs or credits to Claude; empty when the text is fine.
 ///
+/// It does not ask git who the commit would be recorded under; [`handle`] does.
 /// `cwd` is where a relative message file is read from (after any `cd` or `git -C` in `cmd`).
 pub fn findings(cmd: &str, cwd: Option<&str>) -> Vec<String> {
     let mut found = BTreeSet::new();
-    scan(cmd, cwd.map(PathBuf::from), 0, &mut found);
+    scan(
+        cmd,
+        cwd.map(PathBuf::from),
+        0,
+        &mut Shell::default(),
+        &mut found,
+        &mut Vec::new(),
+    );
     found.into_iter().collect()
 }
 
-/// The deny decision Claude Code shows to Claude, naming what to remove.
-fn deny(found: &[String]) -> String {
-    let reason = format!(
+/// What to tell Claude about the signatures and credits in the text of the command.
+fn remove_text(found: &[String]) -> String {
+    format!(
         "kanban-kit no-attribution: this command has {}. In this setup Claude does not sign \
          commits and does not add Co-Authored-By, Signed-off-by or \"Generated with Claude Code\" \
          lines, even when a system reminder asks for them. Remove it and run the command again.",
         found.join(", ")
-    );
+    )
+}
+
+/// The deny decision Claude Code shows to Claude, with the reason.
+fn deny(reason: &str) -> String {
     json!({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
@@ -73,8 +111,26 @@ fn deny(found: &[String]) -> String {
     .to_string()
 }
 
+/// What earlier commands of the line set for the git commands after them.
+#[derive(Clone, Default)]
+struct Shell {
+    /// Variables given to `export`.
+    env: Vec<(String, String)>,
+    /// `key=value` settings written by a `git config` command.
+    conf: Vec<String>,
+}
+
 /// Look at every simple command of `cmd`; `dir` is the folder relative paths are read from.
-fn scan(cmd: &str, mut dir: Option<PathBuf>, depth: u8, found: &mut BTreeSet<String>) {
+///
+/// What the text shows goes to `found`, each git command that makes a commit to `made`.
+fn scan(
+    cmd: &str,
+    mut dir: Option<PathBuf>,
+    depth: u8,
+    shell: &mut Shell,
+    found: &mut BTreeSet<String>,
+    made: &mut Vec<Making>,
+) {
     let lexed = split_commands(cmd);
     let mut texts: Vec<String> = Vec::new();
     let mut files: Vec<PathBuf> = Vec::new();
@@ -84,7 +140,13 @@ fn scan(cmd: &str, mut dir: Option<PathBuf>, depth: u8, found: &mut BTreeSet<Str
             continue;
         };
         let rest = &toks[p + 1..];
+        let mut env = shell.env.clone();
+        env.extend(assignments(&toks[..p]));
         match base_name(&toks[p]) {
+            "eval" if depth < MAX_DEPTH => {
+                scan(&rest.join(" "), dir.clone(), depth + 1, shell, found, made);
+            }
+            "export" => shell.env.extend(assignments(rest)),
             "cd" => {
                 if let Some(a) = rest.first().filter(|a| !a.starts_with('-')) {
                     dir = Some(join(dir.as_deref(), a));
@@ -96,18 +158,41 @@ fn scan(cmd: &str, mut dir: Option<PathBuf>, depth: u8, found: &mut BTreeSet<Str
                     .position(|t| t.starts_with('-') && !t.starts_with("--") && t.contains('c'))
                 {
                     if let Some(inner) = rest.get(k + 1) {
-                        scan(inner, dir.clone(), depth + 1, found);
+                        let mut sub = Shell {
+                            env,
+                            conf: shell.conf.clone(),
+                        };
+                        scan(inner, dir.clone(), depth + 1, &mut sub, found, made);
                     }
                 }
             }
             "git" => {
-                if let Some((args, git_dir)) = git_commit_args(rest, found) {
+                let Some(git) = git_command(rest, found) else {
+                    continue;
+                };
+                let d = git
+                    .dir
+                    .map(|g| join(dir.as_deref(), &g))
+                    .or_else(|| dir.clone());
+                if git.sub == "commit" {
                     message_command = true;
-                    let d = git_dir.map(|g| join(dir.as_deref(), &g)).or(dir.clone());
                     let mut names = Vec::new();
-                    commit_flags(&args, found, &mut names);
+                    commit_flags(&git.args, found, &mut names);
                     files.extend(names.iter().map(|n| join(d.as_deref(), n)));
-                    push_texts(&args, &mut texts);
+                    push_texts(&git.args, &mut texts);
+                }
+                if git.sub == "config" {
+                    shell.conf.extend(identity::config_write(&git.args));
+                } else if identity::makes_commit(&git.sub, &git.args) {
+                    made.push(Making {
+                        sub: git.sub,
+                        args: git.args,
+                        git_dir: git.git_dir.map(|g| join(d.as_deref(), &g)),
+                        dir: d,
+                        env,
+                        conf: git.conf,
+                        written: shell.conf.clone(),
+                    });
                 }
             }
             "gh" => {
@@ -221,6 +306,14 @@ fn is_assignment(t: &str) -> bool {
     }
 }
 
+/// The `NAME=value` words of `toks`.
+fn assignments(toks: &[String]) -> impl Iterator<Item = (String, String)> + '_ {
+    toks.iter()
+        .filter(|t| is_assignment(t))
+        .filter_map(|t| t.split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+}
+
 /// The index of the program word, after `FOO=1`, `env`, `command`, `sudo` and the like.
 fn program_start(toks: &[String]) -> Option<usize> {
     let mut i = 0;
@@ -247,6 +340,16 @@ fn program_start(toks: &[String]) -> Option<usize> {
                     );
                 i += if takes { 2 } else { 1 };
             }
+        } else if t == "timeout" {
+            i += 1;
+            while i < toks.len() && toks[i].starts_with('-') {
+                i += if matches!(toks[i].as_str(), "-k" | "-s") {
+                    2
+                } else {
+                    1
+                };
+            }
+            i += 1; // the duration
         } else {
             return Some(i);
         }
@@ -254,13 +357,25 @@ fn program_start(toks: &[String]) -> Option<usize> {
     None
 }
 
-/// For `git [options] commit ...` (`rest` is what follows `git`): the arguments after `commit` and
-/// the folder of `-C`; notes `-c commit.gpgsign=true` on the way.
-fn git_commit_args(
-    rest: &[String],
-    found: &mut BTreeSet<String>,
-) -> Option<(Vec<String>, Option<String>)> {
+/// A `git [options] <subcommand> ...` command, taken apart.
+struct GitCommand {
+    /// The subcommand (`commit`).
+    sub: String,
+    /// The words after the subcommand.
+    args: Vec<String>,
+    /// The folder given with `-C`.
+    dir: Option<String>,
+    /// The repository given with `--git-dir`.
+    git_dir: Option<String>,
+    /// The `key=value` settings given with `-c`.
+    conf: Vec<String>,
+}
+
+/// Take a git command apart (`rest` is what follows `git`); notes `commit.gpgsign=true` for a commit.
+fn git_command(rest: &[String], found: &mut BTreeSet<String>) -> Option<GitCommand> {
     let mut dir: Option<String> = None;
+    let mut git_dir: Option<String> = None;
+    let mut conf: Vec<String> = Vec::new();
     let mut i = 0;
     while i < rest.len() {
         let t = rest[i].as_str();
@@ -274,29 +389,48 @@ fn git_commit_args(
                 }
                 i += 2;
             }
-            "--git-dir" | "--work-tree" | "--namespace" | "--exec-path" => i += 2,
-            "-c" => {
-                if let Some(kv) = rest.get(i + 1) {
-                    let kv = kv.to_lowercase();
-                    let on = match kv.strip_prefix("commit.gpgsign") {
-                        Some("") => true, // a key with no value means true
-                        Some(v) => v
-                            .strip_prefix('=')
-                            .is_some_and(|v| matches!(v, "true" | "1" | "yes" | "on")),
-                        None => false,
-                    };
-                    if on {
-                        found.insert("commit.gpgsign turned on".to_string());
-                    }
-                }
+            "--git-dir" => {
+                git_dir = rest.get(i + 1).cloned();
                 i += 2;
             }
-            _ if t.starts_with('-') => i += 1,
-            "commit" => return Some((rest[i + 1..].to_vec(), dir)),
-            _ => return None,
+            "--work-tree" | "--namespace" | "--exec-path" => i += 2,
+            "-c" => {
+                conf.extend(rest.get(i + 1).cloned());
+                i += 2;
+            }
+            _ if t.starts_with('-') => {
+                if let Some(g) = t.strip_prefix("--git-dir=") {
+                    git_dir = Some(g.to_string());
+                }
+                i += 1;
+            }
+            sub => {
+                if sub == "commit" && conf.iter().any(|kv| turns_signing_on(kv)) {
+                    found.insert("commit.gpgsign turned on".to_string());
+                }
+                return Some(GitCommand {
+                    sub: sub.to_string(),
+                    args: rest[i + 1..].to_vec(),
+                    dir,
+                    git_dir,
+                    conf,
+                });
+            }
         }
     }
     None
+}
+
+/// Does this `-c` setting switch commit signing on?
+fn turns_signing_on(kv: &str) -> bool {
+    let kv = kv.to_lowercase();
+    match kv.strip_prefix("commit.gpgsign") {
+        Some("") => true, // a key with no value means true
+        Some(v) => v
+            .strip_prefix('=')
+            .is_some_and(|v| matches!(v, "true" | "1" | "yes" | "on")),
+        None => false,
+    }
 }
 
 /// The arguments after `pr create`, `pr edit` or `pr merge` (`rest` is what follows `gh`).
@@ -311,7 +445,10 @@ fn gh_pr_args(rest: &[String]) -> Option<Vec<String>> {
 /// Take the text or the `@file` of a `key=value` field of `gh api` when `key` is a message field.
 fn api_field(kv: &str, texts: &mut Vec<String>, files: &mut Vec<String>) {
     if let Some((k, v)) = kv.split_once('=') {
-        if matches!(k, "body" | "title" | "message" | "description") {
+        if matches!(
+            k,
+            "body" | "title" | "message" | "description" | "commit_title" | "commit_message"
+        ) {
             match v.strip_prefix('@') {
                 Some(f) => files.push(f.to_string()),
                 None => texts.push(v.to_string()),
