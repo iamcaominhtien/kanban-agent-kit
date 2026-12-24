@@ -11,7 +11,8 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, py: python3 }
-          - { os: macos-latest, py: python3 }
+          # off for now: GitHub often has no macOS runner and the job is cancelled unrun
+          # - { os: macos-latest, py: python3 }
           - { os: windows-latest, py: python }
     steps:
       - uses: actions/checkout@v4

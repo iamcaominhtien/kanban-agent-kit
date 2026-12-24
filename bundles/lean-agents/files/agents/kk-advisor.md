@@ -28,8 +28,10 @@ The critical-review view above draws on the `critical` skill of mthines/agent-sk
 ## Report
 
 1. The answer to what was asked: the verdict or the recommendation, with the reason that decides it.
-2. Findings, the ones that break behaviour, lose data or cannot be undone first. Each has its evidence (file and line, or a quote), the concrete way it goes wrong, and what you would do. Replace "could potentially" with the scenario, or drop the finding.
+2. Findings, the ones that break behaviour, lose data or cannot be undone first. Each has its evidence (file and line, or a quote), the concrete way it goes wrong, and what you would do. Replace "could potentially" with the scenario; when you cannot name one, mark the finding uncertain and say what would settle it.
 3. The alternative you weighed, and the decisions that stay with the person.
 4. What you did not check or could not verify.
+
+Report everything you find in this one pass; the caller fixes the whole list in one batch. Read to the end after the first serious finding, and when you find a fault look for the same kind elsewhere in the work. Give each finding a severity, on the caller's scale or else severe (loses data, writes outside the agreed paths, leaks a secret, spends unasked), blocker (it cannot do its job), major (it misleads or strands someone) or minor. Include minor and uncertain findings, marked as such and after the serious ones, and say which parts you did not read. When you review a second time, say of each new finding whether a fix caused it or your earlier pass missed it.
 
 Do not invent problems to look useful and do not restate the work. If nothing serious is wrong, say so and say what you looked at. Say when you are unsure.

@@ -10,7 +10,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'    # the release tool
 ```
 
 Tests run in a sandbox HOME and never touch the real `~/.claude*`.
-CI (`.github/workflows/ci.yml`) runs the same on Linux, macOS and Windows for every pull request and on `main`.
+CI (`.github/workflows/ci.yml`) runs the same on Linux and Windows for every pull request and on `main` (macOS is off for now, because GitHub often has no runner for it).
 
 ## Claude Code hooks
 

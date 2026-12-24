@@ -4,6 +4,28 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.36.0] - 2026-12-24
+
+### Added
+
+- **agents:** Let approved runs decide by themselves and end in one review ([#63](https://github.com/iamcaominhtien/kanban-agent-kit/pull/63))
+
+  - `lean-agents` 2.13.0: after you approve a plan, `kk-ship` and `kk-breakdown` no longer stop to ask. A run decides what is cheap to undo by itself and lists every such choice under "For your review" in its final report.
+  - Test rounds report every bug they can find at once, and there are at most three of them (a fourth only when a severe or blocking fault is left).
+  - In a story, the session that started the pieces settles a blocked one, and pieces are merged into the story branch without waiting for you. Merging into the main branch still needs your permission.
+  - Child sessions use the model and effort of the session that starts them, unless you name others.
+  - `finish-rule` 1.2.0: Claude no longer asks about a choice that is cheap to undo; it takes the one it recommends and lists it in its report.
+
+
+### Tests, build and CI
+
+- Re-run jobs that found no runner ([#55](https://github.com/iamcaominhtien/kanban-agent-kit/pull/55))
+- **auto:** Wait for the docs job manifest before checking it ([#61](https://github.com/iamcaominhtien/kanban-agent-kit/pull/61))
+
+### Other
+
+- Compact Claude Code sessions at 60% ([#56](https://github.com/iamcaominhtien/kanban-agent-kit/pull/56))
+
 ## [0.35.1] - 2026-12-23
 
 ### Fixed

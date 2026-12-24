@@ -65,12 +65,12 @@ pub fn compute_at(idx: &Index, include_sandbox: bool, now_iso: &str, window_s: i
     }
     Insights {
         sessions: n,
-        automation: (turns > 0 && calls > 0).then(|| calls as f64 / turns as f64),
-        friction_per_100: (calls > 0).then(|| errors as f64 * 100.0 / calls as f64),
-        hooks_clean_rate: (with_hooks > 0).then(|| clean as f64 / with_hooks as f64),
+        automation: (turns > 0 && calls > 0).then_some(calls as f64 / turns as f64),
+        friction_per_100: (calls > 0).then_some(errors as f64 * 100.0 / calls as f64),
+        hooks_clean_rate: (with_hooks > 0).then_some(clean as f64 / with_hooks as f64),
         hooks_ok: ok,
         hooks_failed: bad,
-        ended_cleanly_rate: (finished > 0).then(|| clean_end as f64 / finished as f64),
+        ended_cleanly_rate: (finished > 0).then_some(clean_end as f64 / finished as f64),
         ended_cleanly: clean_end,
         finished_sessions: finished,
     }

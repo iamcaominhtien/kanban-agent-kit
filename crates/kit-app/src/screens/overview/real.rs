@@ -307,7 +307,7 @@ fn week_of_index(idx: &Index, src: &Sources, now: &str) -> Data {
     };
 
     let denom = input + cache_read + cache_write;
-    let cache_hit = (denom > 0).then(|| cache_read as f64 / denom as f64);
+    let cache_hit = (denom > 0).then_some(cache_read as f64 / denom as f64);
 
     // sessions and projects of the week
     let in_window = |ts: &Option<String>| {

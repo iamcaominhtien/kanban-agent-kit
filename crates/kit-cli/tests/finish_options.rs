@@ -397,6 +397,9 @@ fn fr_the_rule_text_keeps_the_three_conditions_the_scope_clause_and_the_safety_l
     for needle in [
         "Ask the user only when:\n1. ",
         "\n2. two approaches",
+        "and the choice is costly to undo",
+        "is cheap to undo (a colour, a label, a layout, a default)",
+        "\"For your review\"",
         "\n3. you need a fact only the user has",
         "If the user used a scope word (full, all, every), that is the scope",
         "This does not override confirmation for risky or destructive actions.",

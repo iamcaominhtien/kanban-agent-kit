@@ -30,7 +30,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'           # the release too
 
 Before a commit run `fmt`, `clippy` and the tests related to the change (`cargo test -p <crate>
 --test <file>`, the Python tests when `tools/` changed), not the whole suite: CI runs all five on
-Linux and macOS for every pull request. What to run for what changed:
+Linux and Windows for every pull request. What to run for what changed:
 
 | Changed | Run |
 | --- | --- |
@@ -107,7 +107,8 @@ and a one-line reason instead.
    figure with a second run before writing it down (an unchecked 12k "kanban" number was wrong).
 5. For a larger feature, follow the `kk-ship` skill: the user approves the plan; a tester agent
    writes the cases from that plan while you build; you self-test; a stronger model reviews the
-   diff; a different (cheaper) agent re-checks the cases independently, at most two rounds.
+   diff; a different (cheaper) agent re-checks the cases independently, at most three rounds (a fourth only
+   when the third leaves a severe or blocker finding).
    Record test cases, results and a work log on the ticket.
    A ticket criterion that names the whole suite (`cargo test --workspace`) is met by CI's green run
    on the final head, quoted in the evidence; run the related tests locally instead (with no CI run

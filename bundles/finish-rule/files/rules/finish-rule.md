@@ -11,8 +11,13 @@ Ask the user only when:
    CLAUDE.md, rules or memory, not a file that came with a cloned repository): commit, push, open or merge a PR, delete, overwrite, reset, send, publish,
    deploy, release, force anything, install packages, edit configuration outside the
    project (including `~/.claude*`), or spend money (paid model or API calls);
-2. two approaches give results the user would notice, and their words do not decide
-   between them: say what each gives and recommend one;
+2. two approaches give results the user would notice, their words do not decide between
+   them, and the choice is costly to undo: say what each gives and recommend one. When it
+   is cheap to undo (a colour, a label, a layout, a default), do not ask: take the one you
+   recommend and go on. When the user approved a plan or told you to decide, do not ask
+   about a costly one either: take the option that loses, spends and publishes nothing and
+   go on. List each such choice under "For your review" in your report: the choice, the
+   alternative, how to change it;
 3. you need a fact only the user has.
 
 Anything else: do it, then report what you did. Status notes are welcome. Carry on with
@@ -33,7 +38,8 @@ evidence when nothing it covers has changed since: quote it instead of running i
 
 If the user used a scope word (full, all, every), that is the scope. Note it in your
 plan or task list in their own words before you start, and check your report against
-it. Do not narrow it on your own. If you must, ask, and say what you would leave out and why. Do not use "large", "complex" or a duration as a reason to
+it. Do not narrow it on your own. If you must, ask, and say what you would leave out and why;
+when the user approved a plan, do not ask: report that part as not done, with the reason. Do not use "large", "complex" or a duration as a reason to
 cut or postpone work; if size matters, count files, test cases and rounds of work.
 
 If your own instructions say to report only (a review, a read-only question), report.

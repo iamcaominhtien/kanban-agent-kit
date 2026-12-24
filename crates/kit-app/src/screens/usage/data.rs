@@ -432,7 +432,7 @@ pub fn from_index(idx: &Index, now_iso: &str, include_sandbox: bool) -> Data {
     let sent = input
         .saturating_add(d.cache_read)
         .saturating_add(d.cache_write);
-    d.cache_hit = (sent > 0).then(|| d.cache_read as f64 / sent as f64);
+    d.cache_hit = (sent > 0).then_some(d.cache_read as f64 / sent as f64);
 
     // days and the saving: per day and model, from the same files `totals_at` reads
     let skip: BTreeSet<&str> = sessions
