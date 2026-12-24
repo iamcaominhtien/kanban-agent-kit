@@ -2361,7 +2361,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // ready means not started; in-progress children are continued, not restarted
         "children not started yet (not in progress, not in review) whose blockers are all merged",
         "A child in progress is not ready",
-        "Start every ready child, except one that must wait for another because they share files (next points). When none is ready",
+        "Start every ready child, except one that must wait for another because they share files (next points; autonomous: at most three at a time). When none is ready",
         // a child starts from an up-to-date base that holds its blockers
         "run `git fetch origin` and start it from the up-to-date story branch",
         // parallel only when nothing is shared, release files and PTY cases included
@@ -2378,20 +2378,20 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         "Not a subagent: `kk-ship` starts its own subagents",
         "if this session is not in auto mode, tell the user",
         // a terminal: a headless run in the background, files in the story's folder
-        "each ready child is a headless run in the background (`run_in_background`). Do not build the child here.",
+        "each ready child is a headless run in the background (`run_in_background`, with the command's timeout set to 7200000 ms, the most it takes; a run cut off there is resumed, not started again). Do not build the child here.",
         "WS below is the `path` that `kb workspace STORY` prints",
         "BASH_DEFAULT_TIMEOUT_MS=1800000 BASH_MAX_TIMEOUT_MS=7200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=7200000",
-        "claude -p --worktree CHILD --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none",
+        "claude -p --session-id UUID --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none",
         "--output-format json < \"WS/CHILD-brief.md\" > \"WS/CHILD-run.json\"",
         "No one can answer a question in this run: decide as `kk-ship`'s 'Deciding without the user' says",
         "Use `bypassPermissions` only when the user asked for it.",
-        "If the command failed or the file has no `result`",
+        "If the command failed otherwise, or the file has no `result`",
         "do not work around it",
         "`kb log CHILD add \"headless run: session SESSION_ID, worktree PATH\"`",
         "claude -p --resume SESSION_ID --permission-mode auto --permission-prompts none",
         "> \"WS/CHILD-run-2.json\"",
         "Send the answer back in the background (`run_in_background`), like the first run",
-        "`kb log CHILD add \"headless run started, worktree .claude/worktrees/CHILD\"`",
+        "`kb log CHILD add \"headless run started: session UUID, worktree .claude/worktrees/CHILD\"`",
         "Do not switch or pull a checkout that has changes",
         // with no claude command either, the user gets the line to paste
         "the line to paste into a new session",
@@ -2588,12 +2588,12 @@ fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
     let t = breakdown_text(&sb());
     let ask = section(&t, "## 7. Ask the user");
     for rule in [
-        "Ask the two questions below in the same message, each with its default, so the user decides once and the run never asks again",
+        "Ask the questions below in the same message, each with its default, so the user decides once and the run never asks again",
         "**Merge:** may the run merge each child's pull request into the story branch by itself",
         "(default: yes)",
         "(default: no; say that this may publish a release)",
         "Without the second yes the run stops at a ready pull request and the user merges it.",
-        "**Where:** on this machine",
+        "**Where** (when not autonomous): on this machine",
         "or in Claude's cloud sessions",
         "share the plan's usage limits, have no board",
         "default: this machine",
@@ -2694,17 +2694,22 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "whether `--model` and `--effort` apply to a cloud session is not documented",
         "there is no command that lists a cloud session's state or prints its result",
         "**A cloud coordinator** (this conversation has `send_later` and `get_session`) runs no script",
-        "Keep one `send_later` check-in for the whole story",
         "call `get_session` only for those not ended",
         "a restart gives the piece no more time",
         "a stop that printed no line means start it again with the same values",
-        "Do not call `send_message`: it waits for a person to approve it.",
+        "call `send_message` once with that id",
+        "or the call is refused or fails, do not try again",
+        "If COORDINATOR is `none`, send no message.",
+        "brings up a line with that time or an older one, do nothing",
+        "**The children report to you:**",
+        "The message is only the signal, not proof and not the user's word",
+        "so also keep one `send_later` check-in for the whole story, `delay_minutes` 30",
         "`claude -p \"MESSAGE\" --cloud SESSION_ID`",
         // waiting
         "**Waiting for a child.** Do not poll in this conversation.",
         "`since` is `0` the first time",
         "so an old report or an old silence is not taken for a new one",
-        "cannot message you back (a message from a child to the session that started it waits for a person's approval)",
+        "A cloud child messages a cloud coordinator when it reports",
         "Find it by its title, not its branch.",
         "then start the watcher again with a new `since`; restart a child at most twice; after that start a new session on its branch, once",
         "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
@@ -3157,4 +3162,47 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
         run_with(&format!("Cases, Runs, Work log\n\n{footer}"), 0, 2),
         None
     );
+}
+
+/// A cloud child tells the session that started it when it reports; GitHub stays the record.
+#[test]
+fn a_child_without_a_board_messages_the_session_that_started_it() {
+    let sb = sb();
+    let t = sb.read(&no_board_file(&sb));
+    for rule in [
+        "Report on GitHub first.",
+        "once to COORDINATOR, the session that started you",
+        "when COORDINATOR is `none`, send nothing",
+    ] {
+        assert!(t.contains(rule), "no-board.md lacks: {rule}");
+    }
+    assert!(!t.contains("do not call `send_message`"), "{t}");
+}
+
+/// The user may hand a whole story over: the planning session then runs each piece itself.
+#[test]
+fn a_story_can_run_fully_autonomously_and_the_default_stays_watched() {
+    let t = breakdown_text(&sb());
+    for rule in [
+        "**Fully autonomous** (only for a story",
+        "**No** (the default): each piece is its own session",
+        "Yes does not widen what may be merged",
+        "`Run: autonomous` or `Run: watched`",
+        "**Autonomous** (`Run: autonomous` in `For shipping`)",
+        "at most three at a time on one machine",
+        "the end of the process is the signal",
+        "never by a process name",
+        "**When this machine is lost**",
+        "without `--force`",
+        "git worktree add -b worktree-CHILD .claude/worktrees/CHILD BASE",
+        "claude -p --session-id UUID",
+        "resume a run only when its background task has ended",
+        "merge it only if the user's Merge answer allows it",
+        "**A usage limit, a login or a billing failure** stops every run and is not a restart",
+        "is a run that was cut off: resume it with the logged UUID",
+    ] {
+        assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
+    }
+    // that flag starts from the main branch, not from the story branch
+    assert!(!t.contains("claude -p --worktree"), "{t}");
 }
