@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.37.1] - 2026-12-24
+
+### Fixed
+
+- **hook:** Wait for a slow git before letting a commit through ([#65](https://github.com/iamcaominhtien/kanban-agent-kit/pull/65))
+
+  - Fixed: on a busy machine the `no-attribution` hook could give up on git after 0.8 seconds and let a commit under Claude's name through. It now gives all its questions 3.5 seconds together, inside the 5 seconds Claude Code allows.
+
 ## [0.37.0] - 2026-12-24
 
 ### Added
