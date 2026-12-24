@@ -1793,7 +1793,7 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         // what kk-ship needs approved is decided in this plan, so "Create and ship" is its go
         "\"Create and ship\" is the go, so `kk-ship` skips its Phase 1",
         "what would make you reject this even if every criterion passes?",
-        "A piece's criteria are never changed.",
+        "A piece's criteria are never changed (a split moves them unchanged).",
         // a stopped batch is resumed, not run again
         "never run the whole batch again",
         // a child waits for its blockers to merge into the story branch; the run merges them
@@ -1988,8 +1988,7 @@ fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
     }
 }
 
-/// About 50 sessions of 21 to 24 December 2026: six stops waited about 31 hours for a choice the
-/// run could make, and a piece saw nine tester rounds. After the approval nothing is asked.
+/// Runs used to stop for choices they could make themselves. After the approval nothing is asked.
 #[test]
 fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
     let sb = sb();
@@ -1999,7 +1998,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
         "**Cheap to undo and inside the scope: decide.**",
         "also when the user will see the difference",
         "**For your review**, one list",
-        "**It could lose data, spend beyond the plan or publish:**",
+        "**Costly to undo, or it could lose data, spend beyond the plan or publish:**",
         "**Only the user can do it:**",
         "extend once by half of it without asking",
         "do not extend yourself again",
@@ -2021,6 +2020,10 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
         "It is the last one for that piece: after it, split or postpone.",
         "Never merge it with a severe or blocker finding open",
         "one list \"For your review\" collected from every child",
+        "**A postponed piece** leaves the story",
+        "counts as neither missing nor open",
+        "its criteria move, word for word, to a new ticket",
+        "or its piece is postponed, and none is still open against it",
         "**Model and effort:** start every child, and the story's own run, with this conversation's model and effort, both named in the start call",
         "In cloud sessions each child has a machine of its own, so slow cases are no reason to wait.",
     ] {
@@ -2055,13 +2058,15 @@ fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
         "CI is green on the final head",
         "no severe or blocker finding open from any run",
         "every criterion passed",
+        "writes nothing in `~/.claude*`",
     ] {
         assert!(ship[all..story].contains(rule), "every merge lacks: {rule}");
     }
     for rule in [
         "every written case passed",
+        "the cases of every merged child too",
+        "a case no agent can run",
         "touches no CI workflow and no release tooling",
-        "writes nothing in `~/.claude*`",
         "`--json` field",
     ] {
         assert!(!ship[all..story].contains(rule), "a gate for all: {rule}");
@@ -2082,6 +2087,10 @@ fn a_test_round_reports_everything_and_the_rounds_are_counted() {
         "run every case again",
         "The loop ends at the first clean round",
         "A fourth runs only when the third leaves a severe or blocker finding.",
+        "counts as left by that round: it takes the next round if one is left",
+        "until then it is pending, not failed",
+        "Taking the part out closes its finding",
+        "the advisor has seen the last change to the code",
         "**What CI covers:**",
         "becomes a test in the project's own suite",
         "the suites the plan names as not covered by CI",
@@ -2166,7 +2175,7 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "Read the whole breakdown Docs page",
         "if `Allowed without asking` or the budget is missing, stop and ask",
         "after it, nothing is asked: decide as `kk-ship`'s \"Deciding without the user\" says",
-        "A piece's criteria are never changed.",
+        "A piece's criteria are never changed (a split moves them unchanged).",
     ] {
         assert!(ship_sec.contains(rule), "kk-breakdown lacks: {rule}");
     }
@@ -2385,7 +2394,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // an in-progress child keeps its worktree and its plan
         "start a new session in the child's existing worktree, not a new one",
         "continues that run; do not write a new plan for it",
-        "Move the story to review when its last child is in review.",
+        "Move the story to review when its last child that was not postponed is in review.",
     ] {
         assert!(ship.contains(rule), "step 9 lacks: {rule}\n{ship}");
     }
@@ -2689,7 +2698,7 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "so an old report or an old silence is not taken for a new one",
         "cannot message you back (a message from a child to the session that started it waits for a person's approval)",
         "Find it by its title, not its branch.",
-        "then start the watcher again with a new `since`; restart a child at most twice, then treat it as blocked",
+        "then start the watcher again with a new `since`; restart a child at most twice; after that start a new session on its branch, once",
         "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
         "copy its Cases, Runs and Work log from the description into the ticket",
     ] {
