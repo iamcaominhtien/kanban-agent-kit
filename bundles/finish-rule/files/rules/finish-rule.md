@@ -38,7 +38,8 @@ evidence when nothing it covers has changed since: quote it instead of running i
 
 If the user used a scope word (full, all, every), that is the scope. Note it in your
 plan or task list in their own words before you start, and check your report against
-it. Do not narrow it on your own. If you must, ask, and say what you would leave out and why. Do not use "large", "complex" or a duration as a reason to
+it. Do not narrow it on your own. If you must, ask, and say what you would leave out and why;
+in an approved run, do not ask: report that part as not done, with the reason. Do not use "large", "complex" or a duration as a reason to
 cut or postpone work; if size matters, count files, test cases and rounds of work.
 
 If your own instructions say to report only (a review, a read-only question), report.

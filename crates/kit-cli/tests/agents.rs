@@ -2049,7 +2049,7 @@ fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
     let at = |s: &str| ship.find(s).unwrap_or_else(|| panic!("missing {s}"));
     let (all, story, main, end) = (
         at("The gates for every merge:"),
-        at("**Into a story branch** these are all the gates"),
+        at("**Into a story branch** (no other branch: any other base follows the main branch's gates) these are all the gates"),
         at("**Into the project's main branch** three more hold"),
         at("If a gate fails or a review the base requires"),
     );
@@ -2090,6 +2090,11 @@ fn a_test_round_reports_everything_and_the_rounds_are_counted() {
         "counts as left by that round: it takes the next round if one is left",
         "until then it is pending, not failed",
         "Taking the part out closes its finding",
+        "The count belongs to the ticket",
+        "Any other untracked file is the user's: do not commit or delete it",
+        "their latest word wins over the plan",
+        "every criterion passed and no severe or blocker finding this work caused is open",
+        "no other branch: any other base follows the main branch's gates",
         "the advisor has seen the last change to the code",
         "**What CI covers:**",
         "becomes a test in the project's own suite",
@@ -2353,7 +2358,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // ready means not started; in-progress children are continued, not restarted
         "children not started yet (not in progress, not in review) whose blockers are all merged",
         "A child in progress is not ready",
-        "Start every ready child. When none is ready",
+        "Start every ready child, except one that must wait for another because they share files (next points). When none is ready",
         // a child starts from an up-to-date base that holds its blockers
         "run `git fetch origin` and start it from the up-to-date story branch",
         // parallel only when nothing is shared, release files and PTY cases included
@@ -2550,7 +2555,7 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "steps 4 to 12 run as written",
         "no criterion rests on a case that \"cannot check\"",
         "the diff touches no CI workflow and no release tooling",
-        "removes or renames no `--json` field or other public interface",
+        "removes, renames or changes the type or meaning of no `--json` field or other public interface",
         "the base has not moved since the check",
         "`gh pr merge N --squash --match-head-commit SHA --subject \"TITLE (#N)\"`",
         "-f merge_method=squash -f sha=SHA -f commit_title=\"TITLE (#N)\"",

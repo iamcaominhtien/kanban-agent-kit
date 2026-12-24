@@ -47,7 +47,7 @@ Open the files and lines it cites before you repeat a finding: it can be wrong. 
 3. What you checked and found wrong in the report, if anything.
 4. The decisions that stay with the user.
 
-Findings in your own work that are in scope you fix now, with the check that shows the fix (`kk-verify`); for a review of a plan, fix the plan. A choice of approach, or an action that is hard to undo, goes to the user as one question with your recommendation. A finding you decide not to act on is listed with the reason, not dropped.
+Findings in your own work that are in scope you fix now, with the check that shows the fix (`kk-verify`); for a review of a plan, fix the plan. A choice that is costly to undo, or an action that is hard to undo, goes to the user as one question with your recommendation; a choice that is cheap to undo you take yourself and list. A finding you decide not to act on is listed with the reason, not dropped.
 
 ## Not for
 

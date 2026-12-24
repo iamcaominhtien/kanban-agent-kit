@@ -1,6 +1,6 @@
 # When there is no board
 
-`kk-breakdown` and `kk-ship` keep tickets, test cases, runs, evidence and the work log on the Kanban board. Read this file when the `kanban-ticket` skill is not installed or the board does not answer, and follow it wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first.
+`kk-breakdown` and `kk-ship` keep tickets, test cases, runs, evidence and the work log on the Kanban board. Read this file when the `kanban-ticket` skill is not installed or the board does not answer, and follow it wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
 
 Every step, gate and proof of the two skills stays. Only the place of the record changes.
 
@@ -40,7 +40,7 @@ Keep drafts, briefs and `cases.md` in one folder outside the repository and tell
 
 A cloud machine can be taken back at any time, so what is only on its disk can be lost. Keep a working file `cases.md` outside the repository, give its path to `kk-tester-writer` and `kk-tester-execute` as the place to write, and copy it to GitHub yourself at each point below. The testers post nothing.
 
-This table is for the GitHub record; with a plan file, all of it stays in that file.
+This table is for the GitHub record; with a plan file, all of it stays in that file, except `KK-REPORT` and `KK-STATUS`: they go in the pull request description when there is one, because the session that waits reads them there.
 
 | On the board | Here | When |
 |---|---|---|
