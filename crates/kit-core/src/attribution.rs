@@ -64,10 +64,11 @@ pub fn handle(input: &str) -> Option<String> {
         let found: Vec<String> = found.into_iter().collect();
         parts.push(remove_text(&found));
     }
+    let until = identity::deadline();
     // one refusal names one commit's problem: the way out it gives fits every commit of the line
     if let Some(text) = made
         .iter()
-        .find_map(|m| identity::problem(m, cwd.map(Path::new)))
+        .find_map(|m| identity::problem(m, cwd.map(Path::new), until))
     {
         parts.push(text);
     }

@@ -12,8 +12,16 @@ use std::time::{Duration, Instant};
 /// How many commits are looked through for one that Claude did not make.
 const LOOK_BACK: &str = "300";
 
-/// Longest wait for one question to git; Claude Code gives the whole hook 5 seconds.
-const GIT_WAIT: Duration = Duration::from_millis(800);
+/// Longest time all questions to git may take together; Claude Code gives the hook 5 seconds.
+///
+/// It is one budget and not a limit per question: on a busy machine a single git can need a second,
+/// and an answer given up on lets the commit through.
+const GIT_BUDGET: Duration = Duration::from_millis(3500);
+
+/// When the questions to git must be over, counted from now.
+pub(super) fn deadline() -> Instant {
+    Instant::now() + GIT_BUDGET
+}
 
 /// How many people are named when the history does not show which one is the user.
 const MAX_PEOPLE: usize = 5;
@@ -124,6 +132,8 @@ struct Place<'a> {
     dir: &'a Path,
     /// The repository given with `--git-dir`.
     git_dir: Option<&'a Path>,
+    /// When an answer is no longer waited for.
+    until: Instant,
 }
 
 impl Place<'_> {
@@ -150,11 +160,10 @@ impl Place<'_> {
             .spawn()
             .ok()?;
         // the answers are far smaller than a pipe holds, so git never waits for a reader
-        let start = Instant::now();
         let status = loop {
             match child.try_wait() {
                 Ok(Some(s)) => break s,
-                Ok(None) if start.elapsed() < GIT_WAIT => {
+                Ok(None) if Instant::now() < self.until => {
                     std::thread::sleep(Duration::from_millis(2));
                 }
                 _ => {
@@ -266,8 +275,8 @@ fn author_option(args: &[String]) -> Option<&str> {
 
 /// Why this commit must not be made as it is, and how to make it; `None` when it is fine.
 ///
-/// `cwd` is where git is asked when the folder of the command cannot be read (`cd "$DIR"`).
-pub(super) fn problem(m: &Making, cwd: Option<&Path>) -> Option<String> {
+/// Git is asked until `until` ([`deadline`]); `cwd` is where it is asked when the folder of the command cannot be read (`cd "$DIR"`).
+pub(super) fn problem(m: &Making, cwd: Option<&Path>, until: Instant) -> Option<String> {
     if m.env.iter().any(|(k, _)| moves_the_config(k)) {
         return None;
     }
@@ -278,6 +287,7 @@ pub(super) fn problem(m: &Making, cwd: Option<&Path>) -> Option<String> {
             .find(|d| d.is_dir())
             .unwrap_or(Path::new(".")),
         git_dir: m.git_dir.as_deref(),
+        until,
     };
     let all: Vec<&String> = m.written.iter().chain(&m.conf).collect();
     let has = |name: &str| m.args.iter().any(|a| a == name);
