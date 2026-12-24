@@ -173,20 +173,23 @@ impl Place<'_> {
         (!text.trim().is_empty()).then_some(text)
     }
 
-    /// Is Claude the author of one of these commits?
+    /// Is Claude the author of one of these commits or of one in these ranges?
     fn claude_wrote(&self, revs: &[&str]) -> Option<bool> {
-        let mut args = vec![
-            "log",
-            "--no-walk",
-            "-n",
-            LOOK_BACK,
-            "--no-show-signature",
-            "--format=%ae",
-        ];
-        args.push("--end-of-options");
-        args.extend(revs);
-        self.ask(&[], &[], &args)
-            .map(|out| out.lines().any(is_claude))
+        // a range next to a single commit, or -n after --no-walk, makes git walk the ancestors too
+        let (ranges, single): (Vec<&str>, Vec<&str>) = revs.iter().partition(|r| r.contains(".."));
+        let ask = |how: &[&str], revs: &[&str]| {
+            let form = ["--no-show-signature", "--format=%ae", "--end-of-options"];
+            let out = self.ask(&[], &[], &[&["log"], how, &form, revs].concat())?;
+            Some(out.lines().any(is_claude))
+        };
+        let mut answers = Vec::new();
+        if !single.is_empty() {
+            answers.push(ask(&["--no-walk"], &single));
+        }
+        if !ranges.is_empty() {
+            answers.push(ask(&["-n", LOOK_BACK], &ranges));
+        }
+        answers.into_iter().flatten().reduce(|a, b| a || b)
     }
 }
 

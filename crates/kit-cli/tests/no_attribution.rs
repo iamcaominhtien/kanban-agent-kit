@@ -438,3 +438,22 @@ fn the_hook_never_makes_a_partial_clone_fetch() {
         "the hook ran the ssh command of the repository"
     );
 }
+
+#[test]
+fn an_older_commit_of_claude_does_not_block_work_on_the_users_own() {
+    let sb = repo("[user]\n\tname = A\n\temail = a@b.c\n");
+    commit_by(&sb, "Claude", "noreply@anthropic.com");
+    commit_by(&sb, "A", "a@b.c");
+    commit_by(&sb, "A", "a@b.c");
+    for cmd in [
+        "git commit --amend --no-edit",
+        "git commit -C HEAD --allow-empty",
+        "git cherry-pick HEAD",
+        "git cherry-pick HEAD~1..HEAD",
+        "git cherry-pick HEAD~1..HEAD HEAD~1",
+    ] {
+        assert_eq!(refusal(&sb, cmd), "", "{cmd}");
+    }
+    assert_ne!(refusal(&sb, "git cherry-pick HEAD~3..HEAD"), "");
+    assert_ne!(refusal(&sb, "git cherry-pick HEAD~1..HEAD HEAD~2"), "");
+}
