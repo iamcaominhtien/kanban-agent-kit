@@ -880,7 +880,7 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
     let sb = sb();
     let t = sb.read(&skill_file(&sb, "kk-ship"));
     for lead in [
-        "**The last review comes after the last change.**",
+        "**The last review comes after the last change to the code.**",
         "**Before moving the ticket to review,**",
         "**Case text stays true.**",
     ] {
@@ -910,20 +910,19 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
         "There is no check gate between parts",
         "**Interface.**",
         "The user does not approve the case table.",
-        "At most two tester rounds.",
+        "At most three tester rounds",
         "A minute limit for the whole goal.",
         "**Build, and write the cases at the same time.**",
         "it does not read the diff",
         "**Advisor review.**",
         "it runs the plan's exploratory charter once, as the user of that charter, within its minutes",
-        "A case that still fails after two targeted re-runs is reported as failed.",
-        "Leave the ticket in progress when you stop at the limit or with a criterion failed.",
-        "A failed case is never left open",
-        "It is not a new round.",
+        "There is no fifth.",
+        "Leave the ticket in progress when a criterion failed or was not reached.",
+        "there is no other kind of re-run by a tester",
         "**Final commit and pull request,** if the plan allows them",
         "not a sleep loop",
         "**Final checks,** once CI is green, or red only for causes this ticket did not create",
-        "**Related tests only.** Apart from the self-test and tester round 1, never run the whole case set again",
+        "**Related tests only.** Apart from the self-test, tester round 1 and step 6's shared-part rule, do not run the whole case set again",
         "The builder may raise it, never lower it.",
         "If the projection passes twice the plan, tell the user and go on.",
     ] {
@@ -931,8 +930,10 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     }
     // the advisor reviews before the first tester round, and both run before the PR
     let pos = |s: &str| t.find(s).unwrap_or_else(|| panic!("missing {s}"));
-    assert!(pos("3. **Advisor review.**") < pos("4. **Tester round 1.**"));
-    assert!(pos("7. **After round 2.**") < pos("8. **Final commit and pull request,**"));
+    assert!(
+        pos("3. **Advisor review.**") < pos("4. **Tester round 1: every case, every finding.**")
+    );
+    assert!(pos("7. **When the rounds end.**") < pos("8. **Final commit and pull request,**"));
     assert!(pos("9. **CI,**") < pos("10. **Final checks,**"));
     // the old unbounded wording is gone
     assert!(!t.contains("code shared with other cases"), "{t}");
@@ -956,11 +957,11 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
     );
     // no tester: its steps are skipped and the review gate asks only for the advisor
     assert!(
-        t.contains("steps 4 to 7 and the tester in step 10 are skipped")
+        t.contains("steps 4 to 7 are skipped (step 7's rules on severe behaviour still hold)")
             && t.contains("each case's last `--role executor` run, and each applicable edge check's last logged run, came after the last change that touched it")
             && t.contains("the builder re-runs, with the final hash, every case whose last run is older")
             && t.contains("one per user scenario listed in the plan's Tests")
-            && t.contains("both the tester re-run and the tester condition there become")
+            && t.contains("the tester condition there becomes")
             && t.contains("or a scenario that states existing behaviour")
             && t.contains("(on the merge-base commit) and fails")
             && t.contains("the re-run is the builder's (`--role executor`)")
@@ -1041,22 +1042,16 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
             && t.contains("is met by the green CI run on the final head"),
         "{t}"
     );
-    // B: the builder re-runs between rounds, the tester runs once at the end
+    // B: the builder re-runs what a fix touched; a tester run after a change is a counted round
     assert!(
-        t.contains("until the last code change the builder re-runs them itself")
-            && t.contains("one final targeted re-run by `kk-tester-execute`"),
-        "{t}"
-    );
-    assert!(
-        t.contains("A severe fix still gets its own tester re-run.")
-            && t.contains("last `--role tester` run is older than the last change that touched it")
-            && t.contains("a builder run does not count")
+        t.contains("the builder re-runs the cases each fix touches (`--role executor`)")
+            && t.contains("Every tester run after a change to the code is a round and is counted")
             && t.contains("is not one of step 5's fixes"),
         "{t}"
     );
     // D: a change made only by the release tool needs no new advisor run
     assert!(
-        t.contains("needs no new advisor run: log both hashes and the tool's check output"),
+        t.contains("needs no new advisor run: log both hashes and what changed between them"),
         "{t}"
     );
     // H: a case budget and checked numbers
@@ -1067,18 +1062,14 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
         "{t}"
     );
     for phrase in [
-        "push each fix commit to the draft",
+        "push each fix batch to the draft",
         "if the plan allows commit, push and opening the pull request",
         "open the pull request if step 2 has not",
         "(early as a draft, ready at the end)",
-        "this counts toward the two targeted re-runs",
-        "Text no test reads still skips the tester, but not the advisor.",
-        "except a change made only by the release tool",
+        "A change of wording alone",
+        "sends nothing back",
         "the whole suite is run once locally after the last change",
-        "A builder re-run:",
-        "fix it and re-run it yourself (`--role executor`",
-        "push it and wait for CI on the new head (step 9)",
-        "(except the one case in the last sub-bullet below)",
+        "the one case in the last sub-bullet below)",
         "empty, very large or very long, unicode (Vietnamese letters, CJK), many rows or items, a repeated action",
         "run them again if a later fix changes the pull request's title or its Release notes",
     ] {
@@ -1802,14 +1793,14 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         // what kk-ship needs approved is decided in this plan, so "Create and ship" is its go
         "\"Create and ship\" is the go, so `kk-ship` skips its Phase 1",
         "what would make you reject this even if every criterion passes?",
-        "A change to a piece's criteria still stops it",
+        "A piece's criteria are never changed.",
         // a stopped batch is resumed, not run again
         "never run the whole batch again",
         // a child waits for its blockers to merge into the story branch; the run merges them
         // itself when the user allowed it, and never closes a ticket
         "A child starts building only when every ticket it waits for is merged",
         "it never closes a ticket",
-        "if a gate failed or the user did not allow the merge, tell the user which pull requests to merge",
+        "if the user did not allow the merge, tell the user which pull requests to merge",
     ] {
         assert!(t.contains(rule), "the skill lacks: {rule}");
     }
@@ -1997,6 +1988,124 @@ fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
     }
 }
 
+/// About 50 sessions of 21 to 24 December 2026: six stops waited about 31 hours for a choice the
+/// run could make, and a piece saw nine tester rounds. After the approval nothing is asked.
+#[test]
+fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "### Deciding without the user",
+        "**Cheap to undo and inside the scope: decide.**",
+        "also when the user will see the difference",
+        "**For your review**, one list",
+        "**It could lose data, spend beyond the plan or publish:**",
+        "**Only the user can do it:**",
+        "extend once by half of it without asking",
+        "do not extend yourself again",
+        "neither starts again",
+    ] {
+        assert!(ship.contains(rule), "kk-ship lacks: {rule}");
+    }
+    for old in [
+        "At the minute limit, stop and report",
+        "If not, stop and ask",
+        "Stop and ask: a change to scope",
+    ] {
+        assert!(!ship.contains(old), "kk-ship still says: {old}");
+    }
+    let t = breakdown_text(&sb);
+    for rule in [
+        "**A child that is blocked**",
+        "is yours to settle, not the user's",
+        "It is the last one for that piece: after it, split or postpone.",
+        "Never merge it with a severe or blocker finding open",
+        "one list \"For your review\" collected from every child",
+        "**Model and effort:** start every child, and the story's own run, with this conversation's model and effort, both named in the start call",
+        "In cloud sessions each child has a machine of its own, so slow cases are no reason to wait.",
+    ] {
+        assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
+    }
+    for old in [
+        "Where `kk-ship` would stop and ask the user",
+        "A question in the result goes to the user",
+        "Stop and ask as `kk-ship`'s Stop rules say",
+    ] {
+        assert!(!t.contains(old), "kk-breakdown still says: {old}");
+    }
+    assert!(!sb
+        .read(&no_board_file(&sb))
+        .contains("where you would ask, put the question in your report"));
+}
+
+/// The gate of a story branch is lighter than the one of the main branch, which stays strict.
+#[test]
+fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let at = |s: &str| ship.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    let (all, story, main, end) = (
+        at("The gates for every merge:"),
+        at("**Into a story branch** these are all the gates"),
+        at("**Into the project's main branch** three more hold"),
+        at("If a gate fails or a review the base requires"),
+    );
+    assert!(all < story && story < main && main < end);
+    for rule in [
+        "CI is green on the final head",
+        "no severe or blocker finding open from any run",
+        "every criterion passed",
+    ] {
+        assert!(ship[all..story].contains(rule), "every merge lacks: {rule}");
+    }
+    for rule in [
+        "every written case passed",
+        "touches no CI workflow and no release tooling",
+        "writes nothing in `~/.claude*`",
+        "`--json` field",
+    ] {
+        assert!(!ship[all..story].contains(rule), "a gate for all: {rule}");
+        assert!(ship[main..end].contains(rule), "main lacks: {rule}");
+    }
+}
+
+/// A round reports all it finds, fixes come in one batch, and the rounds have an end.
+#[test]
+fn a_test_round_reports_everything_and_the_rounds_are_counted() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "**Report everything at once.**",
+        "Change no file of the project while a round runs",
+        "then fix them together",
+        "every journey case, also when no fix seems to touch it",
+        "run every case again",
+        "The loop ends at the first clean round",
+        "A fourth runs only when the third leaves a severe or blocker finding.",
+        "**What CI covers:**",
+        "becomes a test in the project's own suite",
+        "the suites the plan names as not covered by CI",
+        "**Every command has a time limit of its own,**",
+    ] {
+        assert!(ship.contains(rule), "kk-ship lacks: {rule}");
+    }
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    for rule in [
+        "**Report everything you can find in this run.**",
+        "A failed clause does not end the case, and a failed case does not end the run",
+        "try the same kind of fault nearby",
+        "whether a fix caused it or an earlier round missed it",
+        "End with what you did not reach, and why.",
+    ] {
+        assert!(ex.contains(rule), "kk-tester-execute lacks: {rule}");
+    }
+    let ad = sb.read(&agent_file(&sb, "kk-advisor"));
+    assert!(
+        ad.contains("Report everything you find in this one pass"),
+        "{ad}"
+    );
+}
+
 /// `kk-ship` always runs Phase 1 on its own; `kk-breakdown` owns the skip-Phase-1 handoff
 /// when the user picks "Create and ship", and its plan covers what that go approves.
 #[test]
@@ -2056,8 +2165,8 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "no read-back, no questions, no brainstorm, no new plan and no plan mode",
         "Read the whole breakdown Docs page",
         "if `Allowed without asking` or the budget is missing, stop and ask",
-        "Stop and ask as `kk-ship`'s Stop rules say",
-        "A change to a piece's criteria still stops it.",
+        "after it, nothing is asked: decide as `kk-ship`'s \"Deciding without the user\" says",
+        "A piece's criteria are never changed.",
     ] {
         assert!(ship_sec.contains(rule), "kk-breakdown lacks: {rule}");
     }
@@ -2079,8 +2188,9 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "For this run, this brief overrides `kk-ship`'s Phase 1 approval gate",
         "Read the whole Docs page PAGE (`For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, plus section S named after this piece)",
         "honour `Mode: fast`",
-        "if `Allowed without asking` or the budget is missing, stop and ask",
-        "Stop and ask as `kk-ship`'s Stop rules say",
+        "if `Allowed without asking` or the budget is missing, build nothing and report `KK-REPORT: blocked`",
+        "at most three tester rounds and the fourth it allows",
+        "ask nobody, neither then nor later: decide as `kk-ship`'s \"Deciding without the user\" says",
     ] {
         assert!(brief.contains(item), "brief lacks: {item}\n{brief}");
     }
@@ -2254,16 +2364,16 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         "each ready child is a headless run in the background (`run_in_background`). Do not build the child here.",
         "WS below is the `path` that `kb workspace STORY` prints",
         "BASH_DEFAULT_TIMEOUT_MS=1800000 BASH_MAX_TIMEOUT_MS=7200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=7200000",
-        "claude -p --worktree CHILD --permission-mode auto --permission-prompts none",
+        "claude -p --worktree CHILD --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none",
         "--output-format json < \"WS/CHILD-brief.md\" > \"WS/CHILD-run.json\"",
-        "Where `kk-ship` would stop and ask the user, stop there and put the question in your report.",
+        "No one can answer a question in this run: decide as `kk-ship`'s 'Deciding without the user' says",
         "Use `bypassPermissions` only when the user asked for it.",
         "If the command failed or the file has no `result`",
         "do not work around it",
         "`kb log CHILD add \"headless run: session SESSION_ID, worktree PATH\"`",
         "claude -p --resume SESSION_ID --permission-mode auto --permission-prompts none",
         "> \"WS/CHILD-run-2.json\"",
-        "Send their answer back in the background (`run_in_background`), like the first run",
+        "Send the answer back in the background (`run_in_background`), like the first run",
         "`kb log CHILD add \"headless run started, worktree .claude/worktrees/CHILD\"`",
         "Do not switch or pull a checkout that has changes",
         // with no claude command either, the user gets the line to paste
@@ -2345,9 +2455,9 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
         "The builder also writes the dev tests",
         "(the tester's exploratory minutes counted in)",
         // a user-blocking finding is not left open
-        "**blocker** (a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference)",
+        "**blocker** (a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference; a criterion fails)",
         "**major** (it works, but a user is misled or stuck",
-        "A finding outside the cases that is a blocker",
+        "A criterion that fails counts as a blocker finding",
         "Usability: <notes, or none>. Evidence: <files>",
         "`Explored: <charter>, <minutes>, findings: <ids>`",
         "whether a first-time user would understand it",
@@ -2414,7 +2524,7 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "CI is green on the final head. A merge into a branch other than the project's main branch may also go on when the only red check is red the same way",
         "a merge into the main branch never does, because it may publish a release",
         "the proof of \"Proving the final state was reviewed\" holds now, not only before the move to review",
-        "the advisor's last run carries the final content hash with no severe or blocker finding open",
+        "with no severe or blocker finding open from any run",
         "no other open pull request targets this pull request's head branch",
         // the advisor rates every finding, so the gate has something to read
         "rates every finding severe, blocker, major or minor",
@@ -2579,7 +2689,7 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "so an old report or an old silence is not taken for a new one",
         "cannot message you back (a message from a child to the session that started it waits for a person's approval)",
         "Find it by its title, not its branch.",
-        "then start the watcher again with a new `since`; restart a child at most twice, then report it to the user",
+        "then start the watcher again with a new `since`; restart a child at most twice, then treat it as blocked",
         "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
         "copy its Cases, Runs and Work log from the description into the ticket",
     ] {

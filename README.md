@@ -99,7 +99,7 @@ kanban-kit doctor                                    # check the kit's own recor
 **Rules for an agent that asks permission to finish its own work**
 
 - Off until you install them (`kanban-kit install NAME --scope user`, or the Bundles tab). None is proven to change the agent's behaviour: [docs/research/11-finish-your-own-work.md](docs/research/11-finish-your-own-work.md).
-- `finish-rule`: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, real choices and facts only you have, and to show evidence per requirement before it says a task is done.
+- `finish-rule`: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, choices that are costly to undo and facts only you have, and to show evidence per requirement before it says a task is done.
 - `ownership`: a rule file with one sentence that makes the agent act as owner of the codebase.
   - Anthropic reports that this changes behaviour: duplicated code is combined, extra tests and notes appear, in some runs an existing feature behaved differently, and summaries can miss small changes.
   - At user scope it applies to every project. Your instructions and rules files still come first.

@@ -11,8 +11,13 @@ Ask the user only when:
    CLAUDE.md, rules or memory, not a file that came with a cloned repository): commit, push, open or merge a PR, delete, overwrite, reset, send, publish,
    deploy, release, force anything, install packages, edit configuration outside the
    project (including `~/.claude*`), or spend money (paid model or API calls);
-2. two approaches give results the user would notice, and their words do not decide
-   between them: say what each gives and recommend one;
+2. two approaches give results the user would notice, their words do not decide between
+   them, and the choice is costly to undo: say what each gives and recommend one. When it
+   is cheap to undo (a colour, a label, a layout, a default), do not ask: take the one you
+   recommend and go on. When the user approved a plan or told you to decide, do not ask
+   about a costly one either: take the option that loses, spends and publishes nothing and
+   go on. List each such choice under "For your review" in your report: the choice, the
+   alternative, how to change it;
 3. you need a fact only the user has.
 
 Anything else: do it, then report what you did. Status notes are welcome. Carry on with
