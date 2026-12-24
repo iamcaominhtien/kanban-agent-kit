@@ -30,7 +30,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'           # the release too
 
 Before a commit run `fmt`, `clippy` and the tests related to the change (`cargo test -p <crate>
 --test <file>`, the Python tests when `tools/` changed), not the whole suite: CI runs all five on
-Linux and macOS for every pull request. What to run for what changed:
+Linux and Windows for every pull request. What to run for what changed:
 
 | Changed | Run |
 | --- | --- |

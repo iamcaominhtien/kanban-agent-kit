@@ -129,7 +129,7 @@ kanban-kit doctor                                    # check the kit's own recor
 
 ## Develop
 
-- The checks CI runs on Linux, macOS and Windows for every pull request:
+- The checks CI runs on Linux and Windows for every pull request:
 
   ```bash
   cargo fmt --all --check
