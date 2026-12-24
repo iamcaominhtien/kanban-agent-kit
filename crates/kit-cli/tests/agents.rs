@@ -996,7 +996,7 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
     assert!(
         t.contains("**Back to the normal loop,**")
             && t.contains("or the advisor rates a finding severe")
-            && t.contains("renames or removes a `--json` field")
+            && t.contains("renames, removes or changes the type or meaning of a `--json` field")
             && t.contains("(not the version files and changelog the release step writes)")
             && t.contains("Do not plan fast mode, and offer the normal loop (agree its budget with the user first)")
             && !t.contains("Say so at plan time instead")
@@ -2022,6 +2022,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
         "one list \"For your review\" collected from every child",
         "**A postponed piece** leaves the story",
         "counts as neither missing nor open",
+        "those criteria are postponed, not failed",
         "its criteria move, word for word, to a new ticket",
         "or its piece is postponed, and none is still open against it",
         "**Model and effort:** start every child, and the story's own run, with this conversation's model and effort, both named in the start call",
@@ -2050,7 +2051,7 @@ fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
     let (all, story, main, end) = (
         at("The gates for every merge:"),
         at("**Into a story branch** (no other branch: any other base follows the main branch's gates) these are all the gates"),
-        at("**Into the project's main branch** three more hold"),
+        at("**Into the project's main branch** four more hold"),
         at("If a gate fails or a review the base requires"),
     );
     assert!(all < story && story < main && main < end);
@@ -2091,7 +2092,9 @@ fn a_test_round_reports_everything_and_the_rounds_are_counted() {
         "until then it is pending, not failed",
         "Taking the part out closes its finding",
         "The count belongs to the ticket",
-        "Any other untracked file is the user's: do not commit or delete it",
+        "no part rebuilt after the last round is still unseen by a tester",
+        "If a case's expected result looks wrong, at any step, send it to `kk-tester-writer`",
+        "An untracked file this run did not create is the user's: do not commit or delete it",
         "their latest word wins over the plan",
         "every criterion passed and no severe or blocker finding this work caused is open",
         "no other branch: any other base follows the main branch's gates",
@@ -2535,7 +2538,7 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "a merge into the project's main branch is listed on its own line, because it may publish a release",
         "11. **Merge,** only if the plan allows it, and only when every gate holds on the final head.",
         "never approve your own pull request",
-        "CI is green on the final head. A merge into a branch other than the project's main branch may also go on when the only red check is red the same way",
+        "CI is green on the final head. A merge into a story branch may also go on when the only red check is red the same way",
         "a merge into the main branch never does, because it may publish a release",
         "the proof of \"Proving the final state was reviewed\" holds now, not only before the move to review",
         "with no severe or blocker finding open from any run",
@@ -2555,7 +2558,7 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "steps 4 to 12 run as written",
         "no criterion rests on a case that \"cannot check\"",
         "the diff touches no CI workflow and no release tooling",
-        "removes, renames or changes the type or meaning of no `--json` field or other public interface",
+        "does not remove or rename a `--json` field or other public interface, or change its type or meaning",
         "the base has not moved since the check",
         "`gh pr merge N --squash --match-head-commit SHA --subject \"TITLE (#N)\"`",
         "-f merge_method=squash -f sha=SHA -f commit_title=\"TITLE (#N)\"",
