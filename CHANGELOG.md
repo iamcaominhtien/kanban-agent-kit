@@ -11,7 +11,7 @@ pull requests (see CONTRIBUTING.md).
 - **agents:** Let approved runs decide by themselves and end in one review ([#63](https://github.com/iamcaominhtien/kanban-agent-kit/pull/63))
 
   - `lean-agents` 2.13.0: after you approve a plan, `kk-ship` and `kk-breakdown` no longer stop to ask. A run decides what is cheap to undo by itself and lists every such choice under "For your review" in its final report.
-  - Test rounds report every bug they can find at once, and there are at most three of them (a fourth only when something severe is left).
+  - Test rounds report every bug they can find at once, and there are at most three of them (a fourth only when a severe or blocking fault is left).
   - In a story, the session that started the pieces settles a blocked one, and pieces are merged into the story branch without waiting for you. Merging into the main branch still needs your permission.
   - Child sessions use the model and effort of the session that starts them, unless you name others.
   - `finish-rule` 1.2.0: Claude no longer asks about a choice that is cheap to undo; it takes the one it recommends and lists it in its report.
