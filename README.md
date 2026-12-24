@@ -110,8 +110,9 @@ kanban-kit doctor                                    # check the kit's own recor
   - It adds one model call and up to 30 seconds per reply, runs in every session at user scope (also `claude -p`), needs no `kanban-kit` binary, and is refused with `--shared`.
 - `no-attribution`: a `PreToolUse` hook on `Bash` that stops Claude from signing a commit or crediting itself.
   - A `git commit`, `gh pr create|edit|merge` or `gh api .../pulls|issues...` command is refused before it runs, and Claude is told what to remove, when it has a `Co-Authored-By` or `Signed-off-by` line, a "Generated with Claude Code" line, or `-S`, `--gpg-sign`, `-s`, `--signoff`. It also reads the file named by `-F`, `--body-file` or `body=@file`.
+  - A commit that git would record with Claude as author or committer, or sign with Claude's preset key, is refused too, with the command that uses your identity. Claude's cloud containers are set up that way. Your own git config and signing are left alone.
   - Text that only talks about these (`grep Co-Authored-By`, a PR note that says "the hook refuses a Co-Authored-By: trailer") is let through: only a line that starts with the trailer, or is the "Generated with" line, counts.
-  - It reads the command text, not a shell: a message built in a script, an alias or a variable is not seen, nor is `git merge`, `git tag` or `gh pr comment`. Needs the `kanban-kit` binary; Claude Code only.
+  - It reads the command text, not a shell: a message built in a script, an alias or a variable is not seen, nor is the message of a `git merge`, `git tag` or `gh pr comment`. Needs the `kanban-kit` binary; Claude Code only.
 
 **Fewer test runs**
 

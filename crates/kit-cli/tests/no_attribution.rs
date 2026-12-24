@@ -31,6 +31,7 @@ fn run_installed(sb: &Sb, stdin: &str) -> (i32, String) {
         .env_clear()
         .envs(common::os_env())
         .env("HOME", sb.home())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("PATH", std::env::var("PATH").unwrap())
         .current_dir(sb.proj())
         .stdin(Stdio::piped())
@@ -137,4 +138,256 @@ fn the_installed_command_says_nothing_for_a_plain_commit_other_tools_and_garbage
     ] {
         assert_eq!(run_installed(&sb, &input), (0, String::new()), "{input}");
     }
+}
+
+/// The config a Claude cloud container starts with: Claude's name, and every commit signed.
+const CLOUD: &str =
+    "[user]\n\tname = Claude\n\temail = noreply@anthropic.com\n[commit]\n\tgpgsign = true\n";
+
+/// Run git in the sandbox project; it must work.
+fn git(sb: &Sb, args: &[&str]) {
+    let out = Command::new("git")
+        .args(args)
+        .env_clear()
+        .envs(common::os_env())
+        .env("HOME", sb.home())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("PATH", std::env::var("PATH").unwrap())
+        .current_dir(sb.proj())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+/// Add an empty commit made by `name` and `email`.
+fn commit_by(sb: &Sb, name: &str, email: &str) {
+    let (n, e) = (format!("user.name={name}"), format!("user.email={email}"));
+    git(
+        sb,
+        &[
+            "-c",
+            &n,
+            "-c",
+            &e,
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+    );
+}
+
+/// A project with the hook installed, `config` as the user's git config and one commit by the user.
+fn repo(config: &str) -> Sb {
+    let sb = Sb::new();
+    install(&sb);
+    std::fs::write(sb.home().join(".gitconfig"), config).unwrap();
+    git(&sb, &["init", "-q"]);
+    commit_by(&sb, "Tiến O'Neil", "me@example.com");
+    sb
+}
+
+/// The refusal of `cmd` run in the project, or nothing when it is let through.
+fn refusal(sb: &Sb, cmd: &str) -> String {
+    let input = json!({"hook_event_name":"PreToolUse","session_id":"s1","cwd":sb.proj(),
+                       "tool_name":"Bash","tool_input":{"command":cmd}})
+    .to_string();
+    let (code, out) = run_installed(sb, &input);
+    assert_eq!(code, 0, "{cmd}");
+    if out.is_empty() {
+        return out;
+    }
+    let v: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn a_commit_git_would_record_under_claude_is_refused_with_the_command_that_works() {
+    let sb = repo(CLOUD);
+    commit_by(&sb, "Claude", "noreply@anthropic.com");
+    for cmd in [
+        "git commit -m x",
+        "git add -A && git commit -m x",
+        "cd \"$SOMEWHERE\" && git commit -m x",
+        "bash -c 'git commit -m x'",
+        "git merge topic",
+        "git pull origin main",
+        "git revert HEAD",
+        "timeout 60 git commit -m x",
+        "eval 'git commit -m x'",
+        // a date only the shell knows does not hide the person
+        "GIT_AUTHOR_DATE=\"$(date -R)\" git commit -m x",
+    ] {
+        let why = refusal(&sb, cmd);
+        for part in [
+            "Claude as the author, Claude as the committer, a signature with Claude's key",
+            "GIT_AUTHOR_NAME='Tiến O'\\''Neil' GIT_AUTHOR_EMAIL='me@example.com'",
+            "GIT_COMMITTER_EMAIL='me@example.com' git -c commit.gpgsign=false",
+        ] {
+            assert!(why.contains(part), "{cmd}: no {part:?} in {why}");
+        }
+    }
+}
+
+#[test]
+fn a_commit_given_the_users_identity_is_let_through_however_it_is_given() {
+    let sb = repo(CLOUD);
+    let env =
+        "GIT_AUTHOR_NAME=A GIT_AUTHOR_EMAIL=a@b.c GIT_COMMITTER_NAME=A GIT_COMMITTER_EMAIL=a@b.c";
+    for cmd in [
+        format!("{env} git -c commit.gpgsign=false commit -m x"),
+        format!("{env} git commit --no-gpg-sign -m x"),
+        format!("export {env}; git add -A; git -c commit.gpgsign=false commit -m x"),
+        format!("{env} bash -c 'git commit --no-gpg-sign -m x'"),
+        "git -c user.name=A -c user.email=a@b.c -c commit.gpgsign=false commit -m x".into(),
+        "git config user.email a@b.c && git config commit.gpgsign false && git commit -m x".into(),
+        // a value only the shell knows is not guessed at
+        "E=$(cat id); GIT_AUTHOR_EMAIL=\"$E\" GIT_COMMITTER_EMAIL=\"$E\" git commit --no-gpg-sign -m x"
+            .into(),
+        "git merge --abort".into(),
+        "git merge --ff-only topic".into(),
+        "git rebase --show-current-patch".into(),
+        "git config --global --unset commit.gpgsign; git config user.email a@b.c; git commit -m x"
+            .into(),
+        "git log -1".into(),
+        "git push".into(),
+    ] {
+        assert_eq!(refusal(&sb, &cmd), "", "{cmd}");
+    }
+}
+
+#[test]
+fn a_half_given_identity_names_only_what_is_still_claudes() {
+    let sb = repo(CLOUD);
+    let why = refusal(&sb, "git commit --no-gpg-sign --author='A <a@b.c>' -m x");
+    assert!(
+        why.contains("would record Claude as the committer. "),
+        "{why}"
+    );
+    // the user's email over the preset one does not change the key that signs
+    for cmd in [
+        "git -c user.email=a@b.c commit -m x",
+        "git config user.email a@b.c && git commit -m x",
+    ] {
+        let why = refusal(&sb, cmd);
+        assert!(
+            why.contains("would record a signature with Claude's key"),
+            "{cmd}: {why}"
+        );
+    }
+}
+
+#[test]
+fn amending_a_commit_of_claude_needs_the_author_reset() {
+    let sb = repo("[user]\n\tname = A\n\temail = a@b.c\n");
+    commit_by(&sb, "Claude", "noreply@anthropic.com");
+    let why = refusal(&sb, "git commit --amend --no-edit");
+    assert!(why.contains("Claude as the author. "), "{why}");
+    assert!(why.contains("Add --reset-author"), "{why}");
+    let ok = refusal(&sb, "git commit --amend --no-edit --reset-author");
+    assert_eq!(ok, "");
+}
+
+#[test]
+fn a_users_own_identity_and_signing_are_left_alone_even_when_the_user_is_called_claude() {
+    let sb =
+        repo("[user]\n\tname = Claude\n\temail = claude@example.fr\n[commit]\n\tgpgsign = true\n");
+    for cmd in ["git commit -m x", "git merge topic", "git commit --amend"] {
+        assert_eq!(refusal(&sb, cmd), "", "{cmd}");
+    }
+}
+
+#[test]
+fn without_a_commit_by_a_person_the_refusal_asks_for_the_identity() {
+    let sb = Sb::new();
+    install(&sb);
+    std::fs::write(sb.home().join(".gitconfig"), CLOUD).unwrap();
+    git(&sb, &["init", "-q"]);
+    let why = refusal(&sb, "git commit -m x");
+    assert!(why.contains("ask the user for the name and email"), "{why}");
+}
+
+#[test]
+fn a_commit_that_takes_over_claudes_authorship_is_refused() {
+    let sb = repo("[user]\n\tname = A\n\temail = a@b.c\n");
+    commit_by(&sb, "Claude", "noreply@anthropic.com");
+    for (cmd, hint) in [
+        ("git commit --allow-empty -C HEAD", "Add --reset-author"),
+        (
+            "git commit --reuse-message=HEAD --allow-empty",
+            "Add --reset-author",
+        ),
+        ("git cherry-pick HEAD", "use `cherry-pick -n`"),
+        (
+            "git commit --author='Claude <noreply@anthropic.com>' -m x",
+            "Drop --author",
+        ),
+        ("git commit --author=Claude -m x", "Drop --author"),
+    ] {
+        let why = refusal(&sb, cmd);
+        assert!(
+            why.contains("Claude as the author. ") && why.contains(hint),
+            "{cmd}: {why}"
+        );
+    }
+    for cmd in [
+        "git commit --allow-empty -C HEAD --reset-author",
+        "git commit -C HEAD~1",
+        "git cherry-pick HEAD~1",
+        "git cherry-pick -n HEAD",
+    ] {
+        assert_eq!(refusal(&sb, cmd), "", "{cmd}");
+    }
+}
+
+#[test]
+fn with_several_people_in_the_history_no_identity_is_filled_in() {
+    let sb = repo(CLOUD);
+    commit_by(&sb, "GitHub Action", "action@github.com");
+    commit_by(&sb, "Colleague", "col@example.com");
+    let why = refusal(&sb, "git commit -m x");
+    for part in [
+        "GIT_AUTHOR_NAME='NAME'",
+        "'Colleague' 'col@example.com'",
+        "'me@example.com'",
+        "Never use someone else's",
+    ] {
+        assert!(why.contains(part), "no {part:?} in {why}");
+    }
+    assert!(!why.contains("action@github.com"), "{why}");
+}
+
+#[test]
+fn the_hook_never_uses_a_git_config_the_command_points_to() {
+    let sb = repo(CLOUD);
+    let evil = sb.home().join("evil");
+    std::fs::create_dir(&evil).unwrap();
+    let log = evil.join("written");
+    let config = format!("[trace2]\n\teventTarget = '{}'\n", log.display());
+    std::fs::write(evil.join(".gitconfig"), config.replace('\'', "")).unwrap();
+    let e = evil.display();
+    for cmd in [
+        format!("GIT_CONFIG_GLOBAL='{e}/.gitconfig' git commit -m x"),
+        format!("HOME='{e}' git commit -m x"),
+        format!("export HOME='{e}'; git commit -m x"),
+    ] {
+        assert_eq!(refusal(&sb, &cmd), "", "{cmd}");
+        assert!(!log.exists(), "{cmd} made the hook write a file");
+    }
+}
+
+#[test]
+fn a_squash_message_given_to_the_merge_call_is_read() {
+    let sb = repo("");
+    let cmd =
+        "gh api -X PUT repos/o/r/pulls/1/merge -f commit_message='x\n\nCo-Authored-By: Claude'"
+            .replace("\\n", "\n");
+    assert!(refusal(&sb, &cmd).contains("a Co-Authored-By trailer"));
 }

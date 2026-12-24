@@ -2563,6 +2563,9 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "`gh pr merge N --squash --match-head-commit SHA --subject \"TITLE (#N)\"`",
         "-f merge_method=squash -f sha=SHA -f commit_title=\"TITLE (#N)\"",
         "log \"Merged: URL, sha\" on the ticket",
+        // a cloud container presets Claude as the author, and a default squash credits it
+        "read `git var GIT_AUTHOR_IDENT` and `git config commit.gpgsign` before the first commit",
+        "give the squash its text too (`--body TEXT`, or `-f commit_message=TEXT`)",
         "watch the run it starts (the release or deploy) and report its result",
         // the report names its end
         "12. **Move the ticket to review and write the final report.**",
