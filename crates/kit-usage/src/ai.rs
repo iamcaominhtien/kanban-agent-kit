@@ -109,7 +109,7 @@ pub fn agreement(ai: &Labels, hand: &Labels) -> Option<(f64, usize)> {
             }
         }
     }
-    (n > 0).then(|| (same as f64 / n as f64, n))
+    (n > 0).then_some((same as f64 / n as f64, n))
 }
 
 /// A run needs the opt-in. Without it the answer is an error that says what to do.
@@ -155,7 +155,7 @@ pub fn digest(transcript: &[u8], max_chars: usize) -> String {
             Some("user") => {
                 let t = msg
                     .and_then(|m| m.get("content"))
-                    .map(&text_of)
+                    .map(text_of)
                     .unwrap_or_default();
                 if !t.trim().is_empty() {
                     users.push(clip(&t, 400));
@@ -170,7 +170,7 @@ pub fn digest(transcript: &[u8], max_chars: usize) -> String {
             Some("assistant") => {
                 let t = msg
                     .and_then(|m| m.get("content"))
-                    .map(&text_of)
+                    .map(text_of)
                     .unwrap_or_default();
                 if !t.trim().is_empty() {
                     assistants.push(clip(&t, 300));

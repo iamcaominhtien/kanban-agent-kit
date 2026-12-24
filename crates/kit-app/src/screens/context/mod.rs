@@ -645,7 +645,7 @@ fn parts_of(r: &Run, total: f32) -> Vec<(Color32, f32)> {
         .zip(SOURCES.iter())
         .filter_map(|(t, src)| {
             let t = (*t)?;
-            (t > 0).then(|| (src.2, total * t as f32 / sum as f32))
+            (t > 0).then_some((src.2, total * t as f32 / sum as f32))
         })
         .collect()
 }
