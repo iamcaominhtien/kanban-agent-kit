@@ -3245,7 +3245,7 @@ fn the_story_opens_one_draft_early_and_its_own_run_has_a_whole_brief() {
         "**While CI there is red because of the merged work, no other child is merged**",
         "Honour `Mode: fast` if `For shipping` lists it for this piece.",
         "One fix at a time, of everything that is red, whoever caused it",
-        "have the commit that broke it reverted on the story branch",
+        "have each commit that still breaks it reverted, newest first",
         "tell each held child to go on from step 11",
         "Once the story's own run has started, that run makes these fixes itself.",
         "its brief (a waiting session: the message that wakes it) names what was postponed",
