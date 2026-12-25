@@ -16,7 +16,7 @@ Keep one file `children` in the story's folder (`kb workspace STORY`), one line 
 - `SINCE`: `0` for a new child. The time it starts for the story's own run, whose pull request is already open. Only a report after `SINCE` counts, and silence is measured from it, so an old report or an old silence is not taken for a new one. Once you have handled a report, set it to the number the script printed with it; set it to now (`date +%s`) when you message the child or resume, restart or replace its session. Log each new value with what you did.
 - `DEADLINE`: the start of the child plus the plan's minute limit for the piece, in epoch seconds: by then its pull request is open. Log the start time; a restart does not move the deadline.
 - `BASE`: the branch its pull request targets, without `origin/`.
-- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset. The script then never calls it stalled. When the wait is over, take it away and set `SINCE` to now.
+- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset, or is held by red CI on the story's draft pull request. The script then never calls it stalled. When the wait is over, take it away and set `SINCE` to now.
 
 Add the line when the child starts and delete it when nothing is left to do for it: merged and its report read, postponed, or done where nothing will be merged. A lost file is written again from the work log.
 
@@ -60,7 +60,7 @@ When the background run has ended, with or without a line, start it again once y
 ## The check
 
 - **In a cloud session:** `send_later` with `delay_minutes` 10. When it fires, arm the next one before anything else. Keep its id: one is armed at a time.
-- **On the user's machine:** the session's own scheduled task, `CronCreate` with `*/10 * * * *`, recurring, so it is always armed (up to 5 minutes late, only while this conversation is idle, for 30 days). Without that tool, tell the user that only the messages and the script are left.
+- **On the user's machine:** the session's own scheduled task, `CronCreate` with `*/10 * * * *`, recurring, so it is always armed. Without that tool, tell the user that only the messages and the script are left.
 - Its text: "Check the children of STORY: arm the next check if this one does not repeat, then follow 'On every wake' in PATH/watch.md. List: FOLDER/children."
 - While every child in the list has `wait`, check every 60 minutes instead, and every 10 again when one goes on. When the list is empty and no child is left to start, delete the check by its id (`delete_trigger`, `CronDelete`) and stop the script.
 

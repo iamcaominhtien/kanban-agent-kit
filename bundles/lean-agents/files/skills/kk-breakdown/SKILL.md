@@ -51,9 +51,9 @@ For a story, each child ticket:
 - **Has one result that can be checked** on its own: a command that works, a screen that shows, a test that passes. "Write the models" is not a child; it is a step inside one.
 - **Has its own criteria**, each with its check (step 4).
 - **Fits in one pull request.**
-- **Names what it waits for,** the exact thing: a command, a field, a table ("waits for A: the field `total_ms`"). Then B is blocked by A (`kb rel B block A`). If you cannot name the thing, there is no wait. Editing the same file is not a wait. Two children that change the same behaviour in different directions are one: name the behaviour.
+- **Names what it waits for,** the exact thing: a command, a field, a table ("waits for A: the field `total_ms`"). Then B is blocked by A (`kb rel B block A`). If you cannot name the thing, there is no wait. Editing the same file is not a wait. Two children that change the same behaviour in different directions are a wait: the later one waits, and names the behaviour.
 
-**A shared interface or data shape** that two or more children need is a small child of its own that goes first: the shape with its error cases and sample data, and nothing that uses it. The others then wait for it and not for each other.
+**A shared interface or data shape** that two or more children need is a small child of its own that goes first: the shape with its error cases and sample data, and nothing that uses it.
 
 For one task, the sub-tasks are the build steps in order; each is small enough to finish and check before the next.
 
@@ -61,12 +61,12 @@ A child that only one other child needs folds into that one.
 
 ## 4. Write each piece so anyone can build it
 
-The bar: someone who has seen neither this conversation nor the code can build the piece from its ticket alone, without asking or guessing. Write the full text of each ticket now, as one draft file per ticket in the original ticket's board folder (`kb workspace KEY` prints its path; without a board, the folder of the plan file). That folder survives to a later session; write a work-log line naming it. Each draft has these parts, in this order; a part that does not apply says "None":
+The bar: someone who has seen neither this conversation nor the code can build the piece from its ticket alone, without asking or guessing. Write the full text of each ticket now, as one draft file per ticket in the original ticket's board folder (`kb workspace KEY` prints its path; without a board, the folder of the plan file). Write a work-log line naming it. Each draft has these parts, in this order; a part that does not apply says "None":
 
 - **Why:** the problem and who it is for, in two or three sentences, so the builder makes the small choices right.
 - **Where:** the exact files, commands, screens or pages to change, with their paths, and what to read first.
 - **Steps:** numbered, in order. Each says what to change and how to see that it worked. For one task, each step's title is one sub-task, so the two lists cannot drift.
-- **Examples:** a real input and the exact output or screen it gives. Data longer than a few lines goes in a sample file attached to the ticket.
+- **Examples:** a real input and the exact output or screen it gives.
 - **Edge cases:** for each that applies, what must happen: empty or wrong input, a very large one, a run interrupted halfway, a second run, no permission, the user's own data in the way.
 - **How a user will try it:** the tester's part: the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now), with the user's scenarios, the reference and the states named after it, written from the user's side and not from the code (the edge cases above are the builder's tests). For a child that only makes a shared interface or data shape, the user is the child that waits for it: the tester calls it from outside the repository with the sample data and each error case, and reports what is missing, named differently or unclear.
 - **Do not touch:** what is out of scope for this piece, and what another piece does.
@@ -77,7 +77,7 @@ Add a picture where words are hard to follow, beside the words, never instead of
 
 - **A diagram** for a flow, an order, branches, states or more than three parts that talk to each other. Read the `kanban-ticket` skill's `diagram-guide.md` first; draw it as a `.drawio` file next to the draft.
 - **A screenshot** for anything the user sees on a screen: the current screen, marked where it changes. For a screen that does not exist yet, a text sketch of its layout is enough.
-- **A sample data file** for input, output or a config, next to the draft.
+- **A sample data file** for input, output or a config of more than a few lines, next to the draft.
 - **A longer text** (a design, a reference, a decision) goes in the piece's section of the plan page, not in the ticket.
 
 Write plainly:
@@ -96,7 +96,7 @@ Write the plan, next to the drafts:
 - **One `##` section per piece,** titled with the piece's name.
 - **The shape and why.**
 - **The pieces, in order:** title, criteria with checks, the exact thing each waits for, and its draft.
-- **What runs side by side** (a story): the waves (the children that start together), the longest chain of waits, and each file that several children edit.
+- **What runs side by side** (a story): the waves (the children that start together), the longest chain of waits (how many pieces run one after the other), and each file that several children edit. When they add to one list or table there, each adds a line of its own, so that a conflict only joins lines.
 - **Interface:** for each piece, what the user will see or type (commands, flags, keys, files, output fields), by name.
 - **The tests:** for each piece, two lists. Dev tests (the builder's): the behaviour its unit and integration tests must show and the edge kinds its inputs have. Acceptance (the tester's): the piece's "How a user will try it", as written in its draft; one case per named risk unless a journey or kind case already covers it. For a story, also **Story journeys**: one to three journeys across the pieces once they are merged together, which the story's own run (`story.md`) tests.
 - **Out of scope:** what you left out on purpose.
@@ -130,7 +130,7 @@ Show the user the plan and the drafts, in chat or in the harness's plan feature,
 
 - **Create and ship:** create the pieces on the board, then run `kk-ship`. Ask the questions below in the same message, each with its default, so the user decides once and the run never asks again:
   - **Merge:** may the run merge each child's pull request into the story branch by itself when `kk-ship`'s merge gates (step 11 of its `finish.md`) hold (default: yes)? May it also merge the story's (or, for one task, the task's) pull request into the main branch by itself under `kk-ship`'s stricter gates for the main branch (default: no; say that this may publish a release)? Without the second yes the run stops at a ready pull request and the user merges it.
-  - **Fully autonomous** (only for a story, and only when `claude --version` works here; otherwise say why it is not offered)? Say what each answer means. **Yes**: I run every piece in the background on this machine, answer and restart them, merge what you allow, and come back once with the final report. You cannot watch or approve a piece while it runs; a risky command is refused, not asked. This machine and this conversation must stay on (in a cloud session, unpushed work can be lost if the machine is taken back). **No** (the default): each piece is its own session, which you can open, watch and step into. Yes does not widen what may be merged. With yes, do not ask Where. Write `Run: autonomous` or `Run: watched` in `For shipping`.
+  - **Fully autonomous** (only for a story, and only when `claude --version` works here; otherwise say why it is not offered)? **Yes**: I run every piece in the background on this machine, answer and restart them, merge what you allow, and come back once with the final report. You cannot watch or approve a piece while it runs; a risky command is refused, not asked. This machine and this conversation must stay on (in a cloud session, unpushed work can be lost if the machine is taken back). **No** (the default): each piece is its own session, which you can open, watch and step into. Yes does not widen what may be merged. With yes, do not ask Where. Write `Run: autonomous` or `Run: watched` in `For shipping`.
   - **Where** (when not autonomous): on this machine (a new session per ready child, its own worktree), or in Claude's cloud sessions (nothing runs here, but the sessions share the plan's usage limits, have no board, and a piece whose cases need an image or video attached as evidence still runs here; on a public repository also say that the plan text is published on GitHub in a branch while it runs (`run-cloud.md` has the visibility check); default: this machine). One yes covers every session of this story, a restarted one included; do not show a count or an estimate, and do not ask again.
 - **Create only:** create the pieces and stop.
 - **Change it:** the user says what to change; fix it, send a change to the pieces or the criteria back to the advisor, and show the plan again.

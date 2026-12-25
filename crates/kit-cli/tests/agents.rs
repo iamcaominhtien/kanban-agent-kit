@@ -3157,7 +3157,7 @@ fn only_a_named_thing_makes_a_child_wait_never_a_shared_file() {
     assert!(!t.contains("as few pieces"), "{t}");
     let plan = section(&t, "## 5. Write the plan");
     assert!(
-        plan.contains("the waves (the children that start together), the longest chain of waits, and each file that several children edit"),
+        plan.contains("the waves (the children that start together), the longest chain of waits (how many pieces run one after the other), and each file that several children edit"),
         "{plan}"
     );
     let write = section(&t, "## 4. Write each piece so anyone can build it");
@@ -3170,7 +3170,7 @@ fn only_a_named_thing_makes_a_child_wait_never_a_shared_file() {
     for rule in [
         "or when two change the same behaviour in different directions",
         "at most three autonomous runs, and tests that drive a real interface (a PTY, a browser) one at a time",
-        "Every child has its own independent tester, and the testers of one wave run side by side.",
+        "Every child has its own independent tester (fast mode apart), and the testers of one wave run side by side.",
     ] {
         assert!(story.contains(rule), "story.md lacks: {rule}");
     }
@@ -3209,14 +3209,16 @@ fn a_base_that_moved_needs_a_local_check_and_never_a_tester_round() {
             "merge without waiting for a new CI run",
             "**No conflict, into any other branch,**",
             "The local check never stands in for CI there.",
-            "**A conflict that only joins lines**",
-            "the related tests, and CI green on the new head",
+            "**A conflict that only joins lines, into a story branch**",
+            "the related tests, then push, and CI green on the new head",
             "**A conflict that changes logic**",
-            "`kk-advisor` looks at that part and the tester runs the affected cases again",
+            "(every other one, a red local check, and any conflict into another branch)",
+            "`kk-advisor` looks at the lines you changed to join the two and the tester runs the cases that use them again",
             "Children of a story merge one at a time",
             "**Into a story branch**",
             "CI on the story's own draft pull request",
             "is not red because of the merged work, unless this pull request is the fix",
+            "A check still running there, the release or version check",
             "**Into the project's main branch**",
         ],
     );
@@ -3240,8 +3242,13 @@ fn the_story_opens_one_draft_early_and_its_own_run_has_a_whole_brief() {
     let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
     for rule in [
         "right after the first child is merged, this conversation opens the pull request from the story branch to the main branch as a draft",
-        "**While CI there is red because of the merged work, no other child is merged.**",
-        "The session of the child whose merge turned it red (else of the one merged last) fixes it",
+        "**While CI there is red because of the merged work, no other child is merged**",
+        "Honour `Mode: fast` if `For shipping` lists it for this piece.",
+        "One fix at a time, of everything that is red, whoever caused it",
+        "have the commit that broke it reverted on the story branch",
+        "tell each held child to go on from step 11",
+        "Once the story's own run has started, that run makes these fixes itself.",
+        "its brief (a waiting session: the message that wakes it) names what was postponed",
         "is three texts one after the other",
         "use it and open no second one",
     ] {
@@ -3759,7 +3766,7 @@ fn the_coordinator_stays_awake_looks_at_every_child_and_tells_the_user() {
         }
     }
     // a child that waits for the user has no other rule that restarts it
-    assert!(t.contains("- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset. The script then never calls it stalled."), "{t}");
+    assert!(t.contains("- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset, or is held by red CI on the story's draft pull request. The script then never calls it stalled."), "{t}");
     // the run files send the reader there and set no other rhythm
     let run = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("run-terminal.md"));
     assert!(run.contains("The list, the script and the check of `watch.md`"));
