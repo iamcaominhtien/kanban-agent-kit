@@ -1205,7 +1205,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0) no-board.md (2.12.0)
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0), no-board.md (2.12.0)
     // and the eight files kk-ship and kk-breakdown were split into (2.15.1) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
@@ -2350,14 +2350,46 @@ fn every_file_of_the_split_skills_is_pointed_to_and_every_pointer_has_its_file()
                     } else {
                         "kk-ship"
                     };
+                    let at = line.find(&format!("{p}`")).unwrap();
+                    let from = line[..at]
+                        .char_indices()
+                        .rev()
+                        .nth(250)
+                        .map_or(0, |(i, _)| i);
                     assert!(
-                        line.contains(name),
+                        line[from..at].contains(name)
+                            || line[at..].starts_with(&format!("{p}` in the `{name}`")),
                         "{skill}/{f}: whose file is {p}? {line}"
                     );
                 }
             }
         }
     }
+}
+
+/// A step of the other skill is named with its file: the reader may not have that file open.
+#[test]
+fn a_step_of_the_other_skill_names_its_file() {
+    let sb = sb();
+    let mut seen = 0;
+    for f in skill_files("kk-breakdown") {
+        let t = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name(&f));
+        for s in t.split(". ") {
+            for step in ["step 9", "step 11", "step 12"] {
+                if s.contains("`kk-ship`") && s.contains(step) {
+                    seen += 1;
+                    assert!(s.contains("`finish.md`"), "{f}: {s}");
+                }
+            }
+        }
+        assert!(
+            !t.contains("`kk-ship` section"),
+            "{f} names a section without its file"
+        );
+    }
+    assert!(seen >= 6, "found {seen} steps of kk-ship");
+    let nb = sb.read(&no_board_file(&sb));
+    assert!(!nb.contains("`kk-breakdown` step"), "{nb}");
 }
 
 /// What makes the split safe: the plan is always read, nothing is merged or reported before
@@ -2370,8 +2402,11 @@ fn the_split_skills_say_when_each_file_must_be_read() {
         "**Read `plan.md` beside this file now, and follow it.**",
         "Read it every time, also for a small ticket or a clear request.",
         "**Steps 8 to 12 are in `finish.md` beside this file:**",
-        "Never mark a pull request ready, merge, move the ticket to review or write a report or a `KK-REPORT` line before you have read it",
+        "never mark a pull request ready, merge, move the ticket to review or write a report or a `KK-REPORT` line before you have read it, also when the run ends early or is blocked",
         "Read `fast-mode.md` beside this file when the user asks for it",
+        "before you write the goal or start any agent",
+        "In fast mode there is no case writer (`fast-mode.md`)",
+        "read step 11 in `finish.md` before you count such a failure",
     ] {
         assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
     }
@@ -2382,9 +2417,15 @@ fn the_split_skills_say_when_each_file_must_be_read() {
     for f in skill_files("kk-ship").iter().filter(|f| *f != "SKILL.md") {
         assert!(again.contains(&format!("`{f}`")), "{again} lacks {f}");
     }
+    // and the first lines say so too: a compaction may keep only the start of the file
+    let top = &ship[..ship.find("## Phase 1").unwrap()];
+    for f in skill_files("kk-ship").iter().filter(|f| *f != "SKILL.md") {
+        assert!(top.contains(&format!("`{f}`")), "{top} lacks {f}");
+    }
+    assert!(top.contains("read this whole file again first"), "{top}");
     // what every run needs stays where every run reads it
     for def in [
-        "**Dev tests:**",
+        "**Dev tests** (the builder's):",
         "**Test kinds,**",
         "**What CI covers:**",
         "**Roles and budget.**",
@@ -2395,7 +2436,7 @@ fn the_split_skills_say_when_each_file_must_be_read() {
     let dir = skill_file(&sb, "kk-breakdown");
     let split = sb.read(&dir);
     assert!(
-        split.contains("After a compaction while a story runs, read again `story.md`, the run file it names and `watch.md`."),
+        split.contains("while a story runs, read again this file, the plan page, the story's work log, `story.md`, the run file it names, `watch.md`, and `kk-ship`'s `no-board.md` when there is no board."),
         "{split}"
     );
     let cloud = sb.read(&dir.with_file_name("run-cloud.md"));

@@ -13,7 +13,7 @@ Look first: `gh api repos/OWNER/REPO --jq '{has_issues,visibility,push:.permissi
 
 At the approval question say which one you will use, and offer the plan file as the other choice. On "not yet", give the plan's path and say that a later yes naming that file goes on from there. **Write nothing to GitHub before the user approves the plan.** That includes the work-log line of step 4 in `kk-breakdown`'s `SKILL.md`. On a public repository, say in the same message that anyone can read the issues, comments and pull request text, that an edited text stays in its edit history, and that a cloud session cannot delete an issue.
 
-Keep drafts, briefs and `cases.md` in one folder outside the repository and tell the user its path. It stands for the board folder, the `kb workspace` path and `WS`. Until the issues exist, give the advisor and the drafts a short name for the ticket, not a number.
+Keep drafts, briefs and `cases.md` in one folder outside the repository and tell the user its path. It stands for the board folder, the `kb workspace` path and `WS` (in `kk-breakdown`'s `run-terminal.md`). Until the issues exist, give the advisor and the drafts a short name for the ticket, not a number.
 
 ## Tickets are issues
 
