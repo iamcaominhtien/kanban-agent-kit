@@ -5,15 +5,15 @@ license: MIT
 ---
 # Break a ticket down and ship it
 
-The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: building is `kk-ship`, and it starts only when the user says so. The user decides everything that needs a decision once, in step 7; after "Create and ship" the run needs no further click. What a session that builds a piece cannot settle comes to this conversation; the user reviews once, at the end.
+The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: building is `kk-ship`, and it starts only when the user says so. The user decides once, in step 7; after "Create and ship" the run needs no further click. What a session that builds a piece cannot settle comes to this conversation; the user reviews once, at the end.
 
-Use the board's `kb` commands from the `kanban-ticket` skill. If that skill is not installed or the board does not answer, read `no-board.md` in the `kk-ship` skill's folder and follow it wherever this skill says `kb`, "the board" or "Docs page": the tickets become GitHub issues, or one plan file where the user says, and the steps stay the same. Talk to the user in their language; tickets follow the project's rules.
+Use the board's `kb` commands (`kanban-ticket` skill). If that skill is not installed or the board does not answer, read `no-board.md` in the `kk-ship` skill's folder and follow it wherever this skill says `kb`, "the board" or "Docs page": the tickets become GitHub issues, or one plan file where the user says, and the steps stay the same. Talk to the user in their language; tickets follow the project's rules.
 
 Steps 1 to 8 are in this file, step 9 for a story in `story.md`. After a compaction, or in a new session, while a story runs, read again this file, the plan page, the story's work log, `story.md`, the run file it names, `watch.md`, and `kk-ship`'s `no-board.md` when there is no board.
 
 ## 1. Check that the ticket is ready
 
-Read the ticket, its linked tickets and pages, what the user wrote in chat, the project's `CLAUDE.md` files, and the code the work touches. Read what was already broken down (`kb list PROJECT --parent KEY`, `kb show KEY --only tasks,ac`): break down only what is missing, never create a piece twice.
+Read the ticket, its linked tickets and pages, what the user wrote in chat, the project's `CLAUDE.md` files, and the code the work touches. Break down only what is missing (`kb list PROJECT --parent KEY`, `kb show KEY --only tasks,ac`), never create a piece twice.
 
 When the work comes from a design, a mock-up or an older spec, compare it with what ships before you split it: for each action, number and promise it shows, find the command, the data field or the past decision (code, git log, closed tickets) behind it. Group the mismatches by cause. Where the answer changes what the user gets, put one question per cause in the plan's open questions (not in the batch), with the shipped behaviour or the later decision as the default; list the rest in the plan as differences.
 
@@ -24,7 +24,7 @@ The ticket is ready when you can write down all four:
 - **Scope:** what is in, and what is out.
 - **Where:** the parts of the code or the docs the work touches.
 
-The plan must also be clear enough to split: you know where one piece ends and the next begins, which part comes first, and what "done" means for each part.
+The plan must also be clear enough to split: where each piece ends, which comes first, and what "done" means for each.
 
 Then follow items 1 to 5 of "Before writing it" in `kk-ship`'s `plan.md` (read them now; item 2 hands a raw idea to `kk-idea`). There "the plan" is the plan of step 5, "section 3" its criteria, "Check these first" its open questions, and "item 1" this step. List the gaps before you send the batch.
 
@@ -55,11 +55,11 @@ For a story, each child ticket:
 
 For one task, the sub-tasks are the build steps in order; each is small enough to finish and check before the next.
 
-Keep it to as few pieces as do the job. A child that only one other child needs folds into that one.
+As few pieces as do the job: a child that only one other child needs folds into it.
 
 ## 4. Write each piece so anyone can build it
 
-The bar: someone who has seen neither this conversation nor the code can build the piece from its ticket alone, without asking and without guessing. Write the full text of each ticket now, as one draft file per ticket in the original ticket's board folder (`kb workspace KEY` prints its path; without a board, the folder of the plan file). That folder survives to a later session; write a work-log line naming it. Each draft has these parts, in this order; a part that does not apply says "None":
+The bar: someone who has seen neither this conversation nor the code can build the piece from its ticket alone, without asking and without guessing. Write the full text of each ticket now, as one draft file per ticket in the original ticket's board folder (`kb workspace KEY` prints its path; without a board, the folder of the plan file). Name that folder in a work-log line. Each draft has these parts, in this order; a part that does not apply says "None":
 
 - **Why:** the problem and who it is for, in two or three sentences, so the builder makes the small choices right.
 - **Where:** the exact files, commands, screens or pages to change, with their paths, and what to read first.
@@ -74,7 +74,7 @@ The bar: someone who has seen neither this conversation nor the code can build t
 Add a picture where words are hard to follow, beside the words, never instead of them. Pictures live on the plan's Docs page, in a section named after the piece; the ticket links to that section.
 
 - **A diagram** for a flow, an order, branches, states or more than three parts that talk to each other. Read the `kanban-ticket` skill's `diagram-guide.md` first; draw it as a `.drawio` file next to the draft.
-- **A screenshot** for anything the user sees on a screen: the current screen, marked where it changes. For a screen that does not exist yet, a text sketch of its layout is enough.
+- **A screenshot** for anything the user sees on a screen: the current screen, marked where it changes. For a screen that does not exist yet, a text sketch is enough.
 - **A sample data file** for input, output or a config, next to the draft.
 - **A longer text** (a design, a reference, a decision) goes in the piece's section of the plan page, not in the ticket.
 
@@ -84,7 +84,7 @@ Write plainly:
 - Name the thing: no "it", "as discussed", "the usual way", "etc." or "and so on".
 - One idea per bullet. A number is measured or comes with its source, never guessed.
 
-Then read each draft as that newcomer: can they start, finish, and tell they are done, without asking anyone? Fix every place where they would have to ask.
+Then read each draft as that newcomer: can they start, finish and tell they are done? Fix every place where they would have to ask.
 
 ## 5. Write the plan
 
@@ -102,9 +102,9 @@ Write the plan, next to the drafts:
   - the answer to "what would make you reject this even if every criterion passes?" (asked in the batch of step 1; with no batch, ask it with the open questions);
   - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run. The builder is a session with this conversation's model and effort, both written down by name (the effort from `$CLAUDE_EFFORT` or the harness's session details; when neither shows it, `high`, listed as an assumption), unless the user named others;
   - what the project's CI runs on a pull request and which suites it does not ("Definitions" in `kk-ship`'s `SKILL.md`);
-  - what the run may do without asking (commit, push, open the pull request, move the ticket to review), and what it may merge: each child's pull request into the story branch, and the story's (or the single task's) pull request into the main branch, which may publish a release; the merge gates are step 11 of `kk-ship`'s `finish.md` (read it now), which are lighter for the story branch than for the main branch; and that this conversation may extend, split or postpone a piece, open the ticket for a part it splits off, and close the pull request of a postponed piece (its branch stays), delete the `kk/` run-files branch, and with `Run: autonomous` start the headless runs and remove the worktrees they made;
-  - the open-findings rule (section 10 of `kk-ship`'s `plan.md`, read it now) and "Deciding without the user" (its `SKILL.md`), with its step 7 rule (same file) for severe behaviour that the plan or design asks for (the safe choice is built and listed) and its step 11 exception (`finish.md`) for what already ships. List what the story will leave for the final review: choices made, differences from the design, open findings;
-  - **Fast mode** (only when the user asks to ship with fewer checks; never choose it yourself): write `Mode: fast`, the steps it skips and what that risks (`kk-ship`'s `fast-mode.md`), builder and advisor only under roles, and for each piece the edge kinds from "Definitions" in `kk-ship`'s `SKILL.md` that apply (plus the user's scenarios word for word). Require a project with CI and a draft pull request in allowed actions. Do not plan fast mode for a piece that writes settings or configuration outside the project or in `~/.claude*`, touches CI workflows or release tooling (not version files and changelog), renames, removes or changes the type or meaning of a `--json` field or any other public interface, or whose main behaviour is something a person sees (a screen, a terminal UI, an animation) that the builder's tests cannot show; offer the normal loop for that piece instead.
+  - what the run may do without asking (commit, push, open the pull request, move the ticket to review), and what it may merge: each child's pull request into the story branch, and the story's (or the single task's) pull request into the main branch, which may publish a release; the merge gates are step 11 of `kk-ship`'s `finish.md` (read it now); and that this conversation may extend, split or postpone a piece, open the ticket for a part it splits off, and close the pull request of a postponed piece (its branch stays), delete the `kk/` run-files branch, and with `Run: autonomous` start the headless runs and remove the worktrees they made;
+  - the open-findings rule (section 10 of `kk-ship`'s `plan.md`, read it now) and "Deciding without the user" (its `SKILL.md`). List what the story will leave for the final review: choices made, differences from the design, open findings;
+  - **Fast mode** (only when the user asks to ship with fewer checks; never choose it yourself): write `Mode: fast`, the steps it skips and what that risks (`kk-ship`'s `fast-mode.md`), builder and advisor only under roles, and for each piece the edge kinds from "Definitions" in `kk-ship`'s `SKILL.md` that apply (plus the user's scenarios word for word). That file also says what fast mode needs (CI, a draft pull request in allowed actions) and which pieces it is not for (a write outside the project or in `~/.claude*`, CI workflows or release tooling, a `--json` field or other public interface, a screen, terminal UI or animation): check each piece against it and offer the normal loop for one that does not fit.
 
 ## 6. Have it reviewed before the user sees it
 
@@ -117,9 +117,9 @@ Start `kk-advisor` on it before you show it to the user. Give it the ticket key,
 - **Design against product:** something a design or spec shows that the product cannot do, or that contradicts shipped behaviour or a past decision, and is neither a listed difference nor an open question.
 - **Order and overlap:** a piece that needs another one first but is not blocked by it, two pieces that change the same thing.
 - **Pictures:** where a diagram, screenshot or data sample would remove a question.
-- **User view:** a journey a real user of the piece would take that is missing, a way to get stuck that the charter skips, a test kind marked applicable that the piece does not touch, or one marked "n/a" that it does.
+- **User view:** a journey a real user of the piece would take that is missing, a way to get stuck that the charter skips, a test kind marked wrongly as applicable or "n/a".
 
-Fix every finding in the drafts and the plan. A finding that needs a fact only the user has becomes an open question. If the fixes added, removed or reordered pieces, or changed a criterion, send the changed parts back to the same advisor once. What that second pass still finds is fixed if you can, and otherwise listed as open in what you show the user.
+Fix every finding in the drafts and the plan. A finding that needs a fact only the user has becomes an open question. If the fixes added, removed or reordered pieces, or changed a criterion, send the changed parts back to the same advisor once. Fix what that second pass still finds, or show it to the user as open.
 
 ## 7. Ask the user
 
