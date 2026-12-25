@@ -457,3 +457,56 @@ fn an_older_commit_of_claude_does_not_block_work_on_the_users_own() {
     assert_ne!(refusal(&sb, "git cherry-pick HEAD~3..HEAD"), "");
     assert_ne!(refusal(&sb, "git cherry-pick HEAD~1..HEAD HEAD~2"), "");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_slow_git_is_waited_for_and_a_stuck_one_is_given_up_in_time() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = repo(CLOUD);
+    let input = json!({"cwd":sb.proj(),"tool_name":"Bash",
+                       "tool_input":{"command":"git commit -m x"}})
+    .to_string();
+    let path = std::env::var("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|d| d.join("git"))
+        .find(|g| g.is_file())
+        .unwrap();
+    let dir = sb.home().join("slow");
+    std::fs::create_dir(&dir).unwrap();
+    // only the question about the author is slow; `exec` lets the hook stop the sleep itself
+    for (slow, refused) in [("sleep 1.2", true), ("exec sleep 30", false)] {
+        let git = dir.join("git");
+        let text = format!(
+            "#!/bin/sh\ncase \"$*\" in *AUTHOR_IDENT*) {slow};; esac\nexec '{}' \"$@\"\n",
+            real.display()
+        );
+        std::fs::write(&git, text).unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let start = std::time::Instant::now();
+        let mut ch = Command::new(bin())
+            .args(["hook", "no-attribution"])
+            .env_clear()
+            .env("HOME", sb.home())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("PATH", format!("{}:{path}", dir.display()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        ch.stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = so(&ch.wait_with_output().unwrap());
+        assert_eq!(
+            out.contains("Claude as the author"),
+            refused,
+            "{slow}: {out}"
+        );
+        assert!(
+            start.elapsed().as_secs_f32() < 4.8,
+            "{slow}: over the 5 seconds of the hook"
+        );
+    }
+}
