@@ -1859,7 +1859,7 @@ fn kk_breakdown_picks_a_story_only_for_more_than_one_pull_request() {
     let shape = section(&t, "## 2. Choose the shape");
     assert!(
         shape.contains(
-            "**Story:** only when one pull request would mix parts that must be merged separately"
+            "**Story:** when two or more parts can each be built and checked on their own, each in its own pull request"
         ),
         "{shape}"
     );
@@ -2007,7 +2007,7 @@ fn kk_breakdown_has_an_advisor_review_the_plan_before_the_user_sees_it() {
         "**Ambiguity:**",
         "**Checks:**",
         "**Coverage:**",
-        "**Order and overlap:**",
+        "**Order and waits:**",
         "**Pictures:**",
     ] {
         assert!(r.contains(check), "the review lacks {check}");
@@ -2318,8 +2318,7 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     for item in [
         "skipping Phase 1 entirely (no read-back, no questions, no brainstorm, no new plan and no plan mode) and starting directly at Phase 2",
         "For this run, this brief overrides `kk-ship`'s Phase 1 approval gate",
-        "Read the whole Docs page PAGE (`For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, plus section S named after this piece)",
-        "honour `Mode: fast`",
+        "Read the whole Docs page PAGE (`For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, plus SECTION)",
         "if `Allowed without asking` or the budget is missing, build nothing and report `KK-REPORT: blocked`",
         "at most three tester rounds and the fourth it allows",
         "ask nobody, neither then nor later: decide as `kk-ship`'s \"Deciding without the user\" says",
@@ -2632,15 +2631,14 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // ready means not started; in-progress children are continued, not restarted
         "children not started yet (not in progress, not in review) whose blockers are all merged",
         "A child in progress is not ready",
-        "Start every ready child, except one that must wait for another because they share files (next points; autonomous: at most three at a time). When none is ready",
+        "Start every ready child at once (autonomous: at most three at a time). When none is ready",
         // a child starts from an up-to-date base that holds its blockers
         "run `git fetch origin` and start it from the up-to-date story branch",
-        // parallel only when nothing is shared, release files and PTY cases included
-        "children may run at the same time only when they change none of the same files",
-        "the files the project's release or version step writes",
-        "children that share any of these run one after another",
+        // only a real dependency makes a child wait
+        "children run at the same time, also when they edit the same files",
         // the brief keeps merges with the user and logs the pull request
-        "Never close tickets, force-push, approve your own pull request, or push or merge to the main branch.",
+        "Never close tickets, force-push, approve your own pull request, or push to the main branch.",
+        "Never merge into the main branch.",
         "`kb log CHILD add 'PR: URL'`",
         "Report back as `kk-ship` says: the pull request, its CI state, each criterion with pass or fail, and any finding left open",
         // the desktop app: a real session, not a subagent
@@ -2673,7 +2671,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // an in-progress child keeps its worktree and its plan
         "start a new session in the child's existing worktree, not a new one",
         "continues that run; do not write a new plan for it",
-        "Move the story to review when its last child that was not postponed is in review.",
+        "**The story's ticket** stays in progress until the story's own run has ended, also when every child is in review.",
     ] {
         assert!(ship.contains(rule), "step 9 lacks: {rule}\n{ship}");
     }
@@ -3121,7 +3119,7 @@ fn kk_breakdown_collects_a_story_on_one_branch_and_ends_in_one_pull_request() {
         "none is still open against it",
         "The head is the story branch `story/KEY-slug`: do not create another branch.",
         "with the title `KIND(STORY-in-lower-case): TITLE`",
-        "The charter for the tester is the plan page's `Story journeys`",
+        "the plan page's `Story journeys`",
         "merge into the main branch only if `For shipping` allows it, otherwise leave the pull request ready",
         "BASE is `origin/story/KEY-slug`",
         "Open the pull request against BASE with the title `chore(CHILD-in-lower-case): TITLE`.",
@@ -3134,6 +3132,135 @@ fn kk_breakdown_collects_a_story_on_one_branch_and_ends_in_one_pull_request() {
         !t.contains("The user merges and closes tickets, not you"),
         "{t}"
     );
+}
+
+/// Work is split small and runs side by side: only a named thing makes a child wait.
+#[test]
+fn only_a_named_thing_makes_a_child_wait_never_a_shared_file() {
+    let sb = sb();
+    let t = breakdown_text(&sb);
+    let split = section(&t, "## 3. Split the work");
+    for rule in [
+        "**Has one result that can be checked**",
+        "**Names what it waits for,** the exact thing: a command, a field, a table",
+        "If you cannot name the thing, there is no wait.",
+        "Editing the same file is not a wait.",
+        "**A shared interface or data shape** that two or more children need is a small child of its own that goes first",
+        // what stops crumbs
+        "A child that only one other child needs folds into that one.",
+    ] {
+        assert!(split.contains(rule), "step 3 lacks: {rule}\n{split}");
+    }
+    assert!(!t.contains("as few pieces"), "{t}");
+    let plan = section(&t, "## 5. Write the plan");
+    assert!(
+        plan.contains("the waves (the children that start together), the longest chain of waits, and each file that several children edit"),
+        "{plan}"
+    );
+    let write = section(&t, "## 4. Write each piece so anyone can build it");
+    assert!(
+        write.contains("the user is the child that waits for it: the tester calls it from outside the repository with the sample data and each error case, and reports what is missing, named differently or unclear"),
+        "{write}"
+    );
+    let dir = skill_file(&sb, "kk-breakdown");
+    let story = sb.read(&dir.with_file_name("story.md"));
+    for rule in [
+        "or when two change the same behaviour in different directions",
+        "at most three autonomous runs, and tests that drive a real interface (a PTY, a browser) one at a time",
+        "Every child has its own independent tester, and the testers of one wave run side by side.",
+    ] {
+        assert!(story.contains(rule), "story.md lacks: {rule}");
+    }
+    assert!(sb
+        .read(&dir.with_file_name("run-desktop.md"))
+        .contains("never a child that edits the same file"));
+    // sessions that cannot see each other take turns on a real interface
+    assert!(ship_file(&sb, "SKILL.md").contains("until mkdir /tmp/kk-ui.lock"));
+    // no sentence of the two skills queues children for a file they share
+    for skill in ["kk-ship", "kk-breakdown"] {
+        let text = skill_text(&sb, skill);
+        for old in [
+            "share files",
+            "shared files",
+            "none of the same files",
+            "share only one small file",
+            "share any of these",
+        ] {
+            assert!(!text.contains(old), "{skill} still says: {old}");
+        }
+    }
+}
+
+/// Children merge one at a time, and what a base update needs depends on what git shows.
+#[test]
+fn a_base_that_moved_needs_a_local_check_and_never_a_tester_round() {
+    let sb = sb();
+    let t = ship_file(&sb, "finish.md");
+    in_order(
+        &t,
+        &[
+            "11. **Merge,**",
+            "**When the base moved,**",
+            "None of this is a tester round",
+            "**No conflict, into a story branch:** no conflict in git does not mean that the code still builds.",
+            "merge without waiting for a new CI run",
+            "**No conflict, into any other branch,**",
+            "The local check never stands in for CI there.",
+            "**A conflict that only joins lines**",
+            "the related tests, and CI green on the new head",
+            "**A conflict that changes logic**",
+            "`kk-advisor` looks at that part and the tester runs the affected cases again",
+            "Children of a story merge one at a time",
+            "**Into a story branch**",
+            "CI on the story's own draft pull request",
+            "is not red because of the merged work, unless this pull request is the fix",
+            "**Into the project's main branch**",
+        ],
+    );
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(
+        ship.contains("one after a base update is step 11's and is no round"),
+        "{ship}"
+    );
+    for old in [
+        "unless the update conflicted in files this work changes",
+        "a base update that conflicted in files",
+    ] {
+        assert!(!t.contains(old) && !ship.contains(old), "still says: {old}");
+    }
+}
+
+/// The story's pull request opens early, stays green, and its own run needs no other brief.
+#[test]
+fn the_story_opens_one_draft_early_and_its_own_run_has_a_whole_brief() {
+    let sb = sb();
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    for rule in [
+        "right after the first child is merged, this conversation opens the pull request from the story branch to the main branch as a draft",
+        "**While CI there is red because of the merged work, no other child is merged.**",
+        "The session of the child whose merge turned it red (else of the one merged last) fixes it",
+        "is three texts one after the other",
+        "use it and open no second one",
+    ] {
+        assert!(story.contains(rule), "story.md lacks: {rule}");
+    }
+    let own = story
+        .lines()
+        .find(|l| l.contains("**The story's own run:**"))
+        .unwrap();
+    // that session never sees the children's brief
+    assert!(!own.contains("the children's brief"), "{own}");
+    in_order(
+        own,
+        &[
+            "Your tester tests four things",
+            "1. the flows that cross children",
+            "2. each child's case that was merged failing",
+            "3. each part logged as rebuilt after the last tester round",
+            "4. the journey cases of each child whose files a later child edited, with or without a conflict",
+        ],
+    );
+    assert!(!story.contains("Move the story to review when"), "{story}");
 }
 
 /// A cloud child gets everything in its brief, reports through GitHub, and the watcher in the

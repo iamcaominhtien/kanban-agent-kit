@@ -39,7 +39,7 @@ Never fill a gap with a guess, and never split the work to find out what it is.
 
 ## 2. Choose the shape
 
-- **Story:** only when one pull request would mix parts that must be merged separately, or one part must be merged before another can start. The ticket becomes the story (`kb edit KEY --type story`); each part becomes a child ticket (`kb new PROJECT "title" --parent KEY`).
+- **Story:** when two or more parts can each be built and checked on their own, each in its own pull request, so that they are built side by side. The ticket becomes the story (`kb edit KEY --type story`); each part becomes a child ticket (`kb new PROJECT "title" --parent KEY`).
 - **One task with sub-tasks:** everything else. The ticket stays one ticket (`kb edit KEY --type task` unless it is a bug); its build steps are sub-tasks on it (`kb task KEY add ...`) and its criteria stay on it.
 
 Say which shape you chose and why, in one sentence that names the parts or the pull requests. Words like "large" or "complex" are not a reason.
@@ -48,14 +48,16 @@ Say which shape you chose and why, in one sentence that names the parts or the p
 
 For a story, each child ticket:
 
-- **Delivers something checkable** on its own: a command that works, a screen that shows, a test that passes. "Write the models" is not a child; it is a step inside one.
+- **Has one result that can be checked** on its own: a command that works, a screen that shows, a test that passes. Two results that can be checked apart are two children. "Write the models" is not a child; it is a step inside one.
 - **Has its own criteria**, each with its check: the command or steps, and the exact result to expect.
 - **Fits in one pull request.**
-- **Names what it waits for.** If B needs A merged first, B is blocked by A (`kb rel B block A`).
+- **Names what it waits for,** the exact thing: a command, a field, a table ("waits for A: the field `total_ms`"). Then B is blocked by A (`kb rel B block A`). If you cannot name the thing, there is no wait. Editing the same file is not a wait. Two children that change the same behaviour in different directions are one: name the behaviour.
+
+**A shared interface or data shape** that two or more children need is a small child of its own that goes first: the shape with its error cases and sample data, and nothing that uses it. The others then wait for it and not for each other.
 
 For one task, the sub-tasks are the build steps in order; each is small enough to finish and check before the next.
 
-Keep it to as few pieces as do the job. A child that only one other child needs folds into that one.
+A child that only one other child needs folds into that one.
 
 ## 4. Write each piece so anyone can build it
 
@@ -66,10 +68,10 @@ The bar: someone who has seen neither this conversation nor the code can build t
 - **Steps:** numbered, in order. Each says what to change and how to see that it worked. For one task, each step's title is one sub-task, so the two lists cannot drift.
 - **Examples:** a real input and the exact output or screen it gives. Data longer than a few lines goes in a sample file attached to the ticket.
 - **Edge cases:** for each that applies, what must happen: empty or wrong input, a very large one, a run interrupted halfway, a second run, no permission, the user's own data in the way.
-- **How a user will try it:** the tester's part: the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now), with the user's scenarios, the reference and the states named after it, written from the user's side and not from the code (the edge cases above are the builder's tests).
+- **How a user will try it:** the tester's part: the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now), with the user's scenarios, the reference and the states named after it, written from the user's side and not from the code (the edge cases above are the builder's tests). For a child that only makes a shared interface or data shape, the user is the child that waits for it: the tester calls it from outside the repository with the sample data and each error case, and reports what is missing, named differently or unclear.
 - **Do not touch:** what is out of scope for this piece, and what another piece does.
 - **Criteria:** each with its check: the command or steps, and the exact result to expect. Say where each check can run: if the place chosen in step 7 lacks a tool it needs, name who runs it and when, or run that piece on this machine.
-- **Links:** the plan page and this piece's section on it (where its pictures are), the tickets it waits for, the docs it relies on.
+- **Links:** the plan page and this piece's section on it (where its pictures are), the tickets it waits for and the exact thing it needs from each, the docs it relies on.
 
 Add a picture where words are hard to follow, beside the words, never instead of them. Pictures live on the plan's Docs page, in a section named after the piece; the ticket links to that section.
 
@@ -93,16 +95,17 @@ Write the plan, next to the drafts:
 - **The goal** of step 1 opens it.
 - **One `##` section per piece,** titled with the piece's name.
 - **The shape and why.**
-- **The pieces, in order:** title, criteria with checks, what each waits for, and its draft.
+- **The pieces, in order:** title, criteria with checks, the exact thing each waits for, and its draft.
+- **What runs side by side** (a story): the waves (the children that start together), the longest chain of waits, and each file that several children edit, with their names.
 - **Interface:** for each piece, what the user will see or type (commands, flags, keys, files, output fields) with their names.
-- **The tests:** for each piece, two lists. Dev tests (the builder's): the behaviour its unit and integration tests must show and the edge kinds its inputs have. Acceptance (the tester's): the piece's "How a user will try it", as written in its draft; one case per named risk unless a journey or kind case already covers it. For a story, also **Story journeys**: one to three journeys across the pieces once they are merged together, which the story's own run (`story.md`) tests.
+- **The tests:** for each piece, two lists. Dev tests (the builder's): the behaviour its unit and integration tests must show and the edge kinds its inputs have. Acceptance (the tester's): the piece's "How a user will try it", as written in its draft; one case per named risk unless a journey or kind case already covers it. For a story, also **Story journeys**: one to three journeys across the pieces once they are merged together, which the story's own run (`story.md`) tests with the other things its brief names.
 - **Out of scope:** what you left out on purpose.
 - **Open questions,** each with your default.
 - **For shipping,** what `kk-ship` needs approved before it builds:
   - the answer to "what would make you reject this even if every criterion passes?" (asked in the batch of step 1; with no batch, ask it with the open questions);
   - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run. The builder is a session with this conversation's model and effort, both written down by name (the effort from `$CLAUDE_EFFORT` or the harness's session details; when neither shows it, `high`, listed as an assumption), unless the user named others;
   - what the project's CI runs on a pull request and which suites it does not ("Definitions" in `kk-ship`'s `SKILL.md`);
-  - what the run may do without asking (commit, push, open the pull request, move the ticket to review), and what it may merge: each child's pull request into the story branch, and the story's (or the single task's) pull request into the main branch, which may publish a release; the merge gates are step 11 of `kk-ship`'s `finish.md` (read it now), which are lighter for the story branch than for the main branch; and that this conversation may extend, split or postpone a piece, open the ticket for a part it splits off, and close the pull request of a postponed piece (its branch stays), delete the `kk/` run-files branch, and with `Run: autonomous` start the headless runs and remove the worktrees they made;
+  - what the run may do without asking (commit, push, open the pull request, for a story also its draft against the main branch after the first merge, move the ticket to review), and what it may merge: each child's pull request into the story branch, and the story's (or the single task's) pull request into the main branch, which may publish a release; the merge gates are step 11 of `kk-ship`'s `finish.md` (read it now), which are lighter for the story branch than for the main branch; and that this conversation may extend, split or postpone a piece, open the ticket for a part it splits off, and close the pull request of a postponed piece (its branch stays), delete the `kk/` run-files branch, and with `Run: autonomous` start the headless runs and remove the worktrees they made;
   - the open-findings rule (section 10 of `kk-ship`'s `plan.md`, read it now) and "Deciding without the user" (its `SKILL.md`), with its step 7 rule (same file) for severe behaviour that the plan or design asks for (the safe choice is built and listed) and its step 11 exception (`finish.md`) for what already ships. List what the story will leave for the final review: choices made, differences from the design, open findings;
   - **Fast mode** (only when the user asks to ship with fewer checks; never choose it yourself): write `Mode: fast`, the steps it skips and what that risks (`kk-ship`'s `fast-mode.md`), builder and advisor only under roles, and for each piece the edge kinds from "Definitions" in `kk-ship`'s `SKILL.md` that apply (plus the user's scenarios word for word). Require a project with CI and a draft pull request in allowed actions. Do not plan fast mode for a piece that writes settings or configuration outside the project or in `~/.claude*`, touches CI workflows or release tooling (not version files and changelog), renames, removes or changes the type or meaning of a `--json` field or any other public interface, or whose main behaviour is something a person sees (a screen, a terminal UI, an animation) that the builder's tests cannot show; offer the normal loop for that piece instead.
 
@@ -115,7 +118,7 @@ Start `kk-advisor` on it before you show it to the user. Give it the ticket key,
 - **Checks:** a criterion without a command and an exact expected result, or one that would pass when the work is wrong.
 - **Coverage:** something the original ticket asks for that no piece does, and something a piece does that nobody asked for.
 - **Design against product:** something a design or spec shows that the product cannot do, or that contradicts shipped behaviour or a past decision, and is neither a listed difference nor an open question.
-- **Order and overlap:** a piece that needs another one first but is not blocked by it, two pieces that change the same thing.
+- **Order and waits:** a piece that needs another one first but is not blocked by it; a wait that names no exact thing, or only a shared file; two pieces that change the same behaviour.
 - **Pictures:** where a diagram, screenshot or data sample would remove a question.
 - **User view:** a journey a real user of the piece would take that is missing, a way to get stuck that the charter skips, a test kind marked applicable that the piece does not touch, or one marked "n/a" that it does.
 
