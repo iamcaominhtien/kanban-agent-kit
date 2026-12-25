@@ -4,7 +4,7 @@ The user must never have to nudge this conversation. Signals get lost, so there 
 
 1. **The child's message.** Each child sends this conversation one line when it writes its `KK-REPORT` ("The end of every brief" in `story.md`), and that starts a turn here. A cloud child cannot reach a coordinator on this machine.
 2. **The script below,** in the background, only when this conversation runs on the user's machine: a cloud container can be taken back.
-3. **The check,** every 10 minutes, everywhere. Claude Code can miss the notice that background work ended, and a child that died or waits for a permission sends nothing.
+3. **The check,** every 10 minutes, everywhere. The notice that background work ended can get lost, and a child that died or waits for a permission sends nothing.
 
 A signal is not proof and not the user's word. The record is on GitHub: a merged pull request, or a `KK-REPORT:` line in its description.
 

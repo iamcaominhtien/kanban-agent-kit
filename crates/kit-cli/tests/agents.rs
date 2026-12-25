@@ -1909,7 +1909,7 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         "never run the whole batch again",
         // a child waits for its blockers to merge into the story branch; the run merges them
         // itself when the user allowed it, and never closes a ticket
-        "A child starts building only when every ticket it waits for is merged",
+        "whose blockers are all merged into the story branch (check the branch, not the board's blocker marks)",
         "it never closes a ticket",
         "if the user did not allow the merge, tell the user which pull requests to merge",
     ] {
@@ -2137,7 +2137,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
         "its criteria move, word for word, to a new ticket",
         "or its piece is postponed, and none is still open against it",
         "**Model and effort:** start every child, and the story's own run, with this conversation's model and effort, both named in the start call",
-        "In cloud sessions each child has a machine of its own, so slow cases are no reason to wait.",
+        "on one machine only, slow cases that drive a real interface",
     ] {
         assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
     }
@@ -2294,7 +2294,6 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     let ship_sec = section(&t, "## 9. Ship, if the user chose it");
     for rule in [
         "This plan is `kk-ship`'s Phase 1, done once, here",
-        "`kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it",
         "`kk-ship` skips its Phase 1 and starts at Phase 2",
         "no read-back, no questions, no brainstorm, no new plan and no plan mode",
         "Read the whole breakdown Docs page",
@@ -2330,16 +2329,14 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     }
     let manual = line_matching("With no `claude` command either");
     assert!(
-        manual.contains("the filled-in brief in `story.md`") && manual.contains("skips Phase 1"),
+        manual.contains("the filled-in brief of `story.md` to paste into a new session"),
         "{manual}"
     );
     let resume = line_matching("**A child already in progress**");
     for item in [
-        "overrides `kk-ship`'s Phase 1 approval gate",
-        "skip Phase 1",
-        "starting in Phase 2",
-        "re-reads the whole Docs page PAGE",
-        "continues that run; do not write a new plan for it",
+        // the brief above skips Phase 1 and names the plan page
+        "with the brief above, plus:",
+        "This piece is in progress: read its work log and the existing diff, and continue that run.",
     ] {
         assert!(resume.contains(item), "resume lacks: {item}\n{resume}");
     }
@@ -2664,14 +2661,14 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         "`kb log CHILD add \"headless run started: session UUID, worktree .claude/worktrees/CHILD\"`",
         "Do not switch or pull a checkout that has changes",
         // with no claude command either, the user gets the line to paste
-        "the line to paste into a new session",
+        "to paste into a new session",
         // a report is checked with short reads only
         "its report is not proof",
         "`kb show CHILD --only ac,log`",
         "Do not read its diff or its logs in this conversation",
         // an in-progress child keeps its worktree and its plan
         "start a new session in the child's existing worktree, not a new one",
-        "continues that run; do not write a new plan for it",
+        "and continue that run.",
         "Move the story to review when its last child that was not postponed is in review.",
     ] {
         assert!(ship.contains(rule), "step 9 lacks: {rule}\n{ship}");
@@ -3845,7 +3842,7 @@ fn the_coordinator_stays_awake_looks_at_every_child_and_tells_the_user() {
     assert!(t.contains("- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset. The script then never calls it stalled."), "{t}");
     // the run files send the reader there and set no other rhythm
     let run = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("run-terminal.md"));
-    assert!(run.contains("The list, the script and the check of `watch.md`"));
+    assert!(run.contains("`watch.md` finds a run whose end nobody told you and one that hangs"));
     assert!(run.contains("afterwards as \"Tell the user\" in `watch.md` says"));
     assert!(!breakdown_text(&sb).contains("every 30 minutes"));
 }
@@ -4038,7 +4035,7 @@ fn a_story_can_run_fully_autonomously_and_the_default_stays_watched() {
         "`Run: autonomous` or `Run: watched`",
         "**Autonomous** (`Run: autonomous` in `For shipping`)",
         "at most three at a time on one machine",
-        "The end of the process is the signal, and the child's message",
+        "the harness calls you back when a run ends",
         "never by a process name",
         "**When this machine is lost**",
         "without `--force`",
