@@ -2,6 +2,7 @@
 mod common;
 use common::{se, so, Sb};
 use serde_json::Value;
+use std::process::Command;
 
 /// The lines of plain `bundles` that are marked as installed, with their line ends.
 fn installed_lines(sb: &Sb, extra: &[&str]) -> String {
@@ -60,6 +61,7 @@ fn both_scopes_are_listed_with_the_lines_of_the_plain_list() {
     let out = sb.ok(&["bundles", "--installed"]);
     assert_eq!(out.lines().count(), 2, "{out}");
     assert!(out.starts_with("finish-rule "), "{out}");
+    assert!(out.contains("\ntest-scope "), "{out}");
     assert_eq!(out, installed_lines(&sb, &[]));
     assert_eq!(
         sb.json(&["bundles", "--installed", "--json"]),
@@ -82,6 +84,44 @@ fn one_bundle_at_both_scopes_is_one_line_that_names_both() {
     assert_eq!(out.lines().count(), 1, "{out}");
     assert!(out.contains("user (") && out.contains("shared ("), "{out}");
     assert_eq!(out, installed_lines(&sb, &[]));
+}
+
+#[test]
+fn antigravity_lists_its_own_installs() {
+    let sb = Sb::new();
+    let agent = ["--agent", "antigravity"];
+    sb.ok(&[
+        "--agent",
+        "antigravity",
+        "install",
+        "ownership",
+        "--scope",
+        "user",
+    ]);
+
+    let out = sb.ok(&["bundles", "--installed", "--agent", "antigravity"]);
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.starts_with("ownership "), "{out}");
+    assert_eq!(out, installed_lines(&sb, &agent));
+}
+
+#[test]
+fn the_hint_keeps_an_explicit_claude_over_the_environment() {
+    let sb = Sb::new();
+    let o = Command::new(common::bin())
+        .env_clear()
+        .envs(common::os_env())
+        .env("HOME", sb.home())
+        .env("KANBAN_KIT_AGENT", "antigravity")
+        .current_dir(sb.proj())
+        .args(["--agent", "claude", "bundles", "--installed"])
+        .output()
+        .unwrap();
+    assert!(
+        so(&o).contains("`kanban-kit bundles --agent claude`"),
+        "{}",
+        so(&o)
+    );
 }
 
 #[test]

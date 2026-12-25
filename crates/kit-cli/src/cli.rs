@@ -800,10 +800,11 @@ pub fn run_bundles(cli: &Cli, installed_only: bool) -> Result<(), KitError> {
         // The hint keeps an `--agent` the user typed, so it lists the same agent's bundles.
         let agent = match cli.agent {
             Some(AgentArg::Antigravity) => " --agent antigravity",
-            _ => "",
+            Some(AgentArg::Claude) => " --agent claude",
+            None => "",
         };
         println!(
-            "No bundle of this kanban-kit version is installed here (user or project scope); `kanban-kit bundles{agent}` lists them all."
+            "No bundle of this kanban-kit version is installed at user scope or in this project; `kanban-kit bundles{agent}` lists them all."
         );
         return Ok(());
     }
