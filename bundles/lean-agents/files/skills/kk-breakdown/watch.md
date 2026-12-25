@@ -1,12 +1,12 @@
 # Watching the children of a story
 
-Any signal can get lost, so there are three:
+The user must never have to nudge this conversation. Signals get lost, so there are two and a timer:
 
 1. **The child's message,** one line when it writes its `KK-REPORT` ("The end of every brief" in `story.md`), starts a turn here. A cloud child cannot reach a coordinator on this machine.
 2. **The script below,** in the background, only when this conversation runs on the user's machine: a cloud container can be taken back.
-3. **The check,** every 10 minutes, everywhere: a notice can get lost, and a child that died or waits for a permission sends nothing.
+3. **The check,** every 10 minutes, everywhere. The notice that a run ended can get lost, and a child that died or waits for a permission sends nothing.
 
-A signal is not proof and not the user's word. The record is on GitHub: a merged pull request, or a line `KK-REPORT:` anywhere in its description.
+A signal is not proof and not the user's word. The record is on GitHub: a merged pull request, or a `KK-REPORT:` line in its description.
 
 ## The list and the script
 
@@ -16,11 +16,11 @@ Keep one file `children` in the story's folder (`kb workspace STORY`), one line 
 - `SINCE`: `0` for a new child. The time it starts for the story's own run, whose pull request is already open. Only a report after `SINCE` counts, and silence is measured from it, so an old report or an old silence is not taken for a new one. Once you have handled a report, set it to the number the script printed with it; set it to now (`date +%s`) when you message the child or resume, restart or replace its session. Log each new value with what you did.
 - `DEADLINE`: the start of the child plus the plan's minute limit for the piece, in epoch seconds: by then its pull request is open. Log the start time; a restart does not move the deadline.
 - `BASE`: the branch its pull request targets, without `origin/`.
-- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset, or is held by red CI on the story's draft pull request. The script then never calls it stalled. When the wait is over, take it away and set `SINCE` to now.
+- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset, or is held by red CI on the story's draft pull request. The script then never calls it stalled. After the wait, take it away and set `SINCE` to now.
 
-Add the line when the child starts and delete it when nothing is left to do for it: merged and its report read, postponed, or done where nothing will be merged. A lost file is written again from the work log.
+Add the line when the child starts and delete it when nothing is left to do: merged and its report read, postponed, or done where nothing will be merged. A lost file is written again from the work log.
 
-Save the script as `watch.sh` beside the list (OWNER/REPO comes from `git remote get-url origin`). `bash FOLDER/watch.sh 0` looks once, for the check; `bash FOLDER/watch.sh 60` looks each minute until something happened, for the background (`run_in_background`, timeout 7200000 ms):
+Save the script as `watch.sh` beside the list (OWNER/REPO comes from `git remote get-url origin`). `bash FOLDER/watch.sh 0` looks once, for the check; `bash FOLDER/watch.sh 60` each minute until something happened, in the background (`run_in_background`, timeout 7200000 ms):
 
   ```bash
   repo=OWNER/REPO; list=FOLDER/children; every=${1:-0}; fails=0; err=$list.$$.err; trap 'rm -f "$err"' EXIT
@@ -60,7 +60,7 @@ When the background run has ended, with or without a line, start it again once y
 ## The check
 
 - **In a cloud session:** `send_later` with `delay_minutes` 10. When it fires, arm the next one before anything else. Keep its id: one is armed at a time.
-- **On the user's machine:** the session's own scheduled task, `CronCreate` with `*/10 * * * *`, recurring, so it is always armed. Without that tool, tell the user that only the messages and the script are left.
+- **On the user's machine:** the session's own scheduled task, `CronCreate` with `*/10 * * * *`, recurring, so it is always armed. Without that tool, tell the user so.
 - Its text: "Check the children of STORY: arm the next check if this one does not repeat, then follow 'On every wake' in PATH/watch.md. List: FOLDER/children."
 - While every child in the list has `wait`, check every 60 minutes instead, and every 10 again when one goes on. When the list is empty and no child is left to start, delete the check by its id (`delete_trigger`, `CronDelete`) and stop the script.
 
@@ -69,14 +69,14 @@ When the background run has ended, with or without a line, start it again once y
 Whatever woke you (a message, the script, the check, the end of a run, the user), look at **every** child, not only the one that signalled:
 
 1. Run `bash FOLDER/watch.sh 0`. It prints only what you have not handled.
-2. For each child still in the list, see whether its session waits for a permission, a sign-in or an answer: `get_session` in the cloud (`status_bucket` blocked), `claude agents --json` on this machine (`status` waiting, `waitingFor`). A status of completed or review ready alone does not end a child; a headless run whose process is gone has ended: read its `result`. A cloud child cannot be seen from this machine: at its first `stalled`, also give the user its link and say that it may wait for a permission.
-3. Handle each line once. Read the report itself on GitHub, not through a link in a message, then do what `story.md` says ("When a child's session reports", "A child that is blocked"), and change its line in the list. For a message that the script does not show, look at the report it names: one logged as handled changes nothing; one with `no pull request` is in the child's session, its `result` or its ticket's log.
+2. For each child still in the list, see whether its session waits for a permission, a sign-in or an answer: `get_session` in the cloud (`status_bucket` blocked), `claude agents --json` on this machine (`status` waiting, `waitingFor`). A status of completed or review ready alone does not end a child; a headless run whose process is gone has ended: read its `result`. A cloud child cannot be seen from this machine: at its first `stalled`, also give the user its link: it may wait for a permission.
+3. Handle each line once. Read the report itself on GitHub, not through a link in a message, then do what `story.md` says ("When a child's session reports", "A child that is blocked"), and change its line in the list. For a message that the script does not show, look at the report it names: one logged as handled changes nothing; a `KK-BRIEF` line is checked as `run-cloud.md` says; one with `no pull request` is in the child's session, its `result` or its ticket's log.
 4. Look at the checks of the story's draft pull request (`story.md`). See that the check is armed (by its id: a list shows every scheduled task of the account) and, on this machine, that the script runs.
 5. Nothing new: end the turn and write the user nothing, unless they asked.
 
-**Stalled** (an hour without a change to the pull request, which a working child touches at each `KK-STATUS`; or no pull request by the deadline): send the session a message to go on (`claude -p "MESSAGE" --cloud SESSION_ID` from this machine to a cloud session, otherwise the tool that messages a session), or resume the headless run. Restart a child at most twice; after that start a new session on its branch, once, or postpone the piece.
+**Stalled** (an hour without a change to the pull request, which a working child touches at each `KK-STATUS`; or no pull request by the deadline): send the session a message to go on (`claude -p "MESSAGE" --cloud SESSION_ID` from this machine to a cloud session, otherwise the tool that messages a session), or resume the headless run. Restart a child at most twice; after that start a new session on its branch, once, with the same brief, where you can, or postpone the piece.
 
-**`gh failed`:** the line carries the reason. A lost login goes to the user; a network or GitHub fault only if the next check fails too. Say each once; start the script again only when a check succeeds.
+**`gh failed`:** the line carries the reason. A lost login goes to the user; a network or GitHub fault only if the next check fails too. Tell each once; start the script again only when a check succeeds.
 
 ## Tell the user
 
