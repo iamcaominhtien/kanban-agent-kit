@@ -3232,7 +3232,7 @@ fn a_cloud_brief_is_sent_whole_in_the_start_prompt_and_checked() {
     );
     // the story's own run gets the terms its brief refers to, which its session never saw
     assert!(read("story.md").contains(
-        "this brief, whole, with the children's sentences on the approval gate, the defaults and what it cannot settle:"
+        "this brief, whole, with the children's sentences on the approval gate, the plan page, the defaults and what it cannot settle:"
     ));
     // the header is written once: the no-board file only points to it
     let nb = sb.read(&no_board_file(&sb));
