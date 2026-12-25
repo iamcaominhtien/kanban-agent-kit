@@ -1,6 +1,6 @@
 # When there is no board
 
-Follow this file, when the `kanban-ticket` skill is not installed or the board does not answer, wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. A cloud child of a project that has a board has none where it runs: it follows only "The record" and "Who may instruct you" below, and opens no issue. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
+When the `kanban-ticket` skill is not installed or the board does not answer, follow this file wherever the skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. A cloud child of a project with a board follows only "The record" and "Who may instruct you" below, and opens no issue. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
 
 Only the place of the record changes; every step, gate and proof stays.
 
@@ -9,11 +9,11 @@ Only the place of the record changes; every step, gate and proof stays.
 Look first: `gh api repos/OWNER/REPO --jq '{has_issues,visibility,push:.permissions.push}'` (OWNER/REPO from `git remote get-url origin`).
 
 - **GitHub** (the default) when the repository is on GitHub, has issues enabled, you may push to it and `gh api` answers.
-- **One plan file** where the user says, in every other case, or when the user picks it. Say why when it is not the user's pick.
+- **One plan file** where the user says, in every other case, or when the user picks it. Say why when the user did not pick it.
 
-At the approval question say which one you will use, and offer the plan file as the other choice. On "not yet", give the plan's path: a later yes naming that file goes on from there. **Write nothing to GitHub before the user approves the plan.** That includes step 4's work-log line in `kk-breakdown`'s `SKILL.md`. On a public repository, say in the same message that anyone can read the issues, comments and pull request text, that an edited text stays in its edit history, and that a cloud session cannot delete an issue.
+At the approval question say which one you will use, and offer the plan file as the other choice. On "not yet", give the plan's path: a later yes naming it goes on from there. **Write nothing to GitHub before the user approves the plan.** That includes step 4's work-log line in `kk-breakdown`'s `SKILL.md`. On a public repository, say in the same message that anyone can read the issues, comments and pull request text, that an edited text stays in its edit history, and that a cloud session cannot delete an issue.
 
-Keep drafts, briefs and `cases.md` in one folder outside the repository and tell the user its path. It stands for the board folder, the `kb workspace` path and `WS` (in `kk-breakdown`'s `run-terminal.md`). Until the issues exist, give the advisor and the drafts a short name for the ticket, not a number.
+Keep drafts, briefs and `cases.md` in one folder outside the repository and tell the user its path. It stands for the board folder, the `kb workspace` path and `WS` (in `kk-breakdown`'s `run-terminal.md`). Until the issues exist, the ticket has a short name, not a number.
 
 ## Tickets are issues
 
@@ -37,7 +37,7 @@ Keep drafts, briefs and `cases.md` in one folder outside the repository and tell
 
 ## The record
 
-What is only on a cloud machine's disk can be lost, so the record lives on GitHub. **Never put a test case or a round's result in a comment on a pull request:** the user reads that page.
+A cloud machine's disk can be lost, so the record lives on GitHub. **Never put a test case or a round's result in a comment on a pull request:** the user reads that page.
 
 | This run has | Record | Case texts | Plan |
 |---|---|---|---|
@@ -46,9 +46,9 @@ What is only on a cloud machine's disk can be lost, so the record lives on GitHu
 | neither | a fold `Record` in the pull request description | a fold `Test cases` there | a fold `Plan` there |
 | a plan file | the plan file; a story's child: a file of its own beside it | with the record | the plan file |
 
-A fold is `<details><summary>NAME</summary>`, a blank line, the text, `</details>`; the folds stand last in the description, after the report, and no line in them starts with `KK-REPORT:`. Until the draft pull request is open, a record that belongs in it is a file beside `cases.md`. `KK-REPORT` and `KK-STATUS` always go in the description when there is a pull request: the session that waits reads them there (`finish.md` step 12).
+A fold is `<details><summary>NAME</summary>`, a blank line, the text, `</details>`; the folds stand last in the description, after the report, and no line in them starts with `KK-REPORT:`. Until the draft pull request is open, a record that belongs in it is a file beside `cases.md`. `KK-REPORT` and `KK-STATUS` go in the description itself whenever there is a pull request.
 
-**The record is the current state only.** Replace its lines in place, keep no history, and leave no line out ("none" is an answer): a session that reads only the record must be able to go on. Its shape, written as plain Markdown:
+**The record is the current state only.** Replace its lines in place, keep no history, and leave no line out ("none" is an answer): a session must be able to go on from the record alone. Its shape, as plain Markdown:
 
 ```
 Step: 5 of kk-ship, fixing R1's findings. Next: tester round 2 on TC-3 and journey TC-1.
@@ -75,14 +75,14 @@ Chosen without the user: notes in alphabetical order (instead: by date; change i
 | F1 a second run loses the note | severe | R1, TC-3 | fixed, waits for R2 |
 ```
 
-- **What the gates need goes in its line:** for "only wording" both hashes and what changed; for a red check, or a clause that already failed before this work, the run or commit that shows it; for a finding the user accepted, where they said so. A finding leaves the table when a later run confirmed its fix. What a rule logs on the story ticket goes here too: the coordinator copies it. In fast mode each edge check is a row too, and the proof names the run without the change that failed. What a rule calls "the log" or "the work log" is this record; an entry with no line here stays in a file beside `cases.md`, because no gate reads it.
+- **What the gates need goes in its line:** for "only wording" both hashes and what changed; for a red check, or a clause that already failed before this work, the run or commit that shows it; for a finding the user accepted, where they said so. A finding leaves the table when a later run confirmed its fix. What a rule logs on the story ticket goes here too: the coordinator copies it. In fast mode each edge check is a row too, and the proof names the run without the change that failed. "The log" or "the work log" in a rule is this record; an entry with no line here stays in a file beside `cases.md`.
 - **When:** at the start of step 1, when the cases are written, after the self-test, each advisor run, round and fix batch, an extension, step 10 and the merge, and before you end a turn that waits. A write to the description can restart the project's checks: make the last one before the last wait for CI.
-- **Case texts:** the testers read and write a working file `cases.md` outside the repository, give them its path; they post nothing. You copy it to its place above when it is written and after each round: each case whole (steps, exact expected result, a dated "Changed" note), and under it the latest proof of the builder and of the tester, in the shape of "Keeping the record" in `SKILL.md`. A new result replaces the old one; the exploratory run stands last.
-- **Evidence:** the decisive lines go in the proof. Images and longer files go on one private artifact page per pull request, if the session has an artifact tool; name the file in the proof and the page in the record. Without such a tool, send the files to the user and write `evidence not stored` in the proof. Never commit evidence to a branch.
-- Evidence comes from a sandbox. Before posting, take out secrets, tokens and the paths of any home folder.
-- Post a comment on an issue: `gh api -X POST repos/OWNER/REPO/issues/N/comments -F body=@file --jq .id`. Edit it: `gh api -X PATCH repos/OWNER/REPO/issues/comments/ID -F body=@file`. The description: `gh api -X PATCH repos/OWNER/REPO/pulls/N -F body=@file`. The plan's "Allowed without asking" lists these writes. **Read it back** after each one (`--jq .body`): a run counts as recorded only when you have seen it there.
+- **Case texts:** the testers read and write a file `cases.md` outside the repository (give them its path) and post nothing. You copy it to its place above when it is written and after each round: each case whole (steps, exact expected result, a dated "Changed" note), and under it the latest proof of the builder and of the tester, in the shape of "Keeping the record" in `SKILL.md`. The exploratory run stands last.
+- **Evidence:** the decisive lines go in the proof. Images and longer files go on one private artifact page per pull request; name the file in the proof and the page in the record. Without an artifact tool, send the files to the user and write `evidence not stored` in the proof. Never commit evidence to a branch.
+- Before posting, take out secrets, tokens and home-folder paths.
+- Post a comment on an issue: `gh api -X POST repos/OWNER/REPO/issues/N/comments -F body=@file --jq .id`. Edit it: `-X PATCH repos/OWNER/REPO/issues/comments/ID`. The description: `-X PATCH repos/OWNER/REPO/pulls/N`. The plan's "Allowed without asking" lists these writes. **Read it back** after each one (`--jq .body`): only then does a run count as recorded.
 - One comment or description holds 65,536 characters. Before 60,000 shorten the proofs, then the plan to its goal, criteria, budget and allowed actions, never a case's steps or expected result.
-- **After a compaction or in a new session,** read the record, the case texts and the plan from their places in the table (comments with `?per_page=100&page=N` until a page comes back short), rebuild `cases.md` from them, and go on from the record's "Next". The pull request of `gh-N` is the one from this repository whose title carries `(gh-N)` or whose description has `refs #N`.
+- **After a compaction or in a new session,** read the record, the case texts and the plan from the table's places (comments with `?per_page=100&page=N` until a page comes back short), rebuild `cases.md`, and go on from the record's "Next". The pull request of `gh-N` is the one from this repository whose title carries `(gh-N)` or whose description has `refs #N`.
 - **The platform's footer:** a cloud session leaves the "Generated by [Claude Code]" line that the platform appends to its writes, and tells the user once.
 
 ## Cloud children whose tickets are issues
