@@ -15,7 +15,7 @@ Steps 1 to 8 are in this file, step 9 for a story in `story.md`. After a compact
 
 Read the ticket, its linked tickets and pages, what the user wrote in chat, the project's `CLAUDE.md` files, and the code the work touches. Read what was already broken down (`kb list PROJECT --parent KEY`, `kb show KEY --only tasks,ac`): break down only what is missing, never create a piece twice.
 
-When the work comes from a design, a mock-up or an older spec, compare it with what ships before you split it: for each action, number and promise it shows, find the command, the data field or the past decision (code, git log, closed tickets) behind it. Group the mismatches by cause. Where the answer changes what the user gets, put one question per cause in the plan's open questions, with the shipped behaviour or the later decision as the default; list the rest in the plan as differences.
+When the work comes from a design, a mock-up or an older spec, compare it with what ships before you split it: for each action, number and promise it shows, find the command, the data field or the past decision (code, git log, closed tickets) behind it. Group the mismatches by cause. Where the answer changes what the user gets, put one question per cause in the plan's open questions (not in the batch), with the shipped behaviour or the later decision as the default; list the rest in the plan as differences.
 
 The ticket is ready when you can write down all four:
 
@@ -26,9 +26,9 @@ The ticket is ready when you can write down all four:
 
 The plan must also be clear enough to split: you know where one piece ends and the next begins, which part comes first, and what "done" means for each part.
 
-Then follow items 1 to 4 of "Before writing it" in `kk-ship`'s `plan.md` (read them now; "the plan" there is the plan of step 5). They say what to look up, how to state the goal, that it stands on top of the one batch of questions, and when a raw idea goes to `kk-idea` instead.
+Then follow items 1 to 5 of "Before writing it" in `kk-ship`'s `plan.md` (read them now; item 2 hands a raw idea to `kk-idea`). There "the plan" is the plan of step 5, "section 3" its criteria, "Check these first" its open questions, and "item 1" this step. List the gaps before you send the batch.
 
-If any of this is missing or vague and you cannot look it up, stop and ask, in detail, before you break anything down:
+If any of the four items or the split is missing or vague and you cannot look it up, stop and ask, in detail, before you break anything down:
 
 - Name each gap: which item is missing, or which sentence can be read two ways and what the two readings are.
 - Ask one concrete question per gap, all in that batch, each with its default and what that default changes.
@@ -59,19 +59,19 @@ Keep it to as few pieces as do the job. A child that only one other child needs 
 
 ## 4. Write each piece so anyone can build it
 
-The bar: someone who has seen neither this conversation nor the code can build the piece from its ticket alone, without asking and without guessing. Write the full text of each ticket now, as one draft file per ticket in the original ticket's board folder (`kb workspace KEY` prints its path; without a board, the folder of the plan file). That folder survives to a later session; write a work-log line naming it. Each draft has these parts, in this order; a part that does not apply says "None" in one word:
+The bar: someone who has seen neither this conversation nor the code can build the piece from its ticket alone, without asking and without guessing. Write the full text of each ticket now, as one draft file per ticket in the original ticket's board folder (`kb workspace KEY` prints its path; without a board, the folder of the plan file). That folder survives to a later session; write a work-log line naming it. Each draft has these parts, in this order; a part that does not apply says "None":
 
 - **Why:** the problem and who it is for, in two or three sentences, so the builder makes the small choices right.
 - **Where:** the exact files, commands, screens or pages to change, with their paths, and what to read first.
 - **Steps:** numbered, in order. Each says what to change and how to see that it worked. For one task, each step's title is one sub-task, so the two lists cannot drift.
 - **Examples:** a real input and the exact output or screen it gives. Data longer than a few lines goes in a sample file attached to the ticket.
 - **Edge cases:** for each that applies, what must happen: empty or wrong input, a very large one, a run interrupted halfway, a second run, no permission, the user's own data in the way.
-- **How a user will try it:** the tester's part: the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now), with the design reference of a screen, written from the user's side and not from the code (the edge cases above are the builder's tests).
+- **How a user will try it:** the tester's part: the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now), with the user's scenarios, the reference and the states named after it, written from the user's side and not from the code (the edge cases above are the builder's tests).
 - **Do not touch:** what is out of scope for this piece, and what another piece does.
 - **Criteria:** each with its check: the command or steps, and the exact result to expect. Say where each check can run: if the place chosen in step 7 lacks a tool it needs, name who runs it and when, or run that piece on this machine.
 - **Links:** the plan page and this piece's section on it (where its pictures are), the tickets it waits for, the docs it relies on.
 
-Add a picture where words are hard to follow, beside the words, never instead of them. Pictures live on the plan's Docs page, in a section named after the piece; the ticket links to that section. Only data files are attached to the ticket itself.
+Add a picture where words are hard to follow, beside the words, never instead of them. Pictures live on the plan's Docs page, in a section named after the piece; the ticket links to that section.
 
 - **A diagram** for a flow, an order, branches, states or more than three parts that talk to each other. Read the `kanban-ticket` skill's `diagram-guide.md` first; draw it as a `.drawio` file next to the draft.
 - **A screenshot** for anything the user sees on a screen: the current screen, marked where it changes. For a screen that does not exist yet, a text sketch of its layout is enough.
@@ -91,10 +91,10 @@ Then read each draft as that newcomer: can they start, finish, and tell they are
 Write the plan, next to the drafts:
 
 - **The goal** of step 1 opens it.
-- **One `##` section per piece,** titled with the piece's name; its pictures and longer text go there.
+- **One `##` section per piece,** titled with the piece's name.
 - **The shape and why.**
 - **The pieces, in order:** title, criteria with checks, what each waits for, and its draft.
-- **Interface:** for each piece, what the user will see or type (commands, flags, keys, files, output fields) with their names. `kk-ship`'s test cases are written against these names.
+- **Interface:** for each piece, what the user will see or type (commands, flags, keys, files, output fields) with their names.
 - **The tests:** for each piece, two lists. Dev tests (the builder's): the behaviour its unit and integration tests must show and the edge kinds its inputs have. Acceptance (the tester's): the piece's "How a user will try it", as written in its draft; one case per named risk unless a journey or kind case already covers it. For a story, also **Story journeys**: one to three journeys across the pieces once they are merged together, which the story's own run (`story.md`) tests.
 - **Out of scope:** what you left out on purpose.
 - **Open questions,** each with your default.
@@ -149,7 +149,7 @@ Create everything in one `kb batch -` call, so new keys flow into the later line
 
 ## 9. Ship, if the user chose it
 
-This plan is `kk-ship`'s Phase 1, done once, here. `kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it. "Create and ship" is the go, so `kk-ship` skips its Phase 1 and starts at Phase 2 when handed off from here: no read-back, no questions, no brainstorm, no new plan and no plan mode; its `plan.md` is opened only to look up section 10. Read the whole breakdown Docs page (or the plan file when there is no board) — `For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, and the piece's own `##` section — as the approved plan, and write the Phase 2 goal from it (including `Mode: fast` if `For shipping` lists it for the piece). Only items with an explicit default in `kk-ship` (model and effort as "Roles and budget" in its `SKILL.md` says, at most three tester rounds and the fourth it allows, no extra subagents, the standard open-findings rule, section 10 of its `plan.md`) may be filled in as assumptions without asking; if `Allowed without asking` or the budget is missing, stop and ask. That check comes before anything is built; after it, nothing is asked: decide as `kk-ship`'s "Deciding without the user" says (its `SKILL.md`). A piece's criteria are never changed (a split moves them unchanged).
+This plan is `kk-ship`'s Phase 1, done once, here. `kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it. "Create and ship" is the go, so `kk-ship` skips its Phase 1 and starts at Phase 2: no read-back, no questions, no brainstorm, no new plan and no plan mode; its `plan.md` is opened only to look up section 10. Read the whole breakdown Docs page (or the plan file when there is no board) — `For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, and the piece's own `##` section — as the approved plan, and write the Phase 2 goal from it (including `Mode: fast` if `For shipping` lists it for the piece). Only items with an explicit default in `kk-ship` (model and effort as "Roles and budget" in its `SKILL.md` says, at most three tester rounds and the fourth it allows, no extra subagents, the standard open-findings rule, section 10 of its `plan.md`) may be filled in as assumptions without asking; if `Allowed without asking` or the budget is missing, stop and ask. That check comes before anything is built; after it, nothing is asked: decide as `kk-ship`'s "Deciding without the user" says (its `SKILL.md`). A piece's criteria are never changed (a split moves them unchanged).
 
 - **One task:** run `kk-ship` on that ticket, in this conversation. Skip Phase 1 and start at Phase 2 with the handoff rule above. Its pull request goes against the main branch, and `kk-ship` merges it itself only if the user said yes to the story-or-task merge into the main branch in step 7.
-- **Story:** read `story.md` beside this file now and follow it. It names the file for the way the children run (`run-desktop.md`, `run-terminal.md` or `run-cloud.md`), and `watch.md` for waiting.
+- **Story:** read `story.md` beside this file now and follow it.

@@ -1788,39 +1788,58 @@ fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
     let before = section(&plan, "## Before writing it");
     for rule in [
         // six things, looked up before anything is asked
-        "Find six things there: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.",
-        "Ask only what is still missing and would change the result, each with the default you would take.",
+        "Find six things: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.",
+        "Ask only what is still missing and would change the result, each with the default you would take; a detail with a safe default goes under \"Check these first\" instead.",
         "**State the goal** in 3 to 5 lines: for whom, what done means, what is not touched, how it is checked.",
         "**Send one batch: the goal on top, the questions under it.**",
-        "\"what would make you reject this even if every criterion passes?\"",
-        "One \"ok\" then agrees the goal and every default.",
-        "write no plan before the answer",
+        "always ask one more: \"what would make you reject this even if every criterion passes?\", with your best guess as its default.",
+        "write it in section 3 with its check, also when it comes with the go",
+        "One \"ok\" agrees the goal and every default.",
+        "End the turn there and write no plan before the answer; a stop hook or a rule about finishing work is not an answer.",
+        "ask again only if an answer opens a question that changes the result",
         "Never send the goal in a round of its own, nor the questions one at a time.",
         // nothing to ask: no stop is added
-        "**When that last question is the only one,** send no batch: write the plan",
+        "**When at most that last question is left,** send no batch: write the plan, with that question under \"Check these first\", so the go answers it too.",
         // an idea nobody can picture yet is not a batch of questions
-        "**A raw idea goes to `kk-idea`,** not into a batch",
+        "**A raw idea goes to `kk-idea`,** not into a batch: the user cannot picture the result, or you cannot write \"what done means\" even as a default.",
+        "A vague request whose default the code shows is not raw.",
+        "start that skill and write no plan. When the user has picked a direction, go back to item 1; that skill's rules end there.",
+        "**What the user specified is taken as given:**",
     ] {
         assert!(before.contains(rule), "plan.md lacks: {rule}");
     }
     let pos = |s: &str| before.find(s).unwrap_or_else(|| panic!("missing {s}"));
-    assert!(pos("**Look it up.**") < pos("**State the goal**"));
+    assert!(pos("**Look it up.**") < pos("**A raw idea"));
+    assert!(pos("**A raw idea") < pos("**State the goal**"));
     assert!(pos("**State the goal**") < pos("**Send one batch"));
-    assert!(
-        section(&plan, "## The plan itself")
-            .contains("The goal opens the plan, above the sections."),
-        "{plan}"
-    );
+    let itself = section(&plan, "## The plan itself");
+    for rule in [
+        "The goal opens the plan, above the sections.",
+        "paste the goal and \"Check these first\" in chat",
+        "The go approves the plan: goal, criteria,",
+        // the one sentence that keeps a run inside what the user allowed
+        "Anything not listed is not allowed.",
+    ] {
+        assert!(itself.contains(rule), "plan.md lacks: {rule}");
+    }
 
     let t = sb.read(&skill_file(&sb, "kk-breakdown"));
     let ready = section(&t, "## 1. Check that the ticket is ready");
     assert!(
         ready.contains(
-            "follow items 1 to 4 of \"Before writing it\" in `kk-ship`'s `plan.md` (read them now"
+            "follow items 1 to 5 of \"Before writing it\" in `kk-ship`'s `plan.md` (read them now; item 2 hands a raw idea to `kk-idea`)"
         ),
         "{ready}"
     );
+    assert!(
+        ready.contains("List the gaps before you send the batch."),
+        "{ready}"
+    );
     assert!(ready.contains("all in that batch"), "{ready}");
+    assert!(
+        t.contains("(asked in the batch of step 1; with no batch, ask it with the open questions)"),
+        "{t}"
+    );
     assert!(
         section(&t, "## 5. Write the plan").contains("**The goal** of step 1 opens it."),
         "{t}"
@@ -2884,6 +2903,7 @@ fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
         "the real surface and how to reach it in a sandbox",
         "the three to five ways this piece could leave that user stuck, misled or losing work",
         "the existing features it could break",
+        "the test kinds that apply",
         "each other kind with \"n/a: reason\"",
         "one exploratory charter",
         "what only a person can judge",
