@@ -1,6 +1,6 @@
 # Testing by affected area
 
-The steps are in `SKILL.md`; how a tester tests each area is in its own file, `kk-tester-execute`. In fast mode the builder runs every case (`fast-mode.md`), the related unit tests and the scripts of the affected areas; nothing is marked P0 or `severe`, and Triage does not apply.
+How a tester tests each area is in its own file, `kk-tester-execute`. In fast mode the builder runs every case (`fast-mode.md`), the related unit tests and the scripts of the affected areas; nothing is marked P0 or `severe`, and Triage does not apply.
 
 ## The self-test, in this order
 
@@ -14,7 +14,7 @@ The other cases are the tester's. Do not start step 3 while one of these fails b
 
 ## The affected areas
 
-At step 2, and again after the advisor's fixes, list every path the change touches (`git diff --name-only` against the merge base, plus new files) with the areas its row in the map names; a path no row matches gets `no area` (only in a project with a map), and one that no program or test reads gets `text only`. Then one line per area: the behaviour this change alters, or `shares changed code`; its script with the command and your result, or `no script`. A story's own run lists only the areas its own fixes touch. The list, the path of `docs/testing.md` and whether CI runs the E2E scripts go in the brief of tester round 1; with several testers each area and each `no area` path goes to one of them, and a P0 case to every tester whose cases need it.
+At step 2, and again after the advisor's fixes, list every path the change touches (`git diff --name-only` against the merge base, plus new files) with the areas its row in the map names; a path no row matches gets `no area` (only in a project with a map), a test or script has the area it tests, and a file no program or test reads gets `text only`. Then one line per area: the behaviour this change alters, or `shares changed code`; its script with the command and your result, or `no script`. A story's own run lists only the areas its own fixes touch. The list, the path of `docs/testing.md` and whether CI runs the E2E scripts go in the brief of tester round 1; with several testers each area and each `no area` path goes to one of them, and a P0 case to every tester whose cases need it.
 
 ## The project's test map
 
@@ -34,5 +34,5 @@ The tester writes the rule it used beside each finding. `blocks` counts as a blo
 
 **No line lowers a severe finding, a failed criterion or a main journey that cannot be finished.** Check that yourself before you leave a finding out; when a line tries, fix the finding and name the line in the report.
 
-- **First use** (the file has no Triage lines and no earlier run proposed any): name a few old bugs of the project in one tester's brief (closed tickets, fix commits) and ask it to grade them. List its grades and the lines they suggest under "For your review" for the user to correct; until then they decide nothing.
+- **First use** (the file exists without Triage lines and no earlier run proposed any): name a few old bugs of the project in one tester's brief (closed tickets, fix commits) and ask it to grade them. List its grades and the lines they suggest under "For your review" for the user to correct; until then they decide nothing.
 - **The user corrects those lines, or grades a finding differently in a review:** put the new line, with that finding as its example, in the next pull request that is opened anyway, not in one of its own.

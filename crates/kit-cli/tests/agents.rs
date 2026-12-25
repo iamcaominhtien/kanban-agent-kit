@@ -2918,7 +2918,7 @@ fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_jour
         "`blocks` counts as a blocker",
         "`later` and `not a bug` are not fixed, start no round and hold no gate, whatever their severity",
         "A case that failed keeps its FAIL, so a merge into the main branch is then the user's",
-        "**First use** (the file has no Triage lines and no earlier run proposed any)",
+        "**First use** (the file exists without Triage lines and no earlier run proposed any)",
         "**The user corrects those lines, or grades a finding differently in a review:**",
         "for the user to correct; until then they decide nothing",
         "in the next pull request that is opened anyway, not in one of its own",
