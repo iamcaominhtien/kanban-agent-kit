@@ -2736,9 +2736,9 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
         "**exploratory** (always, round 1 only)",
         "Only a person can judge motion",
         // the cases carry the user's goal and a usability clause
-        "Each case has a kind (API, CLI, UI, data, journey or neighbour), the charter it belongs to, the goal as the user states it",
-        "one clause \"Usability: <question>\"",
-        "The builder also writes the dev tests",
+        "Its own file lists the parts of a case and says when it gets the marks `P0` and `severe`",
+        "Each case also names its evidence file.",
+        "The builder builds the whole ticket, with the dev tests (\"Definitions\") in the diff.",
         "(the tester's exploratory minutes counted in)",
         // a user-blocking finding is not left open
         "**blocker** (a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference; a criterion fails)",
@@ -2759,8 +2759,11 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
     for rule in [
         "as a QA engineer who has never seen the code",
         "The builder's unit tests and edge checks are the dev layer and not yours",
-        "the goal as the user states it",
+        "its kind (API, CLI, UI, data, journey or neighbour), the charter it belongs to, the goal as the user states it",
         "one clause \"Usability: <question>\"",
+        "Say who can run each case",
+        "Mark a case `P0` when other cases need it before they can start",
+        "Mark a case `severe` when its failure would lose or overwrite data",
         "never against a constant in the code",
         "one case per journey, one per test kind the charter marks applicable, one per named risk",
     ] {
@@ -2897,7 +2900,7 @@ fn the_self_test_runs_p0_first_and_not_every_case() {
     assert!(!ship.contains("runs each acceptance case once on its main path"));
     for rule in [
         "Then read every case, run or not, against what was built: a case whose steps or names the build changed",
-        "the marks `P0` and `severe` where they apply",
+        "says when it gets the marks `P0` and `severe`",
         "carries its cases, the list of affected areas (`testing.md`)",
         "the scripts of its areas included, and pushes",
         "Move the ticket to in progress.",
