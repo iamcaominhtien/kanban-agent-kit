@@ -2993,15 +2993,23 @@ fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fai
         "A project without scripts starts with its main journeys.",
         "In a story each child records its own flows, and the story's own run only those that cross children.",
         "**No `docs/testing.md`, or no E2E tool:** write no script and install nothing.",
-        "propose a tool under \"For your review\", and go on with step 8",
+        "propose what is missing under \"For your review\", and go on with step 8",
         "a folder outside the repository",
         "Nothing else in the project changes.",
-        "every flow of a story's child: list the row's text instead",
+        "Brief: \"Record these flows\", their cases and proofs, the content hash with its command, the merge-base commit, the minutes, and a folder outside the repository.",
+        "Copy each script you keep into the project's E2E folder, run it once there",
+        "for every flow of a story's child, list the row's text in the report instead; the story's own run writes its children's rows",
+        "Past the minute limit, skip it and say so.",
         "only when the report shows 3 passes in a row and a fail when it should fail",
         "one time in ten still passes three runs about 73% of the time",
-        "watch its results in CI",
+        "watch its results in CI; when CI does not run the E2E scripts, say so",
+        "Do not copy it while the cause is unknown, whatever its later runs show.",
+        "the corrected script starts again at 3 passes",
+        "One that fails after you copied it, there or in CI, comes out of the project and the map; do not re-run it until it is green.",
+        "**A finding made here,** also a flow that fails every time, follows step 7 as after a clean round when it is severe or a blocker",
+        "which compares each expected result with its case",
         "**A script that sometimes passes and sometimes fails is a finding** with its rate (failures of runs)",
-        "Drop it only when the cause is known and is the script's.",
+        "Drop the finding only when the cause is known and is the script's",
         "They touch no case and start no round: the clean round and earlier reviews still count.",
         "the builder may change how a script finds an element, never its expected result: a changed one goes to the writer, as step 2 says for a case",
     ] {
@@ -3012,6 +3020,10 @@ fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fai
     for rule in [
         "read it before step 2 and at step 8",
         "one that turns passed flows into scripts at step 8 is not a round",
+        // what a tightening of the text must not widen or weaken
+        "While a round runs, do what changes no project file",
+        "in a sandbox that cannot touch real data",
+        "If the builder tried and cannot make it runnable",
     ] {
         assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
     }
@@ -3025,16 +3037,22 @@ fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fai
         &ex,
         &[
             "**Record these flows.** Only when your brief says so",
+            "record no run on a case; the report per flow is the record",
             "You still change nothing in the project",
+            "one existing script, if there is one. Without `docs/testing.md`, or when the tool is missing",
             "write no script, install nothing and report it",
             "in the folder outside the repository that your brief names",
             "from the flow's case, never from what the product prints",
             "add `@smoke` only when the flow fits the map's definition of that set",
             "Use a sandbox of its own, wait for a condition and never for a fixed time, and put no real data and no secret in it.",
             "Run the finished script 3 times",
+            "All 3 must pass. When it fails every time, do the flow by hand: if the product fails too, report a finding with its severity",
             "put a wrong expected result in on purpose, or run it on a copy of the code from before the change",
-            "run it 10 times in all and report a finding with the rate",
+            "It must fail at the check of the expected result, not earlier. Undo that edit.",
+            "run it 10 times in all (the runs so far count), skip step 4 and report a finding with the rate",
+            "do not hide it with a retry, a longer wait or a looser check",
             "Only when you can show that the cause is in the script",
+            "`finding`: the product fails, or the cause of a failure is unknown.",
         ],
     );
 }
