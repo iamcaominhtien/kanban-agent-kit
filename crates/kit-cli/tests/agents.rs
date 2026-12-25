@@ -1784,6 +1784,75 @@ fn kk_breakdown_asks_in_detail_when_the_ticket_is_not_ready() {
     assert!(ready.contains("never create a piece twice"), "{ready}");
 }
 
+/// The goal is agreed before the plan, in the one batch of questions or at the top of the plan,
+/// and never in a round of its own. `plan.md` holds the rule; `kk-breakdown` points to it.
+#[test]
+fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
+    let sb = sb();
+    let plan = sb.read(&skill_file(&sb, "kk-ship").with_file_name("plan.md"));
+    let before = section(&plan, "## Before writing it");
+    for rule in [
+        // six things, looked up before anything is asked
+        "Find six things: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.",
+        "Ask only what is still missing and would change the result, each with the default you would take; a detail that leaves the goal as it is goes under \"Check these first\" instead.",
+        "**State the goal** in 3 to 5 lines: for whom, what done means, what is not touched, how it is checked.",
+        "**Send one batch: the goal on top, the questions under it.**",
+        "always ask one more: \"what would make you reject this even if every criterion passes?\", with your best guess as its default.",
+        "write it in section 3 with its check, also when it comes with the go",
+        "One \"ok\" agrees the goal and every default.",
+        "End the turn there and write no plan before the answer; a stop hook or a rule about finishing work is not an answer.",
+        "ask again only if an answer opens a question that changes the result",
+        "Never send the goal in a round of its own, nor the questions one at a time.",
+        // nothing to ask: no stop is added
+        "**When at most that last question is left,** send no batch: write the plan, with that question under \"Check these first\", so the go answers it too.",
+        // an idea nobody can picture yet is not a batch of questions
+        "**A raw idea goes to `kk-idea`,** not into a batch: the user cannot picture the result, or you cannot write \"what done means\" even as a default.",
+        "A vague request whose default the code shows is not raw.",
+        "Start that skill, say so above its brief, and write no plan. When the user has picked a direction, go back to item 1; that skill's rules end there.",
+        "**What the user specified is taken as given:**",
+    ] {
+        assert!(before.contains(rule), "plan.md lacks: {rule}");
+    }
+    let pos = |s: &str| before.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    assert!(pos("**Look it up.**") < pos("**A raw idea"));
+    assert!(pos("**A raw idea") < pos("**State the goal**"));
+    assert!(pos("**State the goal**") < pos("**Send one batch"));
+    let itself = section(&plan, "## The plan itself");
+    for rule in [
+        "The goal opens the plan, above the sections.",
+        "paste the goal, \"Check these first\" and the plan's path in chat",
+        "The go approves the plan: goal, criteria,",
+        // the one sentence that keeps a run inside what the user allowed
+        "Anything not listed is not allowed.",
+    ] {
+        assert!(itself.contains(rule), "plan.md lacks: {rule}");
+    }
+
+    let t = sb.read(&skill_file(&sb, "kk-breakdown"));
+    let ready = section(&t, "## 1. Check that the ticket is ready");
+    assert!(
+        ready.contains(
+            "follow items 1 to 5 of \"Before writing it\" in `kk-ship`'s `plan.md` (read them now; item 2 hands a raw idea to `kk-idea`)"
+        ),
+        "{ready}"
+    );
+    assert!(
+        ready.contains("List the gaps before you send the batch."),
+        "{ready}"
+    );
+    assert!(ready.contains("all in that batch"), "{ready}");
+    assert!(
+        t.contains("(asked in the batch of step 1; with no batch, ask it with the open questions)"),
+        "{t}"
+    );
+    assert!(
+        section(&t, "## 5. Write the plan").contains("**The goal** of step 1 opens it."),
+        "{t}"
+    );
+    // one place holds the rule
+    assert!(!t.contains("in 3 to 5 lines"), "{t}");
+}
+
 #[test]
 fn kk_breakdown_picks_a_story_only_for_more_than_one_pull_request() {
     let t = breakdown_text(&sb());
@@ -2821,10 +2890,31 @@ fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
     for rule in [
         "**How a user will try it:**",
         "the edge cases above are the builder's tests",
-        "one exploratory charter",
-        "what only a person can judge",
+        "the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now)",
     ] {
         assert!(w.contains(rule), "step 4 lacks: {rule}");
+    }
+    // the charter is written once, in the section that step 4 names, with every part of it
+    let home = sb();
+    let ship_plan = home.read(&skill_file(&home, "kk-ship").with_file_name("plan.md"));
+    let charter = ship_plan
+        .lines()
+        .find(|l| l.starts_with("6. **Tests,**"))
+        .unwrap();
+    for part in [
+        "**user charter** per piece",
+        "who uses it and what they want done",
+        "one to three journeys in their words, from the starting state to done, including a first run",
+        "the real surface and how to reach it in a sandbox",
+        "the three to five ways this piece could leave that user stuck, misled or losing work",
+        "the existing features it could break",
+        "the test kinds that apply",
+        "each other kind with \"n/a: reason\"",
+        "one exploratory charter",
+        "what only a person can judge",
+        "the reference it must match",
+    ] {
+        assert!(charter.contains(part), "section 6 lacks: {part}");
     }
     let review = section(&t, "## 6. Have it reviewed before the user sees it");
     assert!(review.contains("**User view:**"), "{review}");
