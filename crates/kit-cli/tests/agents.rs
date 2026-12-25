@@ -47,6 +47,40 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/skills").join(n).join("SKILL.md")
 }
 
+/// The files of one skill as the bundle lists them, `SKILL.md` first.
+fn skill_files(n: &str) -> Vec<String> {
+    let b: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    let files: Vec<String> = b["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["dest"] == "skills")
+        .filter_map(|f| f["path"].as_str().unwrap().strip_prefix(&format!("{n}/")))
+        .map(String::from)
+        .collect();
+    assert_eq!(files[0], "SKILL.md", "{n}: {files:?}");
+    files
+}
+
+/// The whole text of a skill: every installed file of its folder, one after the other.
+fn skill_text(sb: &Sb, n: &str) -> String {
+    let dir = skill_file(sb, n).with_file_name("");
+    let mut files = skill_files(n);
+    assert_eq!(
+        fs::read_dir(&dir).unwrap().count(),
+        files.len(),
+        "{n}: the folder holds a file the bundle does not list"
+    );
+    // no-board.md last, so a position in the text is the one in the skill's own files
+    files.sort_by_key(|f| f == "no-board.md");
+    files
+        .iter()
+        .map(|f| sb.read(&dir.join(f)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 const SKILLS: [&str; 7] = [
     "kk-no-slop",
     "kk-delegate",
@@ -878,7 +912,7 @@ fn the_delegate_skill_carries_the_model_and_effort_table_and_the_approval_rule()
 #[test]
 fn the_ship_skill_requires_the_last_review_after_the_last_change() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for lead in [
         "**The last review comes after the last change to the code.**",
         "**Before moving the ticket to review,**",
@@ -904,7 +938,7 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
 fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     // KAK-18: a kk-ship run on KAK-12 spent 194 minutes in an unbounded tester loop
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         "**One loop for the whole ticket.**",
         "There is no check gate between parts",
@@ -948,7 +982,7 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
     // KAK-41: the tester found about 7 residual defects per ticket, none severe; the advisor
     // found the severe ones, so fast mode drops the tester and keeps the advisor
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     assert!(
         t.contains("### Fast mode")
             && t.contains("never choose it yourself")
@@ -1017,7 +1051,7 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
 fn the_ship_skill_cuts_the_time_after_the_build() {
     // KAK-41: eight kk-ship runs spent a median 71 min on checks after the build
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     // F: the draft pull request opens after the self-test, so CI runs during the review
     assert!(
         t.contains("**Open the draft pull request now,**")
@@ -1137,7 +1171,7 @@ fn a_screen_is_judged_by_looking_at_its_screenshot() {
             && wr.contains("Vietnamese and CJK text"),
         "{wr}"
     );
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     assert!(
         t.contains("A screen is judged by looking.")
             && t.contains("the tester opens both images and looks at them"),
@@ -1171,7 +1205,8 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0) and no-board.md (2.12.0) are the only other additions
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0), no-board.md (2.12.0)
+    // and the eight files kk-ship and kk-breakdown were split into (2.15.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1189,7 +1224,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 14, "{files:?}");
+    assert_eq!(files.len(), 22, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -1660,7 +1695,7 @@ fn the_kk_advisor_skill_names_only_agents_and_skills_the_kit_installs() {
 // ---- kk-breakdown: break a ready ticket into pieces, then ship (KAK-21) ----
 
 fn breakdown_text(sb: &Sb) -> String {
-    sb.read(&skill_file(sb, "kk-breakdown"))
+    skill_text(sb, "kk-breakdown")
 }
 
 #[test]
@@ -1685,7 +1720,7 @@ fn kk_breakdown_ships_in_lean_agents_from_2_4_0_and_the_bundle_lists_it() {
     // installed, with the same bytes as the source file
     let sb = sb();
     assert_eq!(
-        breakdown_text(&sb),
+        sb.read(&skill_file(&sb, "kk-breakdown")),
         include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/SKILL.md")
     );
 }
@@ -1959,7 +1994,7 @@ fn kk_breakdown_uses_only_kb_commands_and_flags_the_board_skill_documents() {
 #[test]
 fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     for rule in [
         "never tells the advisor or a tester to skip a finding or to stop reporting it",
         "stays open until a later run confirms the fix",
@@ -1992,7 +2027,7 @@ fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
 #[test]
 fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     for rule in [
         "### Deciding without the user",
         "**Cheap to undo and inside the scope: decide.**",
@@ -2046,7 +2081,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
 #[test]
 fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     let at = |s: &str| ship.find(s).unwrap_or_else(|| panic!("missing {s}"));
     let (all, story, main, end) = (
         at("The gates for every merge:"),
@@ -2079,7 +2114,7 @@ fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
 #[test]
 fn a_test_round_reports_everything_and_the_rounds_are_counted() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     for rule in [
         "**Report everything at once.**",
         "Change no file of the project while a round runs",
@@ -2128,8 +2163,7 @@ fn a_test_round_reports_everything_and_the_rounds_are_counted() {
 #[test]
 fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
-    let ship_lower = ship.to_lowercase();
+    let ship = skill_text(&sb, "kk-ship");
     // kk-ship itself has no Phase-1 skip escape hatch; it always presents the plan for approval
     for forbidden in [
         "kk-breakdown",
@@ -2142,10 +2176,17 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "phase 1 is skipped",
         "phase 1 was skipped",
     ] {
-        assert!(
-            !ship_lower.contains(forbidden),
-            "kk-ship must not contain {forbidden:?}"
-        );
+        for f in skill_files("kk-ship") {
+            // no-board.md serves both skills, so it names the other one; it skips nothing either
+            if f == "no-board.md" && forbidden.ends_with("breakdown") {
+                continue;
+            }
+            let t = sb.read(&skill_file(&sb, "kk-ship").with_file_name(&f));
+            assert!(
+                !t.to_lowercase().contains(forbidden),
+                "kk-ship/{f} must not contain {forbidden:?}"
+            );
+        }
     }
     // positive Phase 1 approval gate, including guard against finish-rule / stop hooks
     for gate in [
@@ -2213,7 +2254,7 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     }
     let manual = line_matching("With no `claude` command either");
     assert!(
-        manual.contains("the filled-in brief above") && manual.contains("skips Phase 1"),
+        manual.contains("the filled-in brief in `story.md`") && manual.contains("skips Phase 1"),
         "{manual}"
     );
     let resume = line_matching("**A child already in progress**");
@@ -2250,6 +2291,161 @@ fn kk_breakdown_description_says_when_to_use_it_and_when_not() {
     assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
 }
 
+// ---- the skills are split into files read on demand ----
+
+/// The `name.md` files a text points at: whole code spans, so a path or a sample name is not one.
+fn pointers(t: &str) -> std::collections::BTreeSet<String> {
+    t.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|s| s.strip_prefix("kk-ship/").unwrap_or(s))
+        .filter(|s| {
+            s.strip_suffix(".md").is_some_and(|n| {
+                !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+            })
+        })
+        .map(String::from)
+        .collect()
+}
+
+/// A file nothing points at is never read, and a pointer to a file that is not installed sends the
+/// agent nowhere: every file is reached from its skill's `SKILL.md`, every pointer ends at a file.
+#[test]
+fn every_file_of_the_split_skills_is_pointed_to_and_every_pointer_has_its_file() {
+    let sb = sb();
+    let ship = skill_files("kk-ship");
+    // files of another skill, or that a run writes itself
+    let elsewhere = ["diagram-guide.md", "cases.md"];
+    for skill in ["kk-ship", "kk-breakdown"] {
+        let files = skill_files(skill);
+        let read = |f: &str| sb.read(&skill_file(&sb, skill).with_file_name(f));
+        let mut reached = std::collections::BTreeSet::from(["SKILL.md".to_string()]);
+        let mut todo = vec!["SKILL.md".to_string()];
+        while let Some(f) = todo.pop() {
+            for p in pointers(&read(&f)) {
+                if files.contains(&p) && reached.insert(p.clone()) {
+                    todo.push(p);
+                }
+            }
+        }
+        for f in &files {
+            assert!(reached.contains(f), "nothing in {skill} points to {f}");
+            for line in read(f).lines() {
+                for p in pointers(line) {
+                    if files.contains(&p) || elsewhere.contains(&p.as_str()) {
+                        continue;
+                    }
+                    // the other skill's file: it exists there, and the line says whose it is
+                    let other = if skill == "kk-ship" {
+                        skill_files("kk-breakdown")
+                    } else {
+                        ship.clone()
+                    };
+                    assert!(
+                        other.contains(&p),
+                        "{skill}/{f} points to {p}: no such file"
+                    );
+                    let name = if skill == "kk-ship" {
+                        "kk-breakdown"
+                    } else {
+                        "kk-ship"
+                    };
+                    let at = line.find(&format!("{p}`")).unwrap();
+                    let from = line[..at]
+                        .char_indices()
+                        .rev()
+                        .nth(250)
+                        .map_or(0, |(i, _)| i);
+                    assert!(
+                        line[from..at].contains(name)
+                            || line[at..].starts_with(&format!("{p}` in the `{name}`")),
+                        "{skill}/{f}: whose file is {p}? {line}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A step of the other skill is named with its file: the reader may not have that file open.
+#[test]
+fn a_step_of_the_other_skill_names_its_file() {
+    let sb = sb();
+    let mut seen = 0;
+    for f in skill_files("kk-breakdown") {
+        let t = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name(&f));
+        for s in t.split(". ") {
+            for step in ["step 9", "step 11", "step 12"] {
+                if s.contains("`kk-ship`") && s.contains(step) {
+                    seen += 1;
+                    assert!(s.contains("`finish.md`"), "{f}: {s}");
+                }
+            }
+        }
+        assert!(
+            !t.contains("`kk-ship` section"),
+            "{f} names a section without its file"
+        );
+    }
+    assert!(seen >= 6, "found {seen} steps of kk-ship");
+    let nb = sb.read(&no_board_file(&sb));
+    assert!(!nb.contains("`kk-breakdown` step"), "{nb}");
+}
+
+/// What makes the split safe: the plan is always read, nothing is merged or reported before
+/// `finish.md`, a compaction loses no file, and a cloud child gets every file.
+#[test]
+fn the_split_skills_say_when_each_file_must_be_read() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "**Read `plan.md` beside this file now, and follow it.**",
+        "Read it every time, also for a small ticket or a clear request.",
+        "**Steps 8 to 12 are in `finish.md` beside this file:**",
+        "never mark a pull request ready, merge, move the ticket to review or write a report or a `KK-REPORT` line before you have read it, also when the run ends early or is blocked",
+        "Read `fast-mode.md` beside this file when the user asks for it",
+        "before you write the goal or start any agent",
+        "In fast mode there is no case writer (`fast-mode.md`)",
+        "read step 11 in `finish.md` before you count such a failure",
+    ] {
+        assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
+    }
+    let again = ship
+        .lines()
+        .find(|l| l.contains("**After a compaction or a restart,**"))
+        .unwrap();
+    for f in skill_files("kk-ship").iter().filter(|f| *f != "SKILL.md") {
+        assert!(again.contains(&format!("`{f}`")), "{again} lacks {f}");
+    }
+    // and the first lines say so too: a compaction may keep only the start of the file
+    let top = &ship[..ship.find("## Phase 1").unwrap()];
+    for f in skill_files("kk-ship").iter().filter(|f| *f != "SKILL.md") {
+        assert!(top.contains(&format!("`{f}`")), "{top} lacks {f}");
+    }
+    assert!(top.contains("read this whole file again first"), "{top}");
+    // what every run needs stays where every run reads it
+    for def in [
+        "**Dev tests** (the builder's):",
+        "**Test kinds,**",
+        "**What CI covers:**",
+        "**Roles and budget.**",
+        "a folder or file that is unreadable or read-only",
+    ] {
+        assert!(ship.contains(def), "kk-ship/SKILL.md lacks: {def}");
+    }
+    let dir = skill_file(&sb, "kk-breakdown");
+    let split = sb.read(&dir);
+    assert!(
+        split.contains("while a story runs, read again this file, the plan page, the story's work log, `story.md`, the run file it names, `watch.md`, and `kk-ship`'s `no-board.md` when there is no board."),
+        "{split}"
+    );
+    let cloud = sb.read(&dir.with_file_name("run-cloud.md"));
+    assert!(
+        cloud.contains("every file of each skill's folder and not only its `SKILL.md`"),
+        "{cloud}"
+    );
+}
+
 // ---- no board: GitHub holds the tickets, cases, runs and evidence ----
 
 fn no_board_file(sb: &Sb) -> std::path::PathBuf {
@@ -2271,7 +2467,7 @@ fn no_board_md_is_installed_beside_kk_ship_and_removed_with_the_bundle() {
 #[test]
 fn both_skills_read_no_board_md_only_when_there_is_no_board() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     let split = breakdown_text(&sb);
     for t in [&ship, &split] {
         assert!(t.contains("`no-board.md`"), "no pointer");
@@ -2432,7 +2628,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
 #[test]
 fn kk_ship_starts_the_case_writer_before_the_first_edit_and_logs_when() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         "- **First action:** start the case writer (loop step 1), then build.",
         "The first thing the run does, before it edits any file or runs any build command, is start `kk-tester-writer` in the background with the plan.",
@@ -2450,7 +2646,7 @@ fn kk_ship_starts_the_case_writer_before_the_first_edit_and_logs_when() {
 #[test]
 fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         // two layers: the code's tests are the builder's, the tester's cases come from the user
         "6. **Tests,** in two layers. **Dev tests** are the builder's, written against the code",
@@ -2524,7 +2720,7 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
 #[test]
 fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         // CI
         "Arm a watcher on the pull request's final head before anything else",
@@ -2752,13 +2948,13 @@ fn the_cloud_watcher_in_kk_breakdown_ends_on_a_report_a_merge_or_a_stall() {
         return;
     }
     let t = breakdown_text(&sb());
-    let first = "    repo=OWNER/REPO; key=CHILD_LOWER; since=0; idle=3600; limit=LIMIT_SECONDS";
+    let first = "  repo=OWNER/REPO; key=CHILD_LOWER; since=0; idle=3600; limit=LIMIT_SECONDS";
     let start = t.find(first).expect("the watcher block");
     let block = &t[start..];
-    let block = &block[..block.find("\n    ```").expect("end of the block")];
+    let block = &block[..block.find("\n  ```").expect("end of the block")];
     let script: String = block
         .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
+        .map(|l| l.strip_prefix("  ").unwrap_or(l))
         .collect::<Vec<_>>()
         .join("\n");
     let dir = tempfile::tempdir().unwrap();
@@ -2940,12 +3136,12 @@ fn the_watcher_with_the_no_board_changes_sees_the_child_and_no_one_else() {
             .to_string()
     };
     let block = &t[t
-        .find("    repo=OWNER/REPO; key=")
+        .find("  repo=OWNER/REPO; key=")
         .expect("the watcher block")..];
-    let block = &block[..block.find("\n    ```").expect("end of the block")];
+    let block = &block[..block.find("\n  ```").expect("end of the block")];
     let script: String = block
         .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
+        .map(|l| l.strip_prefix("  ").unwrap_or(l))
         .collect::<Vec<_>>()
         .join("\n");
     let old_select = "select(.title | test(\\\"\\\\\\\\($key\\\\\\\\)\\\"; \\\"i\\\"))";
@@ -3044,13 +3240,13 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
     ] {
         assert!(t.contains(rule), "the footer step lacks: {rule}");
     }
-    let first = "    repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)";
+    let first = "  repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)";
     let start = t.find(first).expect("the footer block");
     let block = &t[start..];
-    let block = &block[..block.find("\n    ```").expect("end of the block")];
+    let block = &block[..block.find("\n  ```").expect("end of the block")];
     let script: String = block
         .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
+        .map(|l| l.strip_prefix("  ").unwrap_or(l))
         .collect::<Vec<_>>()
         .join("\n");
     let dir = tempfile::tempdir().unwrap();

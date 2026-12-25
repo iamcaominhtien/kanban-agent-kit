@@ -41,6 +41,18 @@
     },
     {
       "dest": "skills",
+      "path": "kk-ship/plan.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-ship/fast-mode.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-ship/finish.md"
+    },
+    {
+      "dest": "skills",
       "path": "kk-ship/no-board.md"
     },
     {
@@ -50,6 +62,26 @@
     {
       "dest": "skills",
       "path": "kk-breakdown/SKILL.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/story.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/run-desktop.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/run-terminal.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/run-cloud.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/watch.md"
     },
     {
       "dest": "skills",
