@@ -5,7 +5,7 @@ license: MIT
 ---
 # Break a ticket down and ship it
 
-The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: `kk-ship` does, only when the user says so. The user decides once, in step 7; after "Create and ship" the run needs no further click. What a session that builds a piece cannot settle comes to this conversation; the user reviews once, at the end.
+The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: `kk-ship` does, only when the user says so. The user decides once, in step 7; after "Create and ship" the run needs no click. What a session that builds a piece cannot settle comes to this conversation; the user reviews once, at the end.
 
 Use the board's `kb` commands (`kanban-ticket` skill). If that skill is not installed or the board does not answer, read `no-board.md` in the `kk-ship` skill's folder and follow it wherever this skill says `kb`, "the board" or "Docs page" (tickets become GitHub issues or one plan file; the steps stay the same). Talk to the user in their language; tickets follow the project's rules.
 
@@ -74,7 +74,7 @@ The bar: someone who has seen neither this conversation nor the code can build t
 Add a picture where words are hard to follow, beside the words, never instead of them. Pictures live on the plan's Docs page, in a section named after the piece.
 
 - **A diagram** for a flow, an order, branches, states or more than three parts that talk to each other. Read the `kanban-ticket` skill's `diagram-guide.md` first; draw it as a `.drawio` file next to the draft.
-- **A screenshot** for anything the user sees on a screen: the current screen, marked where it changes. For a screen that does not exist yet, a text sketch is enough.
+- **A screenshot** for anything the user sees on a screen: the current screen, marked where it changes. For a screen that does not exist yet, sketch it in text.
 - **A sample data file** for input, output or a config, next to the draft.
 - **A longer text** (a design, a reference, a decision) goes in the piece's section of the plan page.
 

@@ -4,7 +4,7 @@ description: "Take a ticket from request to shipped: plan with the user, then on
 ---
 # Shipping a ticket
 
-Phase 1 is a conversation and builds nothing; it ends when the user approves the plan. Phase 2 is one loop for the whole ticket, within the approved budget: it decides by itself ("Deciding without the user") and the user reviews once, at the end. Talk to the user in their language; tickets, code and commits follow the project's rules. Open no new ticket unless asked. Do yourself what you can look up or run. Give each option of a real choice with its cost.
+Phase 1 is a conversation and builds nothing; it ends when the user approves the plan. Phase 2 is one loop for the whole ticket, within the approved budget: it decides by itself ("Deciding without the user") and the user reviews once, at the end. Talk to the user in their language; tickets, code and commits follow the project's rules. Open no new ticket unless asked. Do yourself what you can look up or run. Give each option of a choice with its cost.
 
 **The files beside this one:** `plan.md` is Phase 1. `fast-mode.md` is for a run with fewer checks: read it before you write the plan. `testing.md` is for the self-test, the affected areas, a project's Triage lines and turning passed flows into scripts: read it before step 2 and at step 8. `finish.md` holds steps 8 to 12: never mark a pull request ready, merge, move the ticket to review or write a report or a `KK-REPORT` line before you have read it, also when the run ends early or is blocked. `no-board.md` is for when there is no board: read it before you show the plan. After a compaction, read this whole file again first; "After a compaction or a restart" names the others.
 
@@ -62,7 +62,7 @@ Only when the user asks for fewer checks ("ship it fast"); never choose it yours
 - **Report everything at once.** A round and a review say all they can find, minor and uncertain findings too; the agents' own files say how, and no brief narrows it. A finding first seen after round 1 says whether a fix caused it or an earlier round missed it, and the report counts both.
 - **Related tests only.** Apart from tester round 1 and step 6's shared-part rule, do not run the whole case set again, nor the project's whole test suite on this machine (except step 10's suites that CI does not cover and the one case in the last sub-bullet below): CI runs that. Pick by what changed since the last green run:
   - only text that no test reads (CHANGELOG, README, docs, PR text, comments, a version bump by the project's release tool): only the check that reads that file, if any;
-  - code: the tests of the files changed (`pytest path/to/test_x.py`), plus the checks the project names for that folder;
+  - code: the tests of the files changed, plus the checks the project names for that folder;
   - nothing (same content hash): do not run again; quote the earlier result and its hash;
   - a criterion that names the project's whole suite (for example `cargo test --workspace`) is met by the green CI run on the final head, quoted in the evidence; with no such run, by one local run after the last change.
 - **Severity.** The tester's severity stands. The builder may raise it, never lower it. Only a line of the project's Triage takes a finding out of the count (`testing.md`). A severe or blocker finding from any run stays open until a later run confirms the fix. A brief never tells the advisor or a tester to skip a finding or to stop reporting it. The report gives both views of a disagreement. The scale: **severe** (loses or overwrites data, writes outside the agreed paths, leaks a secret, spends money unasked); **blocker** (a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference; a criterion fails); **major** (it works, but a user is misled or stuck: an unhelpful error, a missing state, one element off its reference); **minor** (polish).
@@ -85,16 +85,16 @@ Only when the user asks for fewer checks ("ship it fast"); never choose it yours
 - A case no agent can run gets no run at all (it is not a fail), but only when the case says only a person can run it, or a tool it needs is absent and the command's error is in its notes; slow or hard is never a reason. Its notes say "cannot check because X (the command and its error); who can: Y". If the builder tried and cannot make it runnable, the case is exempt from the last-run check in "Proving the final state was reviewed" (`finish.md`) and the final report lists it as unverified, with who can check it.
 - **A screen is judged by looking.** For anything a person sees, whoever runs the case, builder or tester, takes the screenshot, opens the image and describes it clause by clause, next to the reference; a dump of text, a layout assertion or a unit test never replaces it, and a proof without a named screenshot file is incomplete. The advisor's brief for a UI diff asks it to open the screenshots too, and to say for each screen whether it matches its reference and whether a first-time user would understand it.
 - At least one end-to-end run uses the real tool or app, in a sandbox that cannot touch real data. A case is never passed by reading code. Evidence is a file the user can open (command output, a screenshot of the real screen, a video for a flow), saved outside any hidden (dot) folder; if it cannot be attached, say so in the proof and paste the decisive lines.
-- One work-log entry per step: what was run and printed, what failed and why, what fixed it, your own mistakes too.
+- One work-log entry per step: what was run and printed, what failed and why, what fixed it, your mistakes too.
 - **No board** (no `kanban-ticket` skill, or `kb` does not answer): `no-board.md` beside this file says where cases, runs, evidence and the log go. Read it before the first record.
-- Plans and write-ups go on Docs pages (with no board, as `no-board.md` says), not in local files. One comment per group of results, with all its files.
+- Plans and write-ups go on Docs pages (with no board, as `no-board.md` says), not in local files. One comment per group of results, with its files.
 - When the goal says where the report goes, keep one line `KK-STATUS: <step> <UTC time>` there and refresh it at the start of each step of the loop, after each CI result and at least every 30 minutes inside a long step.
 
 ### Deciding without the user
 
 Nobody answers between the plan's approval and the final review.
 
-- **Cheap to undo and inside the scope: decide.** A colour, a label, a layout, a default, which of two readings of a design: take the one you would recommend (the reference first, then what the product already does), also when the user will see the difference. Log it and put it under "For your review" with the alternative and how to change it.
+- **Cheap to undo and inside the scope: decide.** A colour, a label, a layout, a default, which of two readings of a design: take the one you would recommend (the reference first, then what the product does), also when the user will see the difference. Log it and put it under "For your review" with the alternative and how to change it.
 - **Costly to undo, or it could lose data, spend beyond the plan or publish:** take the option that is easiest to undo and loses, spends and publishes nothing, and list it the same way.
 - **Something is stuck:** finish what does not depend on it first. Then, in a story, the coordinator (the session that started this one) decides (`KK-REPORT: blocked`, with your recommendation); without one, leave that part out and report it.
 - **Only the user can do it:** sign in, pay, approve a permission prompt, give a fact nobody can look up. Say it in one line and go on.
@@ -103,7 +103,7 @@ Nobody answers between the plan's approval and the final review.
 
 ### Stop rules
 
-These end one attempt or one part, not the run.
+These end one attempt or part, not the run.
 
 - Before each new attempt at the same failure, write what it tests that the last one did not. If nothing is new, write what was tried and what you think is wrong, and treat it as stuck (above).
 - Never change a criterion, its check or its expected result to make it pass. If a case's expected result looks wrong, at any step, send it to `kk-tester-writer` as step 2 says, once per case. A criterion or check that looks wrong stays as written: record why, with what was seen, and report the criterion as not passed.
