@@ -89,6 +89,10 @@
     },
     {
       "dest": "skills",
+      "path": "kk-breakdown/footer.md"
+    },
+    {
+      "dest": "skills",
       "path": "kk-advisor/SKILL.md"
     },
     {

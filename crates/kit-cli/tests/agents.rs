@@ -927,10 +927,6 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
             && t.contains("GIT_INDEX_FILE=\"$t\" git add -N ."),
         "{t}"
     );
-    assert!(
-        t.contains("moving the ticket to review is the request for that review"),
-        "{t}"
-    );
     assert!(t.contains("never review your own work in its place"), "{t}");
 }
 
@@ -949,7 +945,7 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
         "**Build, and write the cases at the same time.**",
         "it does not read the diff",
         "**Advisor review.**",
-        "it runs the plan's exploratory charter once, as the user of that charter, within its minutes",
+        "the plan's exploratory charter with its minutes. It keeps its driver for the later rounds; only this round explores.",
         "There is no fifth.",
         "Leave the ticket in progress when a criterion failed or was not reached.",
         "there is no other kind of re-run by a tester",
@@ -1068,9 +1064,14 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
     );
     // G: the tester may reuse the builder's binary only after a file-time check
     assert!(
-        t.contains("newer than every source file at the hash in its brief")
-            && t.contains("is built by the tester"),
+        t.contains("the path of the builder's binary if it may use that, the content hash with its command"),
         "{t}"
+    );
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(
+        ex.contains("newer than every source file at the hash in your brief")
+            && ex.contains("build your own for a case whose subject is the build itself"),
+        "{ex}"
     );
     // A: a whole-suite criterion is met by CI, in the plan and in the loop rules
     assert!(
@@ -1094,9 +1095,12 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
     assert!(
         t.contains(
             "Case budget: one case per journey, one per applicable test kind, one per named risk"
-        ) && t.contains("checks every exact number and name in an expected result"),
+        ),
         "{t}"
     );
+    assert!(sb
+        .read(&agent_file(&sb, "kk-tester-writer"))
+        .contains("exact number"));
     for phrase in [
         "push each fix batch to the draft",
         "if the plan allows commit, push and opening the pull request",
@@ -1176,7 +1180,12 @@ fn a_screen_is_judged_by_looking_at_its_screenshot() {
     let t = skill_text(&sb, "kk-ship");
     assert!(
         t.contains("A screen is judged by looking.")
-            && t.contains("the tester opens both images and looks at them"),
+            && t.contains(
+                "the brief also names each screen's screenshot command and reference image"
+            )
+            && sb
+                .read(&agent_file(&sb, "kk-tester-execute"))
+                .contains("without having opened both images is a fail of your own run"),
         "{t}"
     );
 }
@@ -1208,7 +1217,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
         "bundle.json does not list kk-idea/SKILL.md"
     );
     // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0), no-board.md (2.12.0)
-    // and the nine files kk-ship and kk-breakdown are split into (2.15.0) are the only other additions
+    // and the ten files kk-ship and kk-breakdown are split into (2.15.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1226,7 +1235,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 23, "{files:?}");
+    assert_eq!(files.len(), 24, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -2283,13 +2292,19 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "the open-findings rule",
         "**Fast mode**",
         "`Mode: fast`",
+        "which pieces it is not for: check each piece against it",
+    ] {
+        assert!(plan.contains(item), "the plan lacks {item}");
+    }
+    let fast = ship_file(&sb, "fast-mode.md");
+    for item in [
         "`~/.claude*`",
         "CI workflows",
         "`--json`",
         "terminal UI",
         "animation",
     ] {
-        assert!(plan.contains(item), "the plan lacks {item}");
+        assert!(fast.contains(item), "fast-mode.md lacks {item}");
     }
     let ship_sec = section(&t, "## 9. Ship, if the user chose it");
     for rule in [
@@ -2632,7 +2647,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // a child starts from an up-to-date base that holds its blockers
         "run `git fetch origin` and start it from the up-to-date story branch",
         // only a real dependency makes a child wait
-        "children run at the same time, also when they edit the same files",
+        "**Side by side:** sharing a file is no reason to wait",
         // the brief keeps merges with the user and logs the pull request
         "Never close tickets, force-push, approve your own pull request, or push to the main branch.",
         "Never merge into the main branch.",
@@ -2732,7 +2747,6 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
         "**exploratory** (always, round 1 only)",
         "Only a person can judge motion",
         // the cases carry the user's goal and a usability clause
-        "Its own file lists the parts of a case and says when it gets the marks `P0` and `severe`",
         "The builder builds the whole ticket, with the dev tests (\"Definitions\") in the diff.",
         "(the tester's minutes to explore and to record flows counted in)",
         // a user-blocking finding is not left open
@@ -2896,11 +2910,11 @@ fn the_self_test_runs_p0_first_and_not_every_case() {
     assert!(!ship.contains("runs each acceptance case once on its main path"));
     for rule in [
         "Then read every case, run or not, against what was built: a case whose steps or names the build changed",
-        "says when it gets the marks `P0` and `severe`",
+        "the writer writes the acceptance cases on the ticket from the approved plan",
         "carries its cases, the list of affected areas (`testing.md`)",
         "the scripts of its areas included, and pushes",
         "Move the ticket to in progress.",
-        "`testing.md` from step 1 to step 8",
+        "`testing.md` from step 1 on",
     ] {
         assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
     }
@@ -2996,8 +3010,7 @@ fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fai
         "for every flow of a story's child, list the row's text in the report instead; the story's own run writes its children's rows",
         "Past the minute limit, skip it and say so.",
         "only when the report shows 3 passes in a row and a fail when it should fail",
-        "one time in ten still passes three runs about 73% of the time",
-        "watch its results in CI; when CI does not run the E2E scripts, say so",
+        "Watch its results in CI; when CI does not run the E2E scripts, say so",
         "Do not copy it until the cause is known and fixed, whatever its later runs show.",
         "Once the script or the product is fixed, it starts again at 3 passes.",
         "One that fails after you copied it, there or in CI, comes out of the project and the map; do not re-run it until it is green.",
@@ -3052,6 +3065,40 @@ fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fai
     );
 }
 
+/// Rules that two files share say the same thing in both: a finding left for later holds no gate,
+/// a status line does not start checks without end, and each fact is written down before it is read.
+#[test]
+fn rules_split_over_two_files_agree() {
+    let sb = sb();
+    let finish = ship_file(&sb, "finish.md");
+    for rule in [
+        "one that a line of the project's Triage leaves for later (`testing.md`; never a severe finding, a failed criterion or a main journey)",
+        // a cloud session refuses `gh pr ready`, and a draft cannot be merged
+        "`gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`",
+        "git merge origin/BRANCH`, BRANCH being the one the pull request targets",
+        "Checks that only this report started are waited for once",
+    ] {
+        assert!(finish.contains(rule), "finish.md lacks: {rule}");
+    }
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(!ship.contains("after each CI result"), "{ship}");
+    let nb = sb.read(&no_board_file(&sb));
+    for rule in [
+        "save the plan there as soon as it is approved",
+        "write first, then arm the watcher",
+        "no \"started\" line in its log or the story's is to do",
+        "open issues only if the user picks that",
+    ] {
+        assert!(nb.contains(rule), "no-board.md lacks: {rule}");
+    }
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    assert!(
+        story.contains("any other open finding only goes on the story ticket"),
+        "{story}"
+    );
+    assert!(!story.contains("with a comment that says why"), "{story}");
+}
+
 /// A project's Triage lines decide what is sent back, but not for what must always block.
 #[test]
 fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_journey() {
@@ -3064,7 +3111,7 @@ fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_jour
         "**No line lowers a severe finding, a failed criterion or a main journey that cannot be finished.**",
         "Check that yourself before you leave a finding out",
         "`blocks` counts as a blocker",
-        "`later` and `not a bug` are not fixed, start no round and hold no gate, whatever their severity",
+        "`later` and `not a bug` are not fixed, start no round and hold no gate, also a blocker that the next paragraph does not protect",
         "A case that failed keeps its FAIL, so a merge into the main branch is then the user's",
         "**First use** (the file exists without Triage lines and no earlier run proposed any)",
         "**The user corrects those lines, or grades a finding differently in a review:**",
@@ -3106,7 +3153,7 @@ fn no_round_follows_a_clean_one_and_ready_comes_after_the_final_checks() {
             "otherwise it stays a draft, or goes back to one",
             "11. **Merge,**",
             "leave the pull request as step 10 left it",
-            "no severe or blocker finding this work caused is open, a clause that step 11 excepts apart",
+            "no severe or blocker finding this work caused is open, one that Triage leaves for later and a clause that step 11 excepts apart",
         ],
     );
     assert!(!t.contains("push, and mark the pull request ready"), "{t}");
@@ -3241,9 +3288,9 @@ fn only_a_named_thing_makes_a_child_wait_never_a_shared_file() {
     let dir = skill_file(&sb, "kk-breakdown");
     let story = sb.read(&dir.with_file_name("story.md"));
     for rule in [
-        "or when two change the same behaviour in different directions",
-        "at most three autonomous runs, and the lock in \"Slow real interfaces\" (`kk-ship`'s `SKILL.md`) queues the tests that drive a real interface, not the children",
-        "Every child has its own independent tester (fast mode apart), and the testers of one wave run side by side.",
+        "sharing a file is no reason to wait (step 3 of `SKILL.md` says what is)",
+        "the lock in \"Slow real interfaces\" (`kk-ship`'s `SKILL.md`) queues the tests that drive a real interface, not the children",
+        "Every child has its own independent tester (fast mode apart).",
     ] {
         assert!(story.contains(rule), "story.md lacks: {rule}");
     }
@@ -3374,7 +3421,7 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "Use `gh api` (REST) for pull requests, merges and checks; `gh pr` and GraphQL may be refused.",
         "This repository's `CLAUDE.md` wins over any default of this session",
         "add no \"Generated by\" footer yourself, and leave one that the platform adds. Push only the branch this session works on.",
-        "`claude/run-CHILD-in-lower-case` as its outcome branch (`outcome_branch`; without it the session works on the story branch itself, which is right only for the story's own run)",
+        "its outcome branch (`outcome_branch`), always named: `claude/run-CHILD-in-lower-case`, for the story's own run `story/KEY-slug`, for a fix `fix-CHILD`",
         "`KK-REPORT: blocked`",
         "Only a report after `SINCE` counts, and silence is measured from it",
         "(a model alias: `sonnet`, `opus`, `haiku`)",
@@ -4008,7 +4055,6 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
     }
     let t = breakdown_text(&sb());
     for rule in [
-        "**The platform's footer:**",
         "writing the description again does not stop it",
         "the `no-attribution` hook cannot help",
         "from this machine, whose `gh` does not pass through that proxy",
@@ -4020,10 +4066,10 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
     ] {
         assert!(t.contains(rule), "the footer step lacks: {rule}");
     }
-    let first = "  repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)";
+    let first = "repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)";
     let start = t.find(first).expect("the footer block");
     let block = &t[start..];
-    let block = &block[..block.find("\n  ```").expect("end of the block")];
+    let block = &block[..block.find("\n```").expect("end of the block")];
     let script: String = block
         .lines()
         .map(|l| l.strip_prefix("  ").unwrap_or(l))

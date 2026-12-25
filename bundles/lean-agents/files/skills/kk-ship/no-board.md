@@ -11,6 +11,8 @@ Look first: `gh api repos/OWNER/REPO --jq '{has_issues,visibility,push:.permissi
 - **GitHub** (the default) when the repository is on GitHub, has issues enabled, you may push to it and `gh api` answers.
 - **One plan file** where the user says, in every other case, or when the user picks it. Say why, unless the user picked it.
 
+When the ticket has a board key that this session cannot reach, say so at the approval question, keep that key in titles, and open issues only if the user picks that; a single ticket then uses the table row for a cloud child.
+
 At the approval question say which one you will use, and offer the plan file as the other choice. On "not yet", give the plan's path: a later yes naming it goes on from there. **Write nothing to GitHub before the user approves the plan.** That includes step 4's work-log line in `kk-breakdown`'s `SKILL.md`. On a public repository, say in the same message that anyone can read the issues, comments and pull request text, that an edited text stays in its edit history, and that a cloud session cannot delete an issue.
 
 Keep drafts, briefs and `cases.md` in one folder outside the repository and tell the user its path. It stands for the board folder, the `kb workspace` path and `WS` (in `kk-breakdown`'s `run-terminal.md`). Until the issues exist, the ticket has a short name, not a number.
@@ -33,7 +35,7 @@ Keep drafts, briefs and `cases.md` in one folder outside the repository and tell
 - **Create a branch only when it will be merged through a pull request.** A cloud session may not be able to delete one.
 - One task: the branch the session was given, else the project's usual one. A story: `story/gh-N-slug`, the children's pull requests going into it.
 - A single task's title follows the release rules, with `gh-N` as its scope. The description of a task or a child refers to its issue as `refs #N`, never with `Closes`, `Fixes` or `Resolves`: a merge would then close the ticket for the user.
-- **Status:** an open issue with no pull request and no "started" line in its log is to do; a "started" line or a draft pull request is in progress, and gets no second session; a ready one is in review; an issue the user closed is done.
+- **Status:** an open issue with no pull request and no "started" line in its log or the story's is to do; a "started" line or a draft pull request is in progress, and gets no second session; a ready one is in review; an issue the user closed is done.
 
 ## The record
 
@@ -46,7 +48,7 @@ A cloud machine's disk can be lost, so the record lives on GitHub. **Never put a
 | neither | a fold `Record` in the pull request description | a fold `Test cases` there | a fold `Plan` there |
 | a plan file | the plan file; a story's child: a file of its own beside it | with the record | the plan file |
 
-A fold is `<details><summary>NAME</summary>`, a blank line, the text, `</details>`; the folds stand last in the description, after the report, and no line in them starts with `KK-REPORT:`. Until the draft pull request is open, its record is a file beside `cases.md`. `KK-REPORT` and `KK-STATUS` go in the description itself whenever there is a pull request.
+A fold is `<details><summary>NAME</summary>`, a blank line, the text, `</details>`; the folds stand last in the description, after the report, and no line in them starts with `KK-REPORT:`. Until the draft pull request is open, the record, the case texts and the plan are files in the folder of `cases.md`; save the plan there as soon as it is approved. `KK-REPORT` and `KK-STATUS` go in the description itself whenever there is a pull request.
 
 **The record is the current state only.** Replace its lines in place, keep no history, and leave no line out ("none" is an answer): a session must be able to go on from the record alone. Its shape, as plain Markdown:
 
@@ -76,7 +78,7 @@ Chosen without the user: notes in alphabetical order (instead: by date; change i
 ```
 
 - **What the gates need goes in its line:** for "only wording" both hashes and what changed; for a red check, or a clause that failed before this work, the run or commit that shows it; for a finding the user accepted, where they said so; after a base update (step 11 in `finish.md`) its kind, both commits and the local check's result, while the CI line keeps the last green commit. A finding leaves the table when a later run confirmed its fix. What a rule logs on the story ticket goes here too: the coordinator copies it. In fast mode each edge check is a row too, and its proof names the failing run without the change. "The log" or "the work log" in a rule is this record; an entry with no line here stays in a file beside `cases.md`.
-- **When:** at step 1, when the cases are written, after the self-test, each advisor run, round and fix batch, a base update, an extension, step 10 and the merge, and before you end a turn that waits. A write to the description can restart the checks: make the last one before the last wait for CI.
+- **When:** at step 1, when the cases are written, after the self-test, each advisor run, round and fix batch, a base update, an extension, step 10 and the merge. Before you end a turn that waits for CI, write first, then arm the watcher. When a write to the description starts checks again, wait for them once and write nothing more unless one is red.
 - **Case texts:** the testers read and write a file `cases.md` outside the repository (give them its path) and post nothing. You copy it to its place above when it is written and after each round: each case whole, and under it the latest proof of the builder and of the tester, in the shape of "Keeping the record" in `SKILL.md`. The exploratory run stands last.
 - **Evidence:** the decisive lines go in the proof. Images and longer files go on one private artifact page per pull request; name the file in the proof and the page in the record. Without an artifact tool, send the files to the user and write `evidence not stored` in the proof. Never commit evidence to a branch.
 - Before posting, take out secrets, tokens and home-folder paths.
