@@ -1789,7 +1789,7 @@ fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
     for rule in [
         // six things, looked up before anything is asked
         "Find six things: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.",
-        "Ask only what is still missing and would change the result, each with the default you would take; a detail with a safe default goes under \"Check these first\" instead.",
+        "Ask only what is still missing and would change the result, each with the default you would take; a detail that leaves the goal as it is goes under \"Check these first\" instead.",
         "**State the goal** in 3 to 5 lines: for whom, what done means, what is not touched, how it is checked.",
         "**Send one batch: the goal on top, the questions under it.**",
         "always ask one more: \"what would make you reject this even if every criterion passes?\", with your best guess as its default.",
@@ -1803,7 +1803,7 @@ fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
         // an idea nobody can picture yet is not a batch of questions
         "**A raw idea goes to `kk-idea`,** not into a batch: the user cannot picture the result, or you cannot write \"what done means\" even as a default.",
         "A vague request whose default the code shows is not raw.",
-        "start that skill and write no plan. When the user has picked a direction, go back to item 1; that skill's rules end there.",
+        "Start that skill, say so above its brief, and write no plan. When the user has picked a direction, go back to item 1; that skill's rules end there.",
         "**What the user specified is taken as given:**",
     ] {
         assert!(before.contains(rule), "plan.md lacks: {rule}");
@@ -1815,7 +1815,7 @@ fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
     let itself = section(&plan, "## The plan itself");
     for rule in [
         "The goal opens the plan, above the sections.",
-        "paste the goal and \"Check these first\" in chat",
+        "paste the goal, \"Check these first\" and the plan's path in chat",
         "The go approves the plan: goal, criteria,",
         // the one sentence that keeps a run inside what the user allowed
         "Anything not listed is not allowed.",
