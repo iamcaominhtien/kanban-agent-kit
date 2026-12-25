@@ -3425,6 +3425,7 @@ fn the_coordinator_stays_awake_looks_at_every_child_and_tells_the_user() {
                 "one with `no pull request` is in the child's session",
                 "at its first `stalled`, also give the user its link",
                 "A lost login goes to the user",
+                "See that the check is armed (by its id:",
             ],
         ),
         (
