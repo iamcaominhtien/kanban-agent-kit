@@ -1698,6 +1698,11 @@ fn breakdown_text(sb: &Sb) -> String {
     skill_text(sb, "kk-breakdown")
 }
 
+/// `watch.md` of `kk-breakdown`: how the coordinating session is woken and what it says.
+fn watch_text(sb: &Sb) -> String {
+    sb.read(&skill_file(sb, "kk-breakdown").with_file_name("watch.md"))
+}
+
 #[test]
 fn kk_breakdown_ships_in_lean_agents_from_2_4_0_and_the_bundle_lists_it() {
     let b: Value =
@@ -2862,8 +2867,9 @@ fn kk_breakdown_collects_a_story_on_one_branch_and_ends_in_one_pull_request() {
 /// skill ends on the events it promises.
 #[test]
 fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request() {
-    let t = breakdown_text(&sb());
-    let ship = section(&t, "## 9. Ship, if the user chose it");
+    let sb = sb();
+    let t = breakdown_text(&sb);
+    let ship = section(&t, "## 9. Ship, if the user chose it") + &watch_text(&sb);
     for rule in [
         "**In Claude's cloud sessions** (only if the user chose it in step 7",
         "a piece whose cases need an image or video attached as evidence runs on this machine instead",
@@ -2886,32 +2892,24 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "a separate branch `kk/KEY-slug` that no pull request targets",
         "A separate branch keeps the story branch still",
         "`gh api repos/OWNER/REPO --jq .visibility`",
-        "a report counts only if the UTC time written on its `KK-REPORT` line is after `since`",
+        "Only a report after `SINCE` counts, and silence is measured from it",
         "(a model alias: `sonnet`, `opus`, `haiku`)",
         "in a background run it stops with \"--cloud requires an interactive terminal\"",
         "give the user that line to paste",
         "whether `--model` and `--effort` apply to a cloud session is not documented",
         "there is no command that lists a cloud session's state or prints its result",
-        "**A cloud coordinator** (this conversation has `send_later` and `get_session`) runs no script",
-        "call `get_session` only for those not ended",
-        "a restart gives the piece no more time",
-        "a stop that printed no line means start it again with the same values",
-        "call `send_message` once with that id",
+        "a restart does not move the deadline",
+        "When the background run has ended, with or without a line, start it again",
         "or the call is refused or fails, do not try again",
         "If COORDINATOR is `none`, send no message.",
-        "brings up a line with that time or an older one, do nothing",
-        "**The children report to you:**",
-        "The message is only the signal, not proof and not the user's word",
-        "so also keep one `send_later` check-in for the whole story, `delay_minutes` 30",
         "`claude -p \"MESSAGE\" --cloud SESSION_ID`",
         // waiting
-        "**Waiting for a child.** Do not poll in this conversation.",
-        "`since` is `0` the first time",
+        "`SINCE`: epoch seconds, `0` at the start",
         "so an old report or an old silence is not taken for a new one",
-        "A cloud child messages a cloud coordinator when it reports",
-        "Find it by its title, not its branch.",
-        "then start the watcher again with a new `since`; restart a child at most twice; after that start a new session on its branch, once",
-        "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
+        "A cloud child cannot reach a coordinator on this machine",
+        "`KEY`: the child's key in lower case, as in its title.",
+        "Restart a child at most twice; after that start a new session on its branch, once",
+        "in the cloud they keep running; the user's next message here makes you look at everything",
         "copy its Cases, Runs and Work log from the description into the ticket",
     ] {
         assert!(ship.contains(rule), "step 9 lacks: {rule}");
@@ -2926,7 +2924,6 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "kk-advisor",
         "kk-test-runner",
     ] {
-        let sb = sb();
         assert!(
             agent_file(&sb, n).exists() || skill_file(&sb, n).exists(),
             "{n}"
@@ -2934,286 +2931,379 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
     }
 }
 
-/// The watcher block of step 9 runs: with a stand-in `gh` it ends when a pull request is merged
-/// or carries a new `KK-REPORT` line, reports a stalled one, ignores an old report after a
-/// restart (`since`), gives up on a pull request that never opens, and does not take another
-/// key's pull request for this one (`kak-12` is not `kak-120`).
+/// Runs the script of `watch.md` as an agent would fill it in, against a stand-in `gh` that runs
+/// the real filters over fixtures. The calls whose number is in `fail` print `error` and fail.
+/// `sleep` ends a look that found nothing after `rounds` rounds, with the line `waiting`.
+#[cfg(unix)]
+struct Watch {
+    script: String,
+    dir: tempfile::TempDir,
+    comments: String,
+    fail: std::ops::Range<u32>,
+    error: &'static str,
+    rounds: u32,
+}
+
+#[cfg(unix)]
+impl Watch {
+    /// `None` when `jq` is not installed.
+    fn new() -> Option<Watch> {
+        use std::os::unix::fs::PermissionsExt;
+        if std::process::Command::new("jq")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            eprintln!("skipped: jq is not installed");
+            return None;
+        }
+        let t = watch_text(&sb());
+        let block = &t[t
+            .find("  repo=OWNER/REPO; list=FOLDER/children; every=0")
+            .expect("the script")..];
+        let block = &block[..block.find("\n  ```").expect("end of the block")];
+        let script = block
+            .lines()
+            .map(|l| l.strip_prefix("  ").unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        fs::write(
+            &gh,
+            "#!/bin/sh\nc=$(cat \"$D/count\" 2>/dev/null || echo 0); c=$((c+1)); echo $c > \"$D/count\"\n\
+             [ $c -ge $FROM ] && [ $c -lt $TO ] && { echo \"$ERROR\" >&2; exit 1; }\n\
+             file=$D/prs.json\ncase \"$2\" in */issues/2/comments*) file=$D/comments.json;; */issues/*) exit 9;; esac\n\
+             while [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$file\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        Some(Watch {
+            script,
+            dir,
+            comments: "[]".into(),
+            fail: 0..0,
+            error: "",
+            rounds: 1,
+        })
+    }
+
+    /// What the script prints for this list of children and these pull requests.
+    fn run(&self, every: u32, children: &str, prs: &str) -> String {
+        let d = self.dir.path();
+        fs::write(d.join("children"), children).unwrap();
+        fs::write(d.join("prs.json"), prs).unwrap();
+        fs::write(d.join("comments.json"), &self.comments).unwrap();
+        let _ = fs::remove_file(d.join("count"));
+        let script = self
+            .script
+            .replacen("OWNER/REPO", "o/r", 1)
+            .replacen("FOLDER", d.to_str().unwrap(), 1)
+            .replacen("every=0", &format!("every={every}"), 1);
+        let out = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                "slept=0; sleep() {{ slept=$((slept+1)); [ $slept -ge {} ] && {{ echo waiting; exit 0; }}; :; }}\n{script}",
+                self.rounds
+            ))
+            .env("D", d)
+            .env("FROM", self.fail.start.to_string())
+            .env("TO", self.fail.end.to_string())
+            .env("ERROR", self.error)
+            .env(
+                "PATH",
+                format!("{}:{}", d.display(), std::env::var("PATH").unwrap()),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && out.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+}
+
+/// A pull request of this repository against the story branch `s`, as GitHub lists it.
+#[cfg(unix)]
+fn pr(n: u32, key: &str, merged: bool, updated: &str, body: &str) -> String {
+    let merged = if merged {
+        "\"2026-01-01T00:00:00Z\""
+    } else {
+        "null"
+    };
+    format!(
+        r#"{{"number":{n},"title":"chore({key}): a","html_url":"u{n}","merged_at":{merged},"updated_at":"{updated}","body":"{body}","head":{{"repo":{{"full_name":"o/r"}}}},"base":{{"ref":"s","repo":{{"full_name":"o/r"}}}}}}"#
+    )
+}
+
+#[cfg(unix)]
+const FUTURE: &str = "2999-01-01T00:00:00Z";
+#[cfg(unix)]
+const OLD: &str = "2020-01-01T00:00:00Z";
+/// A deadline that has not come.
+#[cfg(unix)]
+const LATER: &str = "99999999999";
+
+/// The script of `watch.md` runs: it ends when a pull request is merged or carries a new
+/// `KK-REPORT` line, reports a stalled one, ignores an old report after a restart (`SINCE`), gives
+/// up on a pull request that never opens, and does not take another key's pull request for this
+/// one (`kak-12` is not `kak-120`).
 #[cfg(unix)]
 #[test]
 fn the_cloud_watcher_in_kk_breakdown_ends_on_a_report_a_merge_or_a_stall() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
-    if Command::new("jq").arg("--version").output().is_err() {
-        eprintln!("skipped: jq is not installed");
-        return;
-    }
-    let t = breakdown_text(&sb());
-    let first = "  repo=OWNER/REPO; key=CHILD_LOWER; since=0; idle=3600; limit=LIMIT_SECONDS";
-    let start = t.find(first).expect("the watcher block");
-    let block = &t[start..];
-    let block = &block[..block.find("\n  ```").expect("end of the block")];
-    let script: String = block
-        .lines()
-        .map(|l| l.strip_prefix("  ").unwrap_or(l))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let dir = tempfile::tempdir().unwrap();
-    // a stand-in for `gh api ... --jq FILTER`: the real filter runs over a fixture
-    let gh = dir.path().join("gh");
-    fs::write(
-        &gh,
-        "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$FIXTURE\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
-    // runs the block with the given settings and returns what it printed
-    let run = |settings: &str, prs: &str| -> String {
-        let fixture = dir.path().join("prs.json");
-        fs::write(&fixture, prs).unwrap();
-        let body = script
-            .replacen(first.trim_start(), settings, 1)
-            .replace("start=STARTED", "start=$(date +%s)");
-        let out = Command::new("bash")
-            .arg("-c")
-            .arg(&body)
-            .env("FIXTURE", &fixture)
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    dir.path().display(),
-                    std::env::var("PATH").unwrap()
-                ),
-            )
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
-    let settings = |key: &str, since: u64| {
-        format!("repo=o/r; key={key}; since={since}; idle=3600; limit=LIMIT_SECONDS")
-            .replace("LIMIT_SECONDS", "100000")
-    };
-    let pr = |n: u32, key: &str, merged: bool, updated: &str, body: &str| {
-        format!(
-            r#"{{"number":{n},"title":"chore({key}): a","html_url":"u{n}","merged_at":{},"updated_at":"{updated}","body":"{body}"}}"#,
-            if merged {
-                "\"2026-01-01T00:00:00Z\""
-            } else {
-                "null"
-            }
+    let Some(w) = Watch::new() else { return };
+    let one = |since: u64, p: String| {
+        w.run(
+            60,
+            &format!("kak-12 {since} {LATER} s\n"),
+            &format!("[{p}]"),
         )
     };
-    let future = "2999-01-01T00:00:00Z";
-    let old = "2020-01-01T00:00:00Z";
+    let report = |t: &str| format!("text\\n\\nKK-REPORT: blocked {t}\\nquestion");
     // merged: ended
-    let v = run(
-        &settings("kak-12", 0),
-        &format!("[{}]", pr(5, "kak-12", true, future, "")),
-    );
-    assert_eq!(v, "ended: merged u5");
-    // a report in the description ends it too, though nothing is merged
-    let v = run(
-        &settings("kak-12", 0),
-        &format!(
-            "[{}]",
-            pr(
-                6,
-                "kak-12",
-                false,
-                future,
-                "text\\n\\nKK-REPORT: blocked 2999-01-01T00:00:00Z\\nquestion"
-            )
-        ),
-    );
-    assert_eq!(v, "ended: report in u6");
-    // an old report after a restart is not a new one, even though the pull request was touched
-    // after `since` (a status refresh): the child is silent, so it stalls
-    let v = run(
-        &settings("kak-12", 1_700_000_000),
-        &format!(
-            "[{}]",
-            pr(
-                6,
-                "kak-12",
-                false,
-                "2023-12-01T00:00:00Z",
-                "text\\n\\nKK-REPORT: blocked 2020-01-01T00:00:00Z\\nquestion"
-            )
-        ),
-    );
-    assert!(v.starts_with("stalled: u6 untouched for "), "{v}");
-    // a report written after the restart is new
-    let v = run(
-        &settings("kak-12", 1_700_000_000),
-        &format!(
-            "[{}]",
-            pr(
-                6,
-                "kak-12",
-                false,
-                future,
-                "KK-STATUS: x\\n\\nKK-REPORT: done 2999-01-01T00:00:00Z"
-            )
-        ),
-    );
-    assert_eq!(v, "ended: report in u6");
-    // a report line without its time still ends a first watch
-    let v = run(
-        &settings("kak-12", 0),
-        &format!("[{}]", pr(6, "kak-12", false, future, "KK-REPORT: done")),
-    );
-    assert_eq!(v, "ended: report in u6");
-    // a pull request nobody has touched for an hour is a stalled child
-    let v = run(
-        &settings("kak-12", 0),
-        &format!("[{}]", pr(7, "kak-12", false, old, "working")),
-    );
-    assert!(v.starts_with("stalled: u7 "), "{v}");
-    // another key whose name starts the same is not this child's pull request
-    let v = run(
-        &settings("kak-12", 0),
-        &format!(
-            "[{},{}]",
-            pr(9, "kak-120", true, future, ""),
-            pr(7, "kak-12", false, old, "working")
-        ),
-    );
-    assert!(v.starts_with("stalled: u7 "), "{v}");
-    // no pull request within the limit
-    let v = run(
-        &settings("kak-12", 0).replace("limit=100000", "limit=-1"),
-        "[]",
-    );
-    assert_eq!(v, "no pull request within the piece's minute limit");
-    // the start time is the child's, not the script's: started long ago, the limit is over
-    let late = script.replacen("start=STARTED", "start=1000", 1);
-    assert_ne!(late, script);
-    let fixture = dir.path().join("prs.json");
-    fs::write(&fixture, "[]").unwrap();
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(late.replacen(first.trim_start(), &settings("kak-12", 0), 1))
-        .env("FIXTURE", &fixture)
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                dir.path().display(),
-                std::env::var("PATH").unwrap()
-            ),
-        )
-        .output()
-        .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        "no pull request within the piece's minute limit"
+        one(0, pr(5, "kak-12", true, FUTURE, "")),
+        "kak-12 ended: merged u5"
+    );
+    // a report in the description ends it too, though nothing is merged; the title's key may be
+    // in capitals and the description may have Windows line ends
+    assert_eq!(
+        one(0, pr(6, "KAK-12", false, FUTURE, &report(FUTURE))),
+        "kak-12 ended: report in u6"
+    );
+    let v = one(
+        0,
+        pr(
+            6,
+            "kak-12",
+            false,
+            FUTURE,
+            "a\\r\\nKK-REPORT: done 2999-01-01T00:00:00Z\\r\\nb",
+        ),
+    );
+    assert_eq!(v, "kak-12 ended: report in u6");
+    // an old report after a restart is not a new one, even though the pull request was touched
+    // after `SINCE` (a status refresh): the child is silent, so it stalls
+    let v = one(
+        1_700_000_000,
+        pr(6, "kak-12", false, "2023-12-01T00:00:00Z", &report(OLD)),
+    );
+    assert!(v.starts_with("kak-12 stalled: u6 untouched for "), "{v}");
+    // a report that was handled is not printed again
+    assert_eq!(
+        one(1_700_000_000, pr(6, "kak-12", false, FUTURE, &report(OLD))),
+        "waiting"
+    );
+    // a report written after the restart is new
+    let v = one(
+        1_700_000_000,
+        pr(
+            6,
+            "kak-12",
+            false,
+            FUTURE,
+            "KK-STATUS: x\\n\\nKK-REPORT: done 2999-01-01T00:00:00Z",
+        ),
+    );
+    assert_eq!(v, "kak-12 ended: report in u6");
+    // a report line without its time, or with a broken one, still ends a first watch
+    for body in ["KK-REPORT: done", "KK-REPORT: done 2999-01-01"] {
+        assert_eq!(
+            one(0, pr(6, "kak-12", false, FUTURE, body)),
+            "kak-12 ended: report in u6"
+        );
+    }
+    // a pull request nobody has touched for an hour is a stalled child
+    let v = one(0, pr(7, "kak-12", false, OLD, "working"));
+    assert!(v.starts_with("kak-12 stalled: u7 "), "{v}");
+    // another key whose name starts the same is not this child's pull request
+    let v = one(
+        0,
+        pr(9, "kak-120", true, FUTURE, "") + "," + &pr(7, "kak-12", false, OLD, "working"),
+    );
+    assert!(v.starts_with("kak-12 stalled: u7 "), "{v}");
+    // no pull request by the deadline, but not in the hour after a message to the child
+    let late = "kak-12 stalled: no pull request within the piece's minute limit";
+    assert_eq!(w.run(60, "kak-12 0 1000 s", "[]"), late);
+    assert_eq!(w.run(60, &format!("kak-12 0 {LATER} s"), "[]"), "waiting");
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    assert_eq!(w.run(60, &format!("kak-12 {now} 1000 s"), "[]"), "waiting");
+}
+
+/// One look covers every child in the list, so a signal for one also finds the other that ended;
+/// `every=0` looks once and prints nothing when nothing changed.
+#[cfg(unix)]
+#[test]
+fn one_look_covers_every_child_and_is_silent_when_nothing_changed() {
+    let Some(w) = Watch::new() else { return };
+    let list = format!("kak-1 0 {LATER} s\nkak-2 0 {LATER} s\nkak-3 0 {LATER} s\n");
+    let prs = format!(
+        "[{},{},{}]",
+        pr(
+            1,
+            "kak-1",
+            false,
+            FUTURE,
+            "KK-REPORT: done 2999-01-01T00:00:00Z"
+        ),
+        pr(2, "kak-2", false, FUTURE, "working"),
+        pr(3, "kak-3", true, FUTURE, "")
+    );
+    for every in [0, 60] {
+        assert_eq!(
+            w.run(every, &list, &prs),
+            "kak-1 ended: report in u1\nkak-3 ended: merged u3"
+        );
+    }
+    let quiet = format!("[{}]", pr(2, "kak-2", false, FUTURE, "working"));
+    assert_eq!(w.run(0, &list, &quiet), "");
+    assert_eq!(w.run(60, &list, &quiet), "waiting");
+    assert_eq!(w.run(0, "", &prs), "");
+}
+
+/// Five failed `gh` calls in a row end the script with gh's own reason, not with "no pull
+/// request"; one failure followed by a success does not.
+#[cfg(unix)]
+#[test]
+fn the_watcher_ends_with_the_real_reason_after_five_failed_calls_in_a_row() {
+    let Some(mut w) = Watch::new() else { return };
+    let prs = format!("[{}]", pr(5, "kak-12", true, FUTURE, ""));
+    // a deadline long past: a failure must not read as a missing pull request
+    let child = "kak-12 0 1000 s";
+    w.rounds = 20;
+    w.fail = 1..100;
+    for error in [
+        "gh: Bad credentials (HTTP 401)",
+        "To get started with GitHub CLI, please run:  gh auth login",
+        "error connecting to api.github.com",
+    ] {
+        w.error = error;
+        for every in [0, 60] {
+            assert_eq!(
+                w.run(every, child, &prs),
+                format!("gh failed 5 times in a row: {error}")
+            );
+            assert_eq!(
+                w.dir
+                    .path()
+                    .join("count")
+                    .to_str()
+                    .map(|f| fs::read_to_string(f).unwrap()),
+                Some("5\n".to_string())
+            );
+        }
+    }
+    for fail in [1..2, 1..5] {
+        w.fail = fail;
+        assert_eq!(w.run(60, child, &prs), "kak-12 ended: merged u5");
+    }
+    // the count starts again after a success: four failures, a quiet look, four failures
+    w.fail = 2..6;
+    w.rounds = 7;
+    let quiet = format!("[{}]", pr(5, "kak-12", false, FUTURE, ""));
+    assert_eq!(w.run(60, child, &quiet), "waiting");
+    // the comments of a child's issue fail in the same way
+    w.rounds = 20;
+    w.fail = 2..100;
+    assert_eq!(
+        w.run(60, "gh-2 0 1000 s", "[]"),
+        "gh failed 5 times in a row: error connecting to api.github.com"
     );
 }
 
-/// The watcher with the two changes of `no-board.md` sees the child's merged pull request and
-/// its report on the issue, and ignores a fork, another base and a stranger's comment.
+/// Without a board the script sees the child's merged pull request and its report on the issue,
+/// and ignores a fork, another base and a stranger's comment.
 #[cfg(unix)]
 #[test]
 fn the_watcher_with_the_no_board_changes_sees_the_child_and_no_one_else() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
-    if Command::new("jq").arg("--version").output().is_err() {
-        eprintln!("skipped: jq is not installed");
-        return;
+    let Some(mut w) = Watch::new() else { return };
+    let page = sb();
+    let page = page.read(&no_board_file(&page));
+    for rule in [
+        "a child's `KEY` is `gh-N` and its `BASE` `story/gh-N-slug`",
+        "for the story's own run they are the story's key and the main branch",
+    ] {
+        assert!(page.contains(rule), "no-board.md lacks: {rule}");
     }
-    let sb = sb();
-    let t = breakdown_text(&sb);
-    let page = sb.read(&no_board_file(&sb));
-    let line = |start: &str| {
-        page.lines()
-            .find(|l| l.starts_with(start))
-            .unwrap_or_else(|| panic!("no-board.md lacks the line {start}"))
-            .to_string()
-    };
-    let block = &t[t
-        .find("  repo=OWNER/REPO; key=")
-        .expect("the watcher block")..];
-    let block = &block[..block.find("\n  ```").expect("end of the block")];
-    let script: String = block
-        .lines()
-        .map(|l| l.strip_prefix("  ").unwrap_or(l))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let old_select = "select(.title | test(\\\"\\\\\\\\($key\\\\\\\\)\\\"; \\\"i\\\"))";
-    assert_eq!(script.matches(old_select).count(), 1, "the script's select");
-    let script = script
-        .replace(old_select, &line("select(("))
-        .replace("story/gh-N-slug", "story/gh-1-x")
-        .replace("OWNER/REPO", "o/r")
-        .replace("CHILD_LOWER", "gh-2")
-        .replace("LIMIT_SECONDS", "100000")
-        .replace("start=STARTED", "start=$(date +%s)")
-        .replace(
-            "while :; do",
-            &format!(
-                "while :; do\n  {}",
-                line("[ \"$(gh api")
-                    .replace("issues/N/", "issues/2/")
-                    .replace("on issue N", "on issue 2")
-            ),
-        );
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    fs::write(
-        &gh,
-        "#!/bin/sh\nfile=$PRS\ncase \"$2\" in */comments*) file=$COMMENTS;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$file\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
-    let run = |prs: &str, comments: &str| -> String {
-        fs::write(dir.path().join("prs.json"), prs).unwrap();
-        fs::write(dir.path().join("comments.json"), comments).unwrap();
-        // a sleeping loop means nothing ended it: stop it and say so
-        let out = Command::new("bash")
-            .arg("-c")
-            .arg(format!("sleep() {{ echo waiting; exit 0; }}\n{script}"))
-            .env("PRS", dir.path().join("prs.json"))
-            .env("COMMENTS", dir.path().join("comments.json"))
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    dir.path().display(),
-                    std::env::var("PATH").unwrap()
-                ),
-            )
-            .output()
-            .unwrap();
-        assert!(
-            out.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
-    let pr = |repo: &str, base: &str| {
-        format!(
-            r#"[{{"number":5,"title":"chore(gh-2): a","html_url":"u5","merged_at":"2026-01-01T00:00:00Z","updated_at":"2999-01-01T00:00:00Z","body":"","head":{{"repo":{{"full_name":"{repo}"}}}},"base":{{"ref":"{base}"}}}}]"#
-        )
-    };
+    let child = format!("gh-2 0 {LATER} s");
+    let ours = format!("[{}]", pr(5, "gh-2", true, FUTURE, ""));
+    let fork = ours.replacen(r#""o/r""#, r#""stranger/r""#, 1);
+    let gone = ours.replacen(r#"{"full_name":"o/r"}"#, "null", 1);
+    let main = ours.replace(r#""ref":"s""#, r#""ref":"main""#);
+    assert_eq!(w.run(60, &child, &ours), "gh-2 ended: merged u5");
+    for other in [&fork, &gone, &main] {
+        assert_ne!(other, &ours);
+        assert_eq!(w.run(60, &child, other), "waiting");
+    }
+    assert_eq!(
+        w.run(60, &format!("gh-2 0 {LATER} main"), &main),
+        "gh-2 ended: merged u5"
+    );
     let comment = |who: &str| {
         format!(
             r#"[{{"author_association":"{who}","body":"KK-REPORT: blocked","created_at":"2999-01-01T00:00:00Z"}}]"#
         )
     };
-    assert_eq!(run(&pr("o/r", "story/gh-1-x"), "[]"), "ended: merged u5");
-    assert_eq!(run(&pr("stranger/r", "story/gh-1-x"), "[]"), "waiting");
-    assert_eq!(run(&pr("o/r", "main"), "[]"), "waiting");
-    assert!(page.contains(
-        "For the story's own run, whose pull request targets the main branch, write that branch"
-    ));
-    assert_eq!(run("[]", &comment("OWNER")), "ended: report on issue 2");
-    assert_eq!(run("[]", &comment("NONE")), "waiting");
+    w.comments = comment("OWNER");
+    assert_eq!(w.run(60, &child, "[]"), "gh-2 ended: report on issue 2");
+    w.comments = comment("NONE");
+    assert_eq!(w.run(60, &child, "[]"), "waiting");
+}
+
+/// The coordinating session is woken by two signals and a timer, looks at every child on each
+/// wake, and talks to the user when something changed and only then.
+#[test]
+fn the_coordinator_stays_awake_looks_at_every_child_and_tells_the_user() {
+    let sb = sb();
+    let t = watch_text(&sb);
+    let wake = section(&t, "## On every wake");
+    let check = section(&t, "## The check");
+    let tell = section(&t, "## Tell the user");
+    for (part, rules) in [
+        (
+            &check,
+            vec![
+                "`send_later` with `delay_minutes` 10. When it fires, arm the next one before anything else.",
+                "`CronCreate` with `*/10 * * * *`",
+                "While every child left waits for the user, check every 60 minutes instead.",
+                "When no child runs, delete the check by its id",
+            ],
+        ),
+        (
+            &wake,
+            vec![
+                "look at **every** child, not only the one that signalled",
+                "Read the report itself on GitHub",
+                "Handle each line once.",
+                "`get_session` in the cloud",
+                "`claude agents --json` on this machine",
+                "Nothing new: end the turn and write the user nothing.",
+                "A lost login goes to the user",
+            ],
+        ),
+        (
+            &tell,
+            vec![
+                "**One line** when a child starts, finishes (with its pull request), is blocked (with what you decided) or is restarted. Nothing when nothing changed.",
+                "`PushNotification`",
+                "Tell the user at the first wake that shows it, once",
+                "the link to its session",
+                "this app or terminal closed, the machine asleep, a login lost",
+                "a new session starts only in a turn that the user's own message began",
+            ],
+        ),
+    ] {
+        for rule in rules {
+            assert!(part.contains(rule), "watch.md lacks: {rule}\n{part}");
+        }
+    }
+    // the run files send the reader there and set no other rhythm
+    let run = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("run-terminal.md"));
+    assert!(run.contains("The list, the script and the check of `watch.md`"));
+    assert!(run.contains("afterwards as \"Tell the user\" in `watch.md` says"));
+    assert!(!breakdown_text(&sb).contains("every 30 minutes"));
 }
 
 /// The footer step of `kk-breakdown` runs: with a stand-in `gh`, the platform's footer is cut from
@@ -3234,6 +3324,8 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
         "writing the description again does not stop it",
         "the `no-attribution` hook cannot help",
         "from this machine, whose `gh` does not pass through that proxy",
+        // its own write would put the footer back
+        "**When this conversation is itself a cloud session, skip this part:**",
         "the text before and after it is kept, and nothing is written when there is no footer or a read fails",
         "so run this last",
         "the footer is already in the commit",
@@ -3363,19 +3455,32 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
     );
 }
 
-/// A cloud child tells the session that started it when it reports; GitHub stays the record.
+/// Every child, on this machine or in the cloud, with or without a board, tells the session that
+/// started it when it reports; GitHub stays the record.
 #[test]
-fn a_child_without_a_board_messages_the_session_that_started_it() {
+fn a_child_messages_the_session_that_started_it() {
     let sb = sb();
-    let t = sb.read(&no_board_file(&sb));
+    let dir = skill_file(&sb, "kk-breakdown");
+    let story = sb.read(&dir.with_file_name("story.md"));
     for rule in [
-        "Report on GitHub first.",
-        "once to COORDINATOR, the session that started you",
-        "when COORDINATOR is `none`, send nothing",
+        "**The end of every brief,** the story's own run included",
+        "Report on GitHub first",
+        "tell the session that started you, COORDINATOR, in one line",
+        "Use `send_message` (the cloud session tool) when COORDINATOR is a session id that starts with `session_`, else `SendMessage`",
+        "do not try again",
+        "If COORDINATOR is `none`, send no message.",
+        "the name by which other sessions know this one",
     ] {
-        assert!(t.contains(rule), "no-board.md lacks: {rule}");
+        assert!(story.contains(rule), "story.md lacks: {rule}");
     }
-    assert!(!t.contains("do not call `send_message`"), "{t}");
+    // the way each kind of child is started sends that text too
+    for f in ["run-cloud.md", "run-terminal.md", "run-desktop.md"] {
+        let t = sb.read(&dir.with_file_name(f));
+        assert!(t.contains("\"The end of every brief\""), "{f}");
+    }
+    assert!(sb
+        .read(&no_board_file(&sb))
+        .contains("\"The end of every brief\" in `kk-breakdown`'s `story.md`"));
 }
 
 /// The user may hand a whole story over: the planning session then runs each piece itself.
@@ -3389,7 +3494,7 @@ fn a_story_can_run_fully_autonomously_and_the_default_stays_watched() {
         "`Run: autonomous` or `Run: watched`",
         "**Autonomous** (`Run: autonomous` in `For shipping`)",
         "at most three at a time on one machine",
-        "the end of the process is the signal",
+        "The end of the process is the signal, and the child's message",
         "never by a process name",
         "**When this machine is lost**",
         "without `--force`",
