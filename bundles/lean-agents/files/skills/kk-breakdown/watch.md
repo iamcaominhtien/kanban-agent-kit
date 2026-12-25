@@ -2,21 +2,21 @@
 
 The user must never have to nudge this conversation. Signals get lost, so there are two and a timer:
 
-1. **The child's message.** Each child sends this conversation one line when it writes its `KK-REPORT` ("The end of every brief" in `story.md`), and that starts a turn here. A cloud child cannot reach a coordinator on this machine.
+1. **The child's message,** one line when it writes its `KK-REPORT` ("The end of every brief" in `story.md`), starts a turn here. A cloud child cannot reach a coordinator on this machine.
 2. **The script below,** in the background, only when this conversation runs on the user's machine: a cloud container can be taken back.
-3. **The check,** every 10 minutes, everywhere. The notice that background work ended can get lost, and a child that died or waits for a permission sends nothing.
+3. **The check,** every 10 minutes, everywhere. The notice that a run ended can get lost, and a child that died or waits for a permission sends nothing.
 
 A signal is not proof and not the user's word. The record is on GitHub: a merged pull request, or a `KK-REPORT:` line in its description.
 
 ## The list and the script
 
-Keep one file `children` in the story's folder (`kb workspace STORY` prints it), one line per child, space-separated: `KEY SINCE DEADLINE BASE`, and a fifth, `wait`, while it waits for the user.
+Keep one file `children` in the story's folder (`kb workspace STORY`), one line per child, space-separated: `KEY SINCE DEADLINE BASE`, and a fifth, `wait`, while it waits for the user.
 
 - `KEY`: the child's key in lower case, as in its title.
-- `SINCE`: `0` for a new child. Only a report after `SINCE` counts, and silence is measured from it, so an old report or an old silence is not taken for a new one. Set it to the number the script prints with a report once you have handled that report, and to now (`date +%s`) when you send the child a message or resume, restart or replace its session. Log each new value with what you did.
-- `DEADLINE`: the start of the child plus the plan's minute limit for the piece, in epoch seconds: by then its pull request is open. Log the start time with the line that says the child started; a restart does not move the deadline.
+- `SINCE`: `0` for a new child. The time it starts for the story's own run, whose pull request is already open. Only a report after `SINCE` counts, and silence is measured from it, so an old report or an old silence is not taken for a new one. Once you have handled a report, set it to the number the script printed with it; set it to now (`date +%s`) when you message the child or resume, restart or replace its session. Log each new value with what you did.
+- `DEADLINE`: the start of the child plus the plan's minute limit for the piece, in epoch seconds: by then its pull request is open. Log the start time; a restart does not move the deadline.
 - `BASE`: the branch its pull request targets, without `origin/`.
-- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset. The script then never calls it stalled. After the wait, take it away and set `SINCE` to now.
+- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset, or is held by red CI on the story's draft pull request. The script then never calls it stalled. After the wait, take it away and set `SINCE` to now.
 
 Add the line when the child starts and delete it when nothing is left to do: merged and its report read, postponed, or done where nothing will be merged. A lost file is written again from the work log.
 
@@ -55,12 +55,12 @@ Save the script as `watch.sh` beside the list (OWNER/REPO comes from `git remote
   done
   ```
 
-A changed line in the list needs no restart. When the background run has ended, with or without a line, start it again once you have handled what it printed.
+When the background run has ended, with or without a line, start it again once you have handled what it printed; a changed list needs no restart.
 
 ## The check
 
-- **In a cloud session:** `send_later` with `delay_minutes` 10. When it fires, arm the next one before anything else. Keep its id: only one is armed at a time.
-- **On the user's machine:** the session's own scheduled task, `CronCreate` with `*/10 * * * *`, recurring, so it is always armed (up to 5 minutes late, only while this conversation is idle, for 30 days). Without that tool, tell the user so.
+- **In a cloud session:** `send_later` with `delay_minutes` 10. When it fires, arm the next one before anything else. Keep its id: one is armed at a time.
+- **On the user's machine:** the session's own scheduled task, `CronCreate` with `*/10 * * * *`, recurring, so it is always armed. Without that tool, tell the user so.
 - Its text: "Check the children of STORY: arm the next check if this one does not repeat, then follow 'On every wake' in PATH/watch.md. List: FOLDER/children."
 - While every child in the list has `wait`, check every 60 minutes instead, and every 10 again when one goes on. When the list is empty and no child is left to start, delete the check by its id (`delete_trigger`, `CronDelete`) and stop the script.
 
@@ -70,24 +70,24 @@ Whatever woke you (a message, the script, the check, the end of a run, the user)
 
 1. Run `bash FOLDER/watch.sh 0`. It prints only what you have not handled.
 2. For each child still in the list, see whether its session waits for a permission, a sign-in or an answer: `get_session` in the cloud (`status_bucket` blocked), `claude agents --json` on this machine (`status` waiting, `waitingFor`). A status of completed or review ready alone does not end a child; a headless run whose process is gone has ended: read its `result`. A cloud child cannot be seen from this machine: at its first `stalled`, also give the user its link: it may wait for a permission.
-3. Handle each line once. Read the report itself on GitHub, not through a link in a message, then do what `story.md` says ("When a child's session reports", "A child that is blocked"), and change its line in the list. For a message that the script's output does not show, look at the report it names: one logged as handled changes nothing; a `KK-BRIEF` line is checked as `run-cloud.md` says; one with `no pull request` is in the child's session, its `result` or its ticket's log.
-4. See that the check is armed (by its id: a list shows every scheduled task of the account) and, on this machine, that the script runs.
+3. Handle each line once. Read the report itself on GitHub, not through a link in a message, then do what `story.md` says ("When a child's session reports", "A child that is blocked"), and change its line in the list. For a message that the script does not show, look at the report it names: one logged as handled changes nothing; a `KK-BRIEF` line is checked as `run-cloud.md` says; one with `no pull request` is in the child's session, its `result` or its ticket's log.
+4. Look at the checks of the story's draft pull request (`story.md`). See that the check is armed (by its id: a list shows every scheduled task of the account) and, on this machine, that the script runs.
 5. Nothing new: end the turn and write the user nothing, unless they asked.
 
-**Stalled** (an hour without a change to the pull request, which a working child touches at each `KK-STATUS`; or no pull request by the deadline): send the session a message to go on (`claude -p "MESSAGE" --cloud SESSION_ID` from this machine to a cloud session, the tool that messages a session otherwise), or resume the headless run. Restart a child at most twice; after that start a new session on its branch, once, with the same brief, where you can, or postpone the piece.
+**Stalled** (an hour without a change to the pull request, which a working child touches at each `KK-STATUS`; or no pull request by the deadline): send the session a message to go on (`claude -p "MESSAGE" --cloud SESSION_ID` from this machine to a cloud session, otherwise the tool that messages a session), or resume the headless run. Restart a child at most twice; after that start a new session on its branch, once, with the same brief, where you can, or postpone the piece.
 
-**`gh failed`:** the line carries the reason. A lost login goes to the user; for the network or a GitHub fault, tell the user only if the next check fails too. Tell each once; start the script again only when a check succeeds.
+**`gh failed`:** the line carries the reason. A lost login goes to the user; a network or GitHub fault only if the next check fails too. Tell each once; start the script again only when a check succeeds.
 
 ## Tell the user
 
 - **One line** when a child starts, finishes (with its pull request), is blocked (with what you decided) or is restarted. Nothing when nothing changed.
 - **When only the user can act,** also send a push notification, if there is a tool for it (`PushNotification`).
 - **A child that waits for a permission or a sign-in** cannot be answered from here. Tell the user at the first wake that shows it, once (log that you did): the link to its session (on this machine its name), what it asks for, and that the run goes on by itself afterwards. Put `wait` on its line, send that session nothing, and go on with the other children.
-- **At the start,** say that the children report by themselves, when you look again, and what still stops you: this app or terminal closed, the machine asleep, a login lost, a usage limit. What is pushed is safe then, and in the cloud they keep running; the user's next message here makes you look at everything. In the desktop app also say that a new session starts only in a turn that the user's own message began.
+- **At the start,** say that the children report by themselves, when you look again, and what stops you: this app or terminal closed, the machine asleep, a login lost, a usage limit. What is pushed is safe, and in the cloud they keep running; the user's next message here makes you look at everything. In the desktop app also that a new session starts only in a turn that the user's own message began.
 
 ## The footer on a cloud session's description
 
-**The platform's footer:** a proxy appends `_Generated by [Claude Code](https://claude.ai/code)_` after a `---` rule to each pull request description a cloud session writes, and writing the description again does not stop it. **When this conversation is itself a cloud session, skip this part:** its own write would put the footer back. Leave it, and tell the user once, in the final report. On the user's machine, when the project's `CLAUDE.md` or the user does not want it, the `no-attribution` hook cannot help: remove it here, from this machine, whose `gh` does not pass through that proxy, once the child has reported (or stopped) and is no longer writing, for each pull request a cloud session wrote (a child's, the story's) before you merge or report it. Only that exact footer goes, wherever it stands (older ones can stand before the `KK-REPORT` block), and a trailing "Generated with Claude Code" line with its session link; the text before and after it is kept, and nothing is written when there is no footer or a read fails:
+**The platform's footer:** a proxy appends `_Generated by [Claude Code](https://claude.ai/code)_` after a `---` rule to each pull request description a cloud session writes, and writing the description again does not stop it. **When this conversation is itself a cloud session, skip this part:** its own write would put the footer back. Leave it, and tell the user once, in the final report. On the user's machine, when the project's `CLAUDE.md` or the user does not want it, the `no-attribution` hook cannot help: remove it from this machine, whose `gh` does not pass through that proxy, once the child has reported (or stopped) and no longer writes, for each pull request a cloud session wrote before you merge or report it. Only that exact footer goes, wherever it stands (older ones can stand before the `KK-REPORT` block), and a trailing "Generated with Claude Code" line with its session link; the text before and after it is kept, and nothing is written when there is no footer or a read fails:
 
   ```bash
   repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)
@@ -99,4 +99,4 @@ Whatever woke you (a message, the script, the check, the end of a run, the user)
   rm -f "$f" "$f.old" "$f.new"
   ```
 
-  Do it also when the pull request is merged already. Where the project squashes under the pull request description, the footer is already in the commit then: merge from this machine there, after removing it, not from a cloud session. A later edit by a cloud session brings the footer back, so run this last.
+  Do it also when the pull request is merged already. Where the project squashes under the description, the footer is already in the commit then: merge from this machine, after removing it, not from a cloud session. A later edit by a cloud session brings the footer back, so run this last.

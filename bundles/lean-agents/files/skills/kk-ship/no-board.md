@@ -56,7 +56,7 @@ Time: started 2026-01-05T08:00Z, 62 of 180 minutes used, 130 projected. Time ext
 Branch: claude/run-gh-14 into story/gh-12-notes. Pull request: #41, draft. The run may merge it: into the story branch yes, into the main branch no.
 Plan: gh-12. Cases: "Test cases" on gh-12. Evidence page: LINK. Case writer started: 2026-01-05T08:01Z.
 Tester rounds used: 1 of 3. Last: R1 at 1a2b3c4d, not clean (TC-3).
-Base: origin/main at COMMIT. Content hash now: 9f8e7d6c.
+Base: origin/main at COMMIT. Last update from it: none. Content hash now: 9f8e7d6c.
 Advisor's last run: 1a2b3c4d. Changed since: code (the fix of F1).
 Last fix of a severe or blocker finding or a failed criterion: 9f8e7d6c, after R1.
 Cases touched since the last round: TC-3. Rebuilt after the last round, not seen by a tester: none.
@@ -75,8 +75,8 @@ Chosen without the user: notes in alphabetical order (instead: by date; change i
 | F1 a second run loses the note | severe | R1, TC-3 | fixed, waits for R2 |
 ```
 
-- **What the gates need goes in its line:** for "only wording" both hashes and what changed; for a red check, or a clause that failed before this work, the run or commit that shows it; for a finding the user accepted, where they said so. A finding leaves the table when a later run confirmed its fix. What a rule logs on the story ticket goes here too: the coordinator copies it. In fast mode each edge check is a row too, and its proof names the failing run without the change. "The log" or "the work log" in a rule is this record; an entry with no line here stays in a file beside `cases.md`.
-- **When:** at step 1, when the cases are written, after the self-test, each advisor run, round and fix batch, an extension, step 10 and the merge, and before you end a turn that waits. A write to the description can restart the checks: make the last one before the last wait for CI.
+- **What the gates need goes in its line:** for "only wording" both hashes and what changed; for a red check, or a clause that failed before this work, the run or commit that shows it; for a finding the user accepted, where they said so; after a base update (step 11 in `finish.md`) its kind, both commits and the local check's result, while the CI line keeps the last green commit. A finding leaves the table when a later run confirmed its fix. What a rule logs on the story ticket goes here too: the coordinator copies it. In fast mode each edge check is a row too, and its proof names the failing run without the change. "The log" or "the work log" in a rule is this record; an entry with no line here stays in a file beside `cases.md`.
+- **When:** at step 1, when the cases are written, after the self-test, each advisor run, round and fix batch, a base update, an extension, step 10 and the merge, and before you end a turn that waits. A write to the description can restart the checks: make the last one before the last wait for CI.
 - **Case texts:** the testers read and write a file `cases.md` outside the repository (give them its path) and post nothing. You copy it to its place above when it is written and after each round: each case whole, and under it the latest proof of the builder and of the tester, in the shape of "Keeping the record" in `SKILL.md`. The exploratory run stands last.
 - **Evidence:** the decisive lines go in the proof. Images and longer files go on one private artifact page per pull request; name the file in the proof and the page in the record. Without an artifact tool, send the files to the user and write `evidence not stored` in the proof. Never commit evidence to a branch.
 - Before posting, take out secrets, tokens and home-folder paths.

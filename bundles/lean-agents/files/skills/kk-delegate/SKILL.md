@@ -10,7 +10,7 @@ Delegate only work that stands on its own and whose result you can check. Keep w
 
 The agent sees nothing of this conversation. Write down:
 1. The goal in one or two sentences, and why it is wanted.
-2. The files it may change, and what it must not touch. Never give two agents that write the same files at the same time.
+2. The files it may change, and what it must not touch. Never give two agents that write the same files in one worktree at the same time.
 3. How to know it is done: the commands to run and what they must show.
 4. What you already ruled out or know, so it does not redo it.
 5. What to report: what changed (files), what it ran and what it printed, what it could not do or did not verify, and any decision it made that was not obvious. A "not done" list is a report; say what is left and why.
