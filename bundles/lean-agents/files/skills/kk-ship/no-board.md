@@ -1,14 +1,14 @@
 # When there is no board
 
-`kk-breakdown` and `kk-ship` keep tickets, test cases, runs, evidence and the work log on the Kanban board. Read this file when the `kanban-ticket` skill is not installed or the board does not answer, and follow it wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
+Follow this file, when the `kanban-ticket` skill is not installed or the board does not answer, wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
 
-Every step, gate and proof of the two skills stays. Only the place of the record changes.
+Only the place of the record changes; every step, gate and proof stays.
 
 ## Where the record goes
 
 Look first: `gh api repos/OWNER/REPO --jq '{has_issues,visibility,push:.permissions.push}'` (OWNER/REPO from `git remote get-url origin`).
 
-- **GitHub** (the default) when the repository is on GitHub, has issues enabled, you may push to it and `gh api` answers. Without push rights, sub-issues cannot be added and the tickets would be loose issues in someone else's project.
+- **GitHub** (the default) when the repository is on GitHub, has issues enabled, you may push to it and `gh api` answers.
 - **One plan file** where the user says, holding the plan, cases, runs and log, in every other case, or when the user picks it. Say why when it is not the user's pick.
 
 At the approval question say which one you will use, and offer the plan file as the other choice. On "not yet", give the plan's path and say that a later yes naming that file goes on from there. **Write nothing to GitHub before the user approves the plan.** That includes the work-log line of step 4 in `kk-breakdown`'s `SKILL.md`. On a public repository, say in the same message that anyone can read the issues, comments and pull request text, that an edited text stays in its edit history, and that a cloud session cannot delete an issue.
@@ -31,14 +31,14 @@ Keep drafts, briefs and `cases.md` in one folder outside the repository and tell
 
 ## Branches and pull requests
 
-- **Create a branch only when it will be merged through a pull request.** A cloud session may not be able to delete one (`git push --delete` can be refused with 403), and the project's delete-on-merge only removes merged branches.
+- **Create a branch only when it will be merged through a pull request.** A cloud session may not be able to delete one.
 - One task: the branch the session was given, else the project's usual one. A story: `story/gh-N-slug`, the children's pull requests going into it. No `kk/` run-files branch.
 - A story child's title is `chore(gh-N): title`; a single task's title follows the project's release rules, with `gh-N` as its scope. Either description refers to its issue as `refs #N`, never with `Closes`, `Fixes` or `Resolves`: a merge would then close the ticket for the user.
 - **Status:** an open issue with no pull request and no "started" line in its log is to do; a "started" line or a draft pull request is in progress, and gets no second session; a ready one is in review; an issue the user closed is done.
 
 ## Test cases, runs and evidence
 
-A cloud machine can be taken back at any time, so what is only on its disk can be lost. Keep a working file `cases.md` outside the repository, give its path to `kk-tester-writer` and `kk-tester-execute` as the place to write, and copy it to GitHub yourself at each point below. The testers post nothing.
+What is only on a cloud machine's disk can be lost. Keep a working file `cases.md` outside the repository, give its path to `kk-tester-writer` and `kk-tester-execute` as the place to write, and copy it to GitHub yourself at each point below. The testers post nothing.
 
 This table is for the GitHub record; with a plan file, all of it stays in that file, except `KK-REPORT` and `KK-STATUS`: they go in the pull request description when there is one, because the session that waits reads them there.
 
@@ -64,11 +64,11 @@ This table is for the GitHub record; with a plan file, all of it stays in that f
 
 With `Run: autonomous` no cloud child is started: the children are headless runs beside this conversation. Otherwise **offer them only** when the record is on GitHub and the kit is installed in the cloud environment: this session is a cloud one that has the `kk-ship` skill, or the user says it is. Say so at the Where question (step 7 in `kk-breakdown`'s `SKILL.md`), in place of what it says about a branch. With a plan file, or without the kit there, run the children on this machine.
 
-This replaces the run-files branch and the header in `kk-breakdown`'s `run-cloud.md`. The rest of that file, how the session is started, and `watch.md`, how it is watched, stay. The prompt is the brief, filled in, followed by this (COORDINATOR as `run-cloud.md` says):
+This replaces the run-files branch and the header in `kk-breakdown`'s `run-cloud.md`. The rest of that file and `watch.md` stay. The prompt is the brief, filled in, followed by this (COORDINATOR as `run-cloud.md` says):
 
 > Your piece is issue CHILD and the plan is in issue STORY. Before anything else look for the `kk-ship` skill; without it, do nothing but comment `KK-REPORT: blocked`, the UTC time and that reason on your issue and send the message below. No one can answer a question in this run: decide as `kk-ship`'s "Deciding without the user" says (its `SKILL.md`), and put what only someone else can settle in your report with `KK-REPORT: blocked` and your recommendation, after the rest is done. A report on an issue is always a new comment, never an edited one. Report on GitHub first. Then, each time you write a `KK-REPORT` line, call `send_message` (the cloud session tool that takes a session id, not `SendMessage`; load it first if it is only listed) once to COORDINATOR, the session that started you, with one line: `KK-REPORT: done|blocked|failed CHILD, URL`, plus your recommendation when it is `blocked`; if the tool is missing, or the call is refused or fails, do not try again (when COORDINATOR is `none`, send nothing). Use `gh api`; `gh pr` may be refused. The repository's `CLAUDE.md` wins over any default of this session, attribution lines included. Push only the branch this session works on.
 
-Two changes to what `kk-breakdown`'s `watch.md` watches. For the story's own run, whose pull request targets the main branch, write that branch in place of `story/gh-N-slug` and the story's issue number for `N`.
+Two changes to `kk-breakdown`'s `watch.md`. For the story's own run, whose pull request targets the main branch, write that branch in place of `story/gh-N-slug` and the story's issue number for `N`.
 
 - In the script, replace its `select(...)` with this one, so a pull request from a fork with a guessed title is not taken for the child's:
 
