@@ -49,6 +49,10 @@
     },
     {
       "dest": "skills",
+      "path": "kk-ship/testing.md"
+    },
+    {
+      "dest": "skills",
       "path": "kk-ship/finish.md"
     },
     {
