@@ -3219,7 +3219,7 @@ fn a_cloud_brief_is_sent_whole_in_the_start_prompt_and_checked() {
             "**Check what arrived:**",
             "no upper limit was measured",
             "**A child that died** gets the same file again",
-            "change the file first, then send the child the whole new paragraph with its date",
+            "change the file first, then send the child the whole new paragraph with its date. Renew BODY_SUM in the file.",
         ],
     );
     // the title of the pull request has one place, the brief in story.md
@@ -3230,6 +3230,10 @@ fn a_cloud_brief_is_sent_whole_in_the_start_prompt_and_checked() {
             .count(),
         1
     );
+    // the story's own run gets the terms its brief refers to, which its session never saw
+    assert!(read("story.md").contains(
+        "this brief, whole, with the children's sentences on the approval gate, the defaults and what it cannot settle:"
+    ));
     // the header is written once: the no-board file only points to it
     let nb = sb.read(&no_board_file(&sb));
     assert!(!nb.contains("COORDINATOR"), "{nb}");
@@ -3317,7 +3321,7 @@ fn a_pull_request_stays_short_and_the_record_answers_the_gates() {
         "Rebuilt after the last round, not seen by a tester: ",
         "Red checks this work did not cause: ",
         "| Case | Criterion | Builder | Tester |",
-        "| Open finding | Severity | From | State |",
+        "| Open finding | Severity | From | State, triage |",
     ] {
         assert!(record.contains(line), "the record lacks: {line}");
     }

@@ -70,7 +70,7 @@ Chosen without the user: notes in alphabetical order (instead: by date; change i
 | TC-3 P0 | 2 | PASS after R1 9f8e7d6c | FAIL R1 1a2b3c4d |
 | TC-4 | 1 | cannot check: no screen reader; who can: the user | not reached R1 |
 
-| Open finding | Severity | From | State |
+| Open finding | Severity | From | State, triage |
 |---|---|---|---|
 | F1 a second run loses the note | severe | R1, TC-3 | fixed, waits for R2 |
 ```

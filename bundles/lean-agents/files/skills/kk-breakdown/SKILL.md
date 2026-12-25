@@ -94,7 +94,7 @@ Write the plan, next to the drafts:
 - **One `##` section per piece,** titled with the piece's name.
 - **The shape and why.**
 - **The pieces, in order:** title, criteria with checks, what each waits for, and its draft.
-- **Interface:** for each piece, what the user will see or type (commands, flags, keys, files, output fields) with their names.
+- **Interface:** for each piece, the names of what the user will see or type (commands, flags, keys, files, output fields).
 - **The tests:** for each piece, two lists. Dev tests (the builder's): the behaviour its tests must show and the edge kinds its inputs have. Acceptance (the tester's): the piece's "How a user will try it", as written in its draft; one case per named risk unless a journey or kind case already covers it. For a story, also **Story journeys**: one to three journeys across the merged pieces, which the story's own run (`story.md`) tests.
 - **Out of scope.**
 - **Open questions,** each with your default.
