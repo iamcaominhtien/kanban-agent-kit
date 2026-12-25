@@ -4,15 +4,6 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
-## [0.38.0] - 2026-12-25
-
-### Added
-
-- **agents:** Change a position on evidence, not on who spoke last ([#66](https://github.com/iamcaominhtien/kanban-agent-kit/pull/66))
-
-  - New bundle `hold-position` (off until you install it: `kanban-kit install hold-position --scope user`). A rule file that tells the agent to change its mind on evidence, not on who spoke last. It checks a doubt of yours before it keeps or changes a choice, follows a decision of yours, argues with a reviewer's findings, and says where a number came from. Not proven to change the agent's behaviour.
-  - `lean-agents` 2.15.0: the `kk-advisor` skill marks each finding accepted, rejected or disputed, sends its rebuttal back to the advisor (at most two), and tells you where the two still disagree.
-
 ## [0.37.1] - 2026-12-24
 
 ### Fixed
