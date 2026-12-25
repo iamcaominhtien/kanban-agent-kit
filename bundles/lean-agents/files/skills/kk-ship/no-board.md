@@ -18,7 +18,7 @@ Keep drafts, briefs and `cases.md` in one folder outside the repository and tell
 ## Tickets are issues
 
 - **One issue per ticket,** and its key is `gh-N`, N being the issue number: `gh api -X POST repos/OWNER/REPO/issues -f title="TITLE" -F body=@draft.md --jq '{number,id}'`.
-- **A story's children are sub-issues:** `gh api -X POST repos/OWNER/REPO/issues/STORY/sub_issues -F sub_issue_id=ID`, ID being the child's `id`, not its number. List them: `gh api "repos/OWNER/REPO/issues/STORY/sub_issues?per_page=100"`. If creating stops partway, list what exists and create only what is missing.
+- **A story's children are sub-issues:** `gh api -X POST repos/OWNER/REPO/issues/STORY/sub_issues -F sub_issue_id=ID`, ID being the child's `id`, not its number. List them: `gh api "repos/OWNER/REPO/issues/STORY/sub_issues?per_page=100"`. If creating stops partway, create only what is missing.
 - **The body is the ticket:** the draft of step 4 in `kk-breakdown`'s `SKILL.md`. Criteria are a checklist (`- [ ]`), diagrams are `mermaid` blocks. When the user's own issue becomes the ticket, keep their text under "Original request" above the draft.
 - **The approved plan** is in the body of the story's issue, or of the task issue `kk-breakdown` created. When `kk-ship` runs on an issue that already held the request, it is one comment "Plan" there. A later change goes to the same place with a note.
 - **Order:** a child that waits has a line `Waits for gh-M`, and starts when the pull request of `gh-M` is merged into the story branch. Create the issues first, then write the numbers into the bodies.
@@ -37,7 +37,7 @@ Keep drafts, briefs and `cases.md` in one folder outside the repository and tell
 
 ## The record
 
-What is only on a cloud machine's disk can be lost, and the merge gates read the record, so it lives on GitHub. **Never put a test case or a round's result in a comment on a pull request:** the user reads that page.
+What is only on a cloud machine's disk can be lost, so the record lives on GitHub. **Never put a test case or a round's result in a comment on a pull request:** the user reads that page.
 
 | This run has | Record | Case texts | Plan |
 |---|---|---|---|
@@ -46,7 +46,7 @@ What is only on a cloud machine's disk can be lost, and the merge gates read the
 | neither | a fold `Record` in the pull request description | a fold `Test cases` there | a fold `Plan` there |
 | a plan file | the plan file; a story's child: a file of its own beside it | with the record | the plan file |
 
-A fold is `<details><summary>NAME</summary>`, a blank line, the text, `</details>`; the folds stand last in the description, after the report, and no line in them starts with `KK-REPORT:`. Until the draft pull request is open, a record that belongs in it is a file beside `cases.md`. `KK-REPORT` and `KK-STATUS` always go in the description when there is a pull request, because the session that waits reads them there (`finish.md` step 12).
+A fold is `<details><summary>NAME</summary>`, a blank line, the text, `</details>`; the folds stand last in the description, after the report, and no line in them starts with `KK-REPORT:`. Until the draft pull request is open, a record that belongs in it is a file beside `cases.md`. `KK-REPORT` and `KK-STATUS` always go in the description when there is a pull request: the session that waits reads them there (`finish.md` step 12).
 
 **The record is the current state only.** Replace its lines in place, keep no history, and leave no line out ("none" is an answer): a session that reads only the record must be able to go on. Its shape, written as plain Markdown:
 

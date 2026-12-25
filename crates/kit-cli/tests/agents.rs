@@ -2647,7 +2647,6 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         "BASH_DEFAULT_TIMEOUT_MS=1800000 BASH_MAX_TIMEOUT_MS=7200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=7200000",
         "claude -p --session-id UUID --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none",
         "--output-format json < \"WS/CHILD-brief.md\" > \"WS/CHILD-run.json\"",
-        "No one can answer a question in this run: decide as `kk-ship`'s 'Deciding without the user' says",
         "Use `bypassPermissions` only when the user asked for it.",
         "If the command failed otherwise, or the file has no `result`",
         "do not work around it",

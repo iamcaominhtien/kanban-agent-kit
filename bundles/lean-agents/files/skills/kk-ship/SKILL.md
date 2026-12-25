@@ -51,7 +51,7 @@ Then read the goal as the AI that will run it: for each criterion, can it tell w
    - An open major or minor finding starts no round, nor does a case that fails only on one while every criterion passes: it is listed with what was seen. When the plan allows the merge into the main branch, fix such a case (unless Triage leaves it) in the last batch and let the builder re-run it: that gate needs every case to pass.
    - When the plan or the design asks for new behaviour that is severe (Severity, below), build the choice that loses, sends and spends nothing until the user acts, and list it under "For your review" as "Changed for safety, please confirm". Severe behaviour that already ships (it is in the main-branch commit the work, or its story branch, was cut from) and that this work only keeps is not changed unasked: it stays open (step 11), and it does not keep a round from being clean.
 
-**Steps 8 to 12 are in `finish.md` beside this file:** final commit and pull request, CI, final checks, merge, and the move to review with the report. Read it before step 8.
+**Steps 8 to 12 are in `finish.md` beside this file:** read it before step 8.
 
 ### Fast mode
 
@@ -87,7 +87,7 @@ Only when the user asks for fewer checks ("ship it fast"); never choose it yours
 - At least one end-to-end run uses the real tool or app, in a sandbox that cannot touch real data. A case is never passed by reading code. Evidence is a file the user can see without rerunning (command output, a screenshot of the real screen, a video for a flow). Save it outside any hidden (dot) folder; if it cannot be attached, say so in the proof and paste the decisive lines.
 - One work-log entry per step: what was run and printed, what failed and why, what fixed it, your own mistakes included.
 - **No board** (no `kanban-ticket` skill, or `kb` does not answer): `no-board.md` beside this file says where cases, runs, evidence and the log go. Read it before the first record.
-- Plans, research and write-ups go on Docs pages (with no board, as `no-board.md` says), not in local files. One comment for a group of results with all its files attached, never one per file.
+- Plans, research and write-ups go on Docs pages, not in local files. One comment for a group of results with all its files attached, never one per file.
 - When the goal says where the report goes, keep one line `KK-STATUS: <step> <UTC time>` there and refresh it at the start of each step of the loop, after each CI result and at least every 30 minutes inside a long step.
 
 ### Deciding without the user
