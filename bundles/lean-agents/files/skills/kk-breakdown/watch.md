@@ -1,6 +1,6 @@
 # Watching the children of a story
 
-The user must never have to nudge this conversation. Any signal can get lost, so there are three:
+Any signal can get lost, so there are three:
 
 1. **The child's message,** one line when it writes its `KK-REPORT` ("The end of every brief" in `story.md`), starts a turn here. A cloud child cannot reach a coordinator on this machine.
 2. **The script below,** in the background, only when this conversation runs on the user's machine: a cloud container can be taken back.
