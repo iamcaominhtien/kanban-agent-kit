@@ -4,15 +4,18 @@ The loop, its steps, the rules and Phase 2 are in `SKILL.md`.
 
 ## Before writing it
 
-1. **Read it back.** Read the ticket, what the user already wrote (chat, ticket, `CLAUDE.md`, `CLAUDE.local.md`) and the code it touches. Restate the request in two or three sentences and say what is out of scope.
-2. **Ask only what changes the build.** Look it up first. Put the real questions in one batch, each with the default you would take, so the user can answer "ok". Always ask one more: "what would make you reject this even if every criterion passes?" The answer is a hidden criterion.
-3. **What the user specified is taken as given:** scenarios, evidence, reviewers, number of agents, models. Propose defaults only for what they left out.
-4. **Brainstorm** the approaches that differ in cost or risk, recommend one, say why. Do not list options you would not pick.
-5. **One loop for the whole ticket.** If the ticket has several parts, the plan gives the order to build them in. There is no check gate between parts: the whole ticket is built, then checked once, as the loop in `SKILL.md` says.
+1. **Look it up.** Read the ticket, what the user already wrote (chat, ticket, `CLAUDE.md`, `CLAUDE.local.md`), the code it touches and the docs. Find six things there: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.
+2. **State the goal** in 3 to 5 lines: for whom, what done means, what is not touched, how it is checked. It restates the request, so write no other read-back.
+3. **Send one batch: the goal on top, the questions under it.** Ask only what is still missing and would change the result, each with the default you would take. Always ask one more: "what would make you reject this even if every criterion passes?", with your best guess as its default. The answer is a hidden criterion. One "ok" then agrees the goal and every default. End the turn there and write no plan before the answer. Never send the goal in a round of its own, nor the questions one at a time. Write a correction into the goal without asking for another "ok".
+   **When that last question is the only one,** send no batch: write the plan, with that question under "Check these first", so the go answers it too.
+4. **A raw idea goes to `kk-idea`,** not into a batch: the user cannot picture the result, or what to build is itself open, so you could not write "what done means" even as a default. Tell the user in one line, start that skill, and write no plan. Come back here with its result.
+5. **What the user specified is taken as given:** scenarios, evidence, reviewers, number of agents, models. Propose defaults only for what they left out.
+6. **Brainstorm** the approaches that differ in cost or risk, recommend one, say why. Do not list options you would not pick.
+7. **One loop for the whole ticket.** If the ticket has several parts, the plan gives the order to build them in. There is no check gate between parts: the whole ticket is built, then checked once, as the loop in `SKILL.md` says.
 
 ## The plan itself
 
-Review it in place: use the harness's own plan feature (Claude Code's plan mode) so the user reads, questions and changes the plan right there, not on another page. When it is approved, save that version on a Docs page of the board linked to the ticket (`kb doc new`) as the record the run reads; if there is no board, read `no-board.md` beside this file and keep the plan where it says, never in several places. A change after approval goes into the same page with a note of what changed. Conclusion first, then headings and nested bullets, one idea per bullet. The sections, in this order:
+Review it in place: use the harness's own plan feature (Claude Code's plan mode) so the user reads, questions and changes the plan right there, not on another page. When it is approved, save that version on a Docs page of the board linked to the ticket (`kb doc new`) as the record the run reads; if there is no board, read `no-board.md` beside this file and keep the plan where it says, never in several places. A change after approval goes into the same page with a note of what changed. Conclusion first, then headings and nested bullets, one idea per bullet. The goal opens the plan, above the sections. The sections, in this order:
 
 1. **Check these first.** The few decisions to make or things to look at. If the user reads only this and approves, the rest must be safe to proceed on.
 2. **Agreed.** Each decision already made, in the user's words with where and when. Every change to one of them gets a line: "changed X to Y because Z, needs your OK". Never drop, rename or replace something that already ships without asking.

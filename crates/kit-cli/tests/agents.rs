@@ -1779,6 +1779,56 @@ fn kk_breakdown_asks_in_detail_when_the_ticket_is_not_ready() {
     assert!(ready.contains("never create a piece twice"), "{ready}");
 }
 
+/// The goal is agreed before the plan, in the one batch of questions or at the top of the plan,
+/// and never in a round of its own. `plan.md` holds the rule; `kk-breakdown` points to it.
+#[test]
+fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
+    let sb = sb();
+    let plan = sb.read(&skill_file(&sb, "kk-ship").with_file_name("plan.md"));
+    let before = section(&plan, "## Before writing it");
+    for rule in [
+        // six things, looked up before anything is asked
+        "Find six things there: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.",
+        "Ask only what is still missing and would change the result, each with the default you would take.",
+        "**State the goal** in 3 to 5 lines: for whom, what done means, what is not touched, how it is checked.",
+        "**Send one batch: the goal on top, the questions under it.**",
+        "\"what would make you reject this even if every criterion passes?\"",
+        "One \"ok\" then agrees the goal and every default.",
+        "write no plan before the answer",
+        "Never send the goal in a round of its own, nor the questions one at a time.",
+        // nothing to ask: no stop is added
+        "**When that last question is the only one,** send no batch: write the plan",
+        // an idea nobody can picture yet is not a batch of questions
+        "**A raw idea goes to `kk-idea`,** not into a batch",
+    ] {
+        assert!(before.contains(rule), "plan.md lacks: {rule}");
+    }
+    let pos = |s: &str| before.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    assert!(pos("**Look it up.**") < pos("**State the goal**"));
+    assert!(pos("**State the goal**") < pos("**Send one batch"));
+    assert!(
+        section(&plan, "## The plan itself")
+            .contains("The goal opens the plan, above the sections."),
+        "{plan}"
+    );
+
+    let t = sb.read(&skill_file(&sb, "kk-breakdown"));
+    let ready = section(&t, "## 1. Check that the ticket is ready");
+    assert!(
+        ready.contains(
+            "follow items 1 to 4 of \"Before writing it\" in `kk-ship`'s `plan.md` (read them now"
+        ),
+        "{ready}"
+    );
+    assert!(ready.contains("all in that batch"), "{ready}");
+    assert!(
+        section(&t, "## 5. Write the plan").contains("**The goal** of step 1 opens it."),
+        "{t}"
+    );
+    // one place holds the rule
+    assert!(!t.contains("in 3 to 5 lines"), "{t}");
+}
+
 #[test]
 fn kk_breakdown_picks_a_story_only_for_more_than_one_pull_request() {
     let t = breakdown_text(&sb());

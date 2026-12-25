@@ -26,14 +26,16 @@ The ticket is ready when you can write down all four:
 
 The plan must also be clear enough to split: you know where one piece ends and the next begins, which part comes first, and what "done" means for each part.
 
+Then follow items 1 to 4 of "Before writing it" in `kk-ship`'s `plan.md` (read them now; "the plan" there is the plan of step 5). They say what to look up, how to state the goal, that it stands on top of the one batch of questions, and when a raw idea goes to `kk-idea` instead.
+
 If any of this is missing or vague and you cannot look it up, stop and ask, in detail, before you break anything down:
 
 - Name each gap: which item is missing, or which sentence can be read two ways and what the two readings are.
-- Ask one concrete question per gap, all in one message, each with the answer you would take by default and what that default changes.
+- Ask one concrete question per gap, all in that batch, each with its default and what that default changes.
 - Read the answers and check the list again. If a gap is still open, or an answer opened a new one, ask again. Go on only when every item is clear.
 - If the user tells you to take your defaults, take them and list each one as an assumption in the plan; that is not a guess.
 
-Never fill a gap with a guess, and never split the work to find out what it is. An idea that is not worked out yet goes to `kk-idea` first.
+Never fill a gap with a guess, and never split the work to find out what it is.
 
 ## 2. Choose the shape
 
@@ -88,6 +90,7 @@ Then read each draft as that newcomer: can they start, finish, and tell they are
 
 Write the plan, next to the drafts:
 
+- **The goal** of step 1 opens it.
 - **One `##` section per piece,** titled with the piece's name; its pictures and longer text go there.
 - **The shape and why.**
 - **The pieces, in order:** title, criteria with checks, what each waits for, and its draft.
@@ -96,7 +99,7 @@ Write the plan, next to the drafts:
 - **Out of scope:** what you left out on purpose.
 - **Open questions,** each with your default.
 - **For shipping,** what `kk-ship` needs approved before it builds, so the user decides it once here:
-  - the answer to "what would make you reject this even if every criterion passes?" (ask it with the open questions);
+  - the answer to "what would make you reject this even if every criterion passes?" (asked in the batch of step 1; with no batch, ask it with the open questions);
   - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run. The builder is a session with this conversation's model and effort, both written down by name (the effort from `$CLAUDE_EFFORT` or the harness's session details; when neither shows it, `high`, listed as an assumption), unless the user named others;
   - what the project's CI runs on a pull request and which suites it does not ("Definitions" in `kk-ship`'s `SKILL.md`);
   - what the run may do without asking (commit, push, open the pull request, move the ticket to review), and what it may merge: each child's pull request into the story branch, and the story's (or the single task's) pull request into the main branch, which may publish a release; the merge gates are step 11 of `kk-ship`'s `finish.md` (read it now), which are lighter for the story branch than for the main branch; and that this conversation may extend, split or postpone a piece, open the ticket for a part it splits off, and close the pull request of a postponed piece (its branch stays), delete the `kk/` run-files branch, and with `Run: autonomous` start the headless runs and remove the worktrees they made;
