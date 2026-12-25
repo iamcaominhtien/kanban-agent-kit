@@ -2866,10 +2866,30 @@ fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
     for rule in [
         "**How a user will try it:**",
         "the edge cases above are the builder's tests",
-        "one exploratory charter",
-        "what only a person can judge",
+        "the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now)",
     ] {
         assert!(w.contains(rule), "step 4 lacks: {rule}");
+    }
+    // the charter is written once, in the section that step 4 names, with every part of it
+    let home = sb();
+    let ship_plan = home.read(&skill_file(&home, "kk-ship").with_file_name("plan.md"));
+    let charter = ship_plan
+        .lines()
+        .find(|l| l.starts_with("6. **Tests,**"))
+        .unwrap();
+    for part in [
+        "**user charter** per piece",
+        "who uses it and what they want done",
+        "one to three journeys in their words, from the starting state to done, including a first run",
+        "the real surface and how to reach it in a sandbox",
+        "the three to five ways this piece could leave that user stuck, misled or losing work",
+        "the existing features it could break",
+        "each other kind with \"n/a: reason\"",
+        "one exploratory charter",
+        "what only a person can judge",
+        "the reference it must match",
+    ] {
+        assert!(charter.contains(part), "section 6 lacks: {part}");
     }
     let review = section(&t, "## 6. Have it reviewed before the user sees it");
     assert!(review.contains("**User view:**"), "{review}");

@@ -5,7 +5,7 @@ license: MIT
 ---
 # Break a ticket down and ship it
 
-The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: building is `kk-ship`, and it starts only when the user says so. The user decides everything that needs a decision once, in step 7; after "Create and ship" the run needs no further click: it opens the pull requests, watches and fixes CI, merges what the gates allow and reports. A session that builds a piece decides by itself what is cheap to undo; what it cannot settle comes to this conversation, not to the user, who reviews once at the end.
+The result is work on the board that can be built in order, and a plan the user approved. This skill does not build anything itself: building is `kk-ship`, and it starts only when the user says so. The user decides everything that needs a decision once, in step 7; after "Create and ship" the run needs no further click. What a session that builds a piece cannot settle comes to this conversation; the user reviews once, at the end.
 
 Use the board's `kb` commands from the `kanban-ticket` skill. If that skill is not installed or the board does not answer, read `no-board.md` in the `kk-ship` skill's folder and follow it wherever this skill says `kb`, "the board" or "Docs page": the tickets become GitHub issues, or one plan file where the user says, and the steps stay the same. Talk to the user in their language; tickets follow the project's rules.
 
@@ -32,8 +32,8 @@ If any of this is missing or vague and you cannot look it up, stop and ask, in d
 
 - Name each gap: which item is missing, or which sentence can be read two ways and what the two readings are.
 - Ask one concrete question per gap, all in that batch, each with its default and what that default changes.
-- Read the answers and check the list again. If a gap is still open, or an answer opened a new one, ask again. Go on only when every item is clear.
-- If the user tells you to take your defaults, take them and list each one as an assumption in the plan; that is not a guess.
+- If a gap is still open after the answers, or one of them opened a new one, ask again. Go on only when every item is clear.
+- If the user tells you to take your defaults, take them and list each one as an assumption in the plan.
 
 Never fill a gap with a guess, and never split the work to find out what it is.
 
@@ -42,7 +42,7 @@ Never fill a gap with a guess, and never split the work to find out what it is.
 - **Story:** only when one pull request would mix parts that must be merged separately, or one part must be merged before another can start. The ticket becomes the story (`kb edit KEY --type story`); each part becomes a child ticket (`kb new PROJECT "title" --parent KEY`).
 - **One task with sub-tasks:** everything else. The ticket stays one ticket (`kb edit KEY --type task` unless it is a bug); its build steps are sub-tasks on it (`kb task KEY add ...`) and its criteria stay on it.
 
-Say which shape you chose, and give the reason in one sentence that names the parts or the pull requests. Words like "large" or "complex" are not a reason.
+Say which shape you chose and why, in one sentence that names the parts or the pull requests. Words like "large" or "complex" are not a reason.
 
 ## 3. Split the work
 
@@ -66,7 +66,7 @@ The bar: someone who has seen neither this conversation nor the code can build t
 - **Steps:** numbered, in order. Each says what to change and how to see that it worked. For one task, each step's title is one sub-task, so the two lists cannot drift.
 - **Examples:** a real input and the exact output or screen it gives. Data longer than a few lines goes in a sample file attached to the ticket.
 - **Edge cases:** for each that applies, what must happen: empty or wrong input, a very large one, a run interrupted halfway, a second run, no permission, the user's own data in the way.
-- **How a user will try it:** the tester's part, written from the user's side and not from the code (the edge cases above are the builder's tests). It has: who uses this piece and what they want done, in one line; one to three journeys in their words, from the starting state to done, including a first run; the real surface and how to reach it in a sandbox (a server URL, a binary and a temporary home, the screenshot command and the design reference); the three to five ways this piece could leave that user stuck, misled or losing work; the existing features it could break; which of `kk-ship`'s test kinds ("Definitions" in its `SKILL.md`) apply (API, CLI, UI, data, journey, neighbours, exploratory), each other kind with "n/a: reason"; one exploratory charter, "explore X to find Y", with its minutes; and what only a person can judge.
+- **How a user will try it:** the tester's part: the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now), with the design reference of a screen, written from the user's side and not from the code (the edge cases above are the builder's tests).
 - **Do not touch:** what is out of scope for this piece, and what another piece does.
 - **Criteria:** each with its check: the command or steps, and the exact result to expect. Say where each check can run: if the place chosen in step 7 lacks a tool it needs, name who runs it and when, or run that piece on this machine.
 - **Links:** the plan page and this piece's section on it (where its pictures are), the tickets it waits for, the docs it relies on.
@@ -98,7 +98,7 @@ Write the plan, next to the drafts:
 - **The tests:** for each piece, two lists. Dev tests (the builder's): the behaviour its unit and integration tests must show and the edge kinds its inputs have. Acceptance (the tester's): the piece's "How a user will try it", as written in its draft; one case per named risk unless a journey or kind case already covers it. For a story, also **Story journeys**: one to three journeys across the pieces once they are merged together, which the story's own run (`story.md`) tests.
 - **Out of scope:** what you left out on purpose.
 - **Open questions,** each with your default.
-- **For shipping,** what `kk-ship` needs approved before it builds, so the user decides it once here:
+- **For shipping,** what `kk-ship` needs approved before it builds:
   - the answer to "what would make you reject this even if every criterion passes?" (asked in the batch of step 1; with no batch, ask it with the open questions);
   - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run. The builder is a session with this conversation's model and effort, both written down by name (the effort from `$CLAUDE_EFFORT` or the harness's session details; when neither shows it, `high`, listed as an assumption), unless the user named others;
   - what the project's CI runs on a pull request and which suites it does not ("Definitions" in `kk-ship`'s `SKILL.md`);
@@ -108,7 +108,7 @@ Write the plan, next to the drafts:
 
 ## 6. Have it reviewed before the user sees it
 
-You wrote the plan, so you cannot see its gaps. Start `kk-advisor` on it before you show it to the user. Give it the ticket key, the plan and every draft with its attachments; not this conversation, and not your opinion of the plan. Ask it to read each draft once as the newcomer of step 4, then check:
+Start `kk-advisor` on it before you show it to the user. Give it the ticket key, the plan and every draft with its attachments; not this conversation, and not your opinion of the plan. Ask it to read each draft once as the newcomer of step 4, then check:
 
 - **Gaps:** a step, a file, a term, an example or an edge case a builder would have to ask about.
 - **Ambiguity:** a sentence that can be read two ways; give both readings.
@@ -144,12 +144,12 @@ Create everything in one `kb batch -` call, so new keys flow into the later line
 
 - Save the plan on one Docs page linked to the ticket (`kb doc new`, `kb rel KEY doc PAGE`). In a story it belongs to the story, and is linked to each child too (`kb rel CHILD doc PAGE`), so a later session finds it from the child.
 - Put each piece's pictures in its section of that page: a diagram with `kb diagram new`, then its link line with `kb doc edit PAGE --section S --mode append`; a screenshot with `kb upload FILE --page PAGE --section S`. Attach data files to the ticket (`kb attach KEY FILE`).
-- Write a work-log line on the ticket, and on each child of a story: the shape, the pieces, the order, the plan page, and the user's choice with the date ("User chose Create and ship on YYYY-MM-DD") with the answers to the merge and where questions in the same line; write the same answers into `For shipping` on the plan page. That line records the approval on the ticket for the handoff to `kk-ship`.
+- Write a work-log line on the ticket, and on each child of a story: the shape, the pieces, the order, the plan page, and the user's choice with the date ("User chose Create and ship on YYYY-MM-DD") with the answers to the merge and where questions in the same line; write the same answers into `For shipping` on the plan page.
 - Read back and check against the plan and the drafts: `kb list PROJECT --parent KEY` (story), for each ticket `kb show KEY --full` (its whole description against the draft) and `kb show KEY --only ac,tasks,links`, and `kb doc PAGE --section S` for each piece's section with its pictures.
 
 ## 9. Ship, if the user chose it
 
-This plan is `kk-ship`'s Phase 1, done once, here: the questions, the read-back and the approval all happen in this skill. `kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it. "Create and ship" is the go, so `kk-ship` skips its Phase 1 and starts at Phase 2 when handed off from here: no read-back, no questions, no brainstorm, no new plan and no plan mode; its `plan.md` is opened only to look up section 10. Read the whole breakdown Docs page (or the plan file when there is no board) — `For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, and the piece's own `##` section — as the approved plan, and write the Phase 2 goal from it (including `Mode: fast` if `For shipping` lists it for the piece). Only items with an explicit default in `kk-ship` (model and effort as "Roles and budget" in its `SKILL.md` says, at most three tester rounds and the fourth it allows, no extra subagents, the standard open-findings rule, section 10 of its `plan.md`) may be filled in as assumptions without asking; if `Allowed without asking` or the budget is missing, stop and ask. That check comes before anything is built; after it, nothing is asked: decide as `kk-ship`'s "Deciding without the user" says (its `SKILL.md`). A piece's criteria are never changed (a split moves them unchanged).
+This plan is `kk-ship`'s Phase 1, done once, here. `kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it. "Create and ship" is the go, so `kk-ship` skips its Phase 1 and starts at Phase 2 when handed off from here: no read-back, no questions, no brainstorm, no new plan and no plan mode; its `plan.md` is opened only to look up section 10. Read the whole breakdown Docs page (or the plan file when there is no board) — `For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, and the piece's own `##` section — as the approved plan, and write the Phase 2 goal from it (including `Mode: fast` if `For shipping` lists it for the piece). Only items with an explicit default in `kk-ship` (model and effort as "Roles and budget" in its `SKILL.md` says, at most three tester rounds and the fourth it allows, no extra subagents, the standard open-findings rule, section 10 of its `plan.md`) may be filled in as assumptions without asking; if `Allowed without asking` or the budget is missing, stop and ask. That check comes before anything is built; after it, nothing is asked: decide as `kk-ship`'s "Deciding without the user" says (its `SKILL.md`). A piece's criteria are never changed (a split moves them unchanged).
 
 - **One task:** run `kk-ship` on that ticket, in this conversation. Skip Phase 1 and start at Phase 2 with the handoff rule above. Its pull request goes against the main branch, and `kk-ship` merges it itself only if the user said yes to the story-or-task merge into the main branch in step 7.
 - **Story:** read `story.md` beside this file now and follow it. It names the file for the way the children run (`run-desktop.md`, `run-terminal.md` or `run-cloud.md`), and `watch.md` for waiting.
