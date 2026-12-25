@@ -80,6 +80,18 @@ pub const EMBEDDED: &[Embedded] = &[
                 include_str!("../../../bundles/lean-agents/files/skills/kk-ship/SKILL.md"),
             ),
             (
+                "skills/kk-ship/plan.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-ship/plan.md"),
+            ),
+            (
+                "skills/kk-ship/fast-mode.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-ship/fast-mode.md"),
+            ),
+            (
+                "skills/kk-ship/finish.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-ship/finish.md"),
+            ),
+            (
                 "skills/kk-ship/no-board.md",
                 include_str!("../../../bundles/lean-agents/files/skills/kk-ship/no-board.md"),
             ),
@@ -90,6 +102,30 @@ pub const EMBEDDED: &[Embedded] = &[
             (
                 "skills/kk-breakdown/SKILL.md",
                 include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/SKILL.md"),
+            ),
+            (
+                "skills/kk-breakdown/story.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/story.md"),
+            ),
+            (
+                "skills/kk-breakdown/run-desktop.md",
+                include_str!(
+                    "../../../bundles/lean-agents/files/skills/kk-breakdown/run-desktop.md"
+                ),
+            ),
+            (
+                "skills/kk-breakdown/run-terminal.md",
+                include_str!(
+                    "../../../bundles/lean-agents/files/skills/kk-breakdown/run-terminal.md"
+                ),
+            ),
+            (
+                "skills/kk-breakdown/run-cloud.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/run-cloud.md"),
+            ),
+            (
+                "skills/kk-breakdown/watch.md",
+                include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/watch.md"),
             ),
             (
                 "skills/kk-advisor/SKILL.md",

@@ -1618,7 +1618,13 @@ impl App {
                 (None, Some(v)) => vec![(format!("installed {v} (old)"), st_warn())],
                 (None, None) => vec![("not installed".to_string(), st_dim())],
             };
-            let count = |d: Dest| b.files.iter().filter(|f| f.dest == d).count();
+            // a skill counts once, however many files its folder holds
+            let count = |d: Dest| {
+                b.files
+                    .iter()
+                    .filter(|f| f.dest == d && skill_beside(b, f).is_none())
+                    .count()
+            };
             let holds = [
                 (count(Dest::Agents), "agent"),
                 (count(Dest::Skills), "skill"),
@@ -1822,11 +1828,23 @@ impl App {
                 .map(Line::from)
                 .collect(),
         );
-        // the files, in columns
+        // the files, in columns; the files beside a SKILL.md are a number on its line
         let items: Vec<(String, String)> = b
             .files
             .iter()
-            .map(|f| (format!("{}/", f.dest.as_str()), f.path.clone()))
+            .filter(|f| skill_beside(b, f).is_none())
+            .map(|f| {
+                let more = b
+                    .files
+                    .iter()
+                    .filter(|o| skill_beside(b, o) == Some(f.path.as_str()))
+                    .count();
+                let more = match more {
+                    0 => String::new(),
+                    n => format!(" +{n} more"),
+                };
+                (format!("{}/", f.dest.as_str()), format!("{}{more}", f.path))
+            })
             .collect();
         if !items.is_empty() {
             let cw = items
@@ -2728,6 +2746,22 @@ fn panel<'a>(title: Line<'a>) -> Block<'a> {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .title(title)
+}
+
+/// The path of the `SKILL.md` a skill's other file stands beside; `None` for any other file.
+fn skill_beside<'a>(
+    b: &'a kit_core::install::Bundle,
+    f: &kit_core::install::BundleFile,
+) -> Option<&'a str> {
+    let (dir, name) = f.path.split_once('/')?;
+    if f.dest != kit_core::install::Dest::Skills || name == "SKILL.md" {
+        return None;
+    }
+    let main = format!("{dir}/SKILL.md");
+    b.files
+        .iter()
+        .find(|o| o.dest == f.dest && o.path == main)
+        .map(|o| o.path.as_str())
 }
 
 /// Greedy word wrap to `w` columns; a word longer than `w` is cut.
