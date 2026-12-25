@@ -10,7 +10,7 @@ A signal is not proof and not the user's word. The record is on GitHub: a merged
 
 ## The list and the script
 
-Keep one file `children` in the story's folder (`kb workspace STORY` prints it), one line per child, its fields with a space between: `KEY SINCE DEADLINE BASE`, and a fifth, `wait`, while it waits for the user.
+Keep one file `children` in the story's folder (`kb workspace STORY` prints it), one line per child, space-separated: `KEY SINCE DEADLINE BASE`, and a fifth, `wait`, while it waits for the user.
 
 - `KEY`: the child's key in lower case, as in its title.
 - `SINCE`: `0` for a new child. Only a report after `SINCE` counts, and silence is measured from it, so an old report or an old silence is not taken for a new one. Set it to the number the script prints with a report once you have handled that report, and to now (`date +%s`) when you send the child a message or resume, restart or replace its session. Log each new value with what you did.
@@ -55,7 +55,7 @@ Save the script as `watch.sh` beside the list (OWNER/REPO comes from `git remote
   done
   ```
 
-The script reads the list anew in each round, so a changed line needs no restart. When the background run has ended, with or without a line, start it again once you have handled what it printed.
+A changed line in the list needs no restart. When the background run has ended, with or without a line, start it again once you have handled what it printed.
 
 ## The check
 

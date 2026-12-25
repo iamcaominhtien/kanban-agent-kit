@@ -956,7 +956,7 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
         "**Final commit and pull request,** if the plan allows them",
         "not a sleep loop",
         "**Final checks,** once CI is green, or red only for causes this ticket did not create",
-        "**Related tests only.** Apart from the self-test, tester round 1 and step 6's shared-part rule, do not run the whole case set again",
+        "**Related tests only.** Apart from tester round 1 and step 6's shared-part rule, do not run the whole case set again",
         "The builder may raise it, never lower it.",
         "If the projection passes twice the plan, tell the user and go on.",
     ] {
@@ -1206,7 +1206,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
         "bundle.json does not list kk-idea/SKILL.md"
     );
     // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0), no-board.md (2.12.0)
-    // and the eight files kk-ship and kk-breakdown were split into (2.15.0) are the only other additions
+    // and the nine files kk-ship and kk-breakdown are split into (2.15.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1224,7 +1224,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 22, "{files:?}");
+    assert_eq!(files.len(), 23, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -2477,6 +2477,7 @@ fn the_split_skills_say_when_each_file_must_be_read() {
         "Read it every time, also for a small ticket or a clear request.",
         "**Steps 8 to 12 are in `finish.md` beside this file:**",
         "never mark a pull request ready, merge, move the ticket to review or write a report or a `KK-REPORT` line before you have read it, also when the run ends early or is blocked",
+        "**Self-test, P0 cases first.** Read `testing.md` beside this file",
         "Read `fast-mode.md` beside this file when the user asks for it",
         "before you write the goal or start any agent",
         "In fast mode there is no case writer (`fast-mode.md`)",
@@ -2853,6 +2854,188 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         !t.contains("with the harness's PR or CI watcher, not a sleep loop"),
         "{t}"
     );
+}
+
+// ---- P0, the project's test map, live or script, triage ----
+
+/// One installed file beside `kk-ship`'s `SKILL.md`.
+fn ship_file(sb: &Sb, f: &str) -> String {
+    sb.read(&skill_file(sb, "kk-ship").with_file_name(f))
+}
+
+/// Every phrase is in the text, one after the other.
+fn in_order(t: &str, phrases: &[&str]) {
+    let mut from = 0;
+    for p in phrases {
+        let at = t[from..]
+            .find(p)
+            .unwrap_or_else(|| panic!("missing, or out of order: {p}\n{t}"));
+        from += at + p.len();
+    }
+}
+
+/// The builder runs P0 first and only what gates the handover; the tester runs every case.
+#[test]
+fn the_self_test_runs_p0_first_and_not_every_case() {
+    let sb = sb();
+    let t = section(
+        &ship_file(&sb, "testing.md"),
+        "## The self-test, in this order",
+    );
+    in_order(
+        &t,
+        &[
+            "1. **Every P0 case** (one that other cases need before they can start). A P0 case that fails is fixed before anything else is run, its own regression test apart.",
+            "2. The unit tests related to the change.",
+            "3. The existing scripts of every affected area.",
+            "4. One check per criterion.",
+            "5. Every case the writer marked `severe`",
+            "The other cases are the tester's.",
+            "Do not start step 3 while one of these fails because of this change",
+            "One that fails the same way on the merge-base commit, or cannot run here, does not hold it",
+        ],
+    );
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(!ship.contains("runs each acceptance case once on its main path"));
+    for rule in [
+        "Then read every case, run or not, against what was built: a case whose steps or names the build changed",
+        "the marks `P0` and `severe` where they apply",
+        "carries its cases, the list of affected areas (`testing.md`)",
+        "the scripts of its areas included, and pushes",
+        "Move the ticket to in progress.",
+        "`testing.md` from step 1 to step 7",
+    ] {
+        assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
+    }
+    let wr = sb.read(&agent_file(&sb, "kk-tester-writer"));
+    for rule in [
+        "Mark a case `P0` when other cases need it before they can start, and name them on its line",
+        "a case that names none is not P0, and no number limits them",
+        "Mark a case `severe` when its failure would lose or overwrite data",
+    ] {
+        assert!(wr.contains(rule), "kk-tester-writer lacks: {rule}");
+    }
+}
+
+/// The map belongs to the project, fits any tool, is never overwritten, and may be absent.
+#[test]
+fn the_test_map_is_the_projects_and_a_project_without_one_has_a_path() {
+    let sb = sb();
+    let f = ship_file(&sb, "testing.md");
+    let areas = section(&f, "## The affected areas");
+    for rule in [
+        "`git diff --name-only` against the merge base",
+        "a path no row matches gets `no area` (only in a project with a map)",
+        "go in the brief of tester round 1",
+        "a P0 case to every tester whose cases need it",
+    ] {
+        assert!(areas.contains(rule), "the affected areas lack: {rule}");
+    }
+    let t = section(&f, "## The project's test map");
+    for rule in [
+        "`CLAUDE.md` holds only one line that points to it",
+        "Playwright with tags, Maestro, pytest markers, CLI tests that run the real binary",
+        "- **Tool:**",
+        "- **Commands:** for one area, for everything, and for `@smoke`",
+        "A ticket's P0 case does not join it",
+        "- **CI:** whether CI runs the E2E scripts",
+        "- **Areas:** a table: code path, the areas that use it",
+        "- **Triage:** three lists, `blocks`, `later` and `not a bug`; each line is a rule with a real example",
+        "keep every line that is there",
+        "**There is no file:** do not create it.",
+        "have the tester run every case live",
+        "propose the file",
+        "a story's child only lists the text",
+    ] {
+        assert!(t.contains(rule), "the test map lacks: {rule}");
+    }
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(
+        ex.contains("With no `docs/testing.md`, skip the table and run every case live"),
+        "{ex}"
+    );
+    assert!(ship_file(&sb, "finish.md")
+        .contains("of E2E scripts that have an `@smoke` set in `docs/testing.md`, run that set instead of all"));
+}
+
+/// The table picks how an area is tested; journeys, neighbours and exploration always run.
+#[test]
+fn the_tester_picks_live_or_script_per_area_and_never_drops_a_case() {
+    let sb = sb();
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    in_order(
+        &ex,
+        &[
+            "**P0 cases first:**",
+            "The table picks how an area is tested, never which cases run: every case in your brief, the charter's journeys, the neighbours and the exploratory minutes always run as well.",
+            "| Its behaviour was just changed, or only looking at it can judge it | Live, through the real surface |",
+            "| It shares changed code and has a script | Run its script",
+            "| It shares changed code and has no script | One short case of your own; write its exact expected result before you run it |",
+            "| Not affected | Nothing: `@smoke` and CI cover it |",
+            "| A changed file with `no area` | Run all of `@smoke`",
+            "Behaviour that changed is tested live also when a script covers it",
+        ],
+    );
+}
+
+/// A project's Triage lines decide what is sent back, but not for what must always block.
+#[test]
+fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_journey() {
+    let sb = sb();
+    let t = section(
+        &ship_file(&sb, "testing.md"),
+        "## Triage: what is sent back",
+    );
+    for rule in [
+        "**No line lowers a severe finding, a failed criterion or a main journey that cannot be finished.**",
+        "Check that yourself before you leave a finding out",
+        "`blocks` counts as a blocker",
+        "`later` and `not a bug` are not fixed, start no round and hold no gate, whatever their severity",
+        "A case that failed keeps its FAIL, so a merge into the main branch is then the user's",
+        "**First use** (the file exists without Triage lines and no earlier run proposed any)",
+        "**The user corrects those lines, or grades a finding differently in a review:**",
+        "for the user to correct; until then they decide nothing",
+        "in the next pull request that is opened anyway, not in one of its own",
+    ] {
+        assert!(t.contains(rule), "Triage lacks: {rule}");
+    }
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    for rule in [
+        "write beside each finding the line that fits, word for word",
+        "Report the finding in full whatever the line says.",
+        "No line lowers a severe finding, a failed criterion or a main journey that cannot be finished",
+    ] {
+        assert!(ex.contains(rule), "kk-tester-execute lacks: {rule}");
+    }
+    assert!(ship_file(&sb, "SKILL.md")
+        .contains("A finding that a line of the project's Triage leaves for later is not fixed"));
+}
+
+/// A clean round ends the rounds, and a pull request is ready only after CI and the last checks.
+#[test]
+fn no_round_follows_a_clean_one_and_ready_comes_after_the_final_checks() {
+    let sb = sb();
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(
+        ship.contains("6. **Tester rounds 2 and 3, each only when the round before it was not clean** (step 7). After a clean round skip this step"),
+        "{ship}"
+    );
+    let t = ship_file(&sb, "finish.md");
+    in_order(
+        &t,
+        &[
+            "8. **Final commit and pull request,**",
+            "The pull request stays a draft until step 10 marks it ready; only when the project's CI skips drafts, mark it ready now",
+            "9. **CI,**",
+            "10. **Final checks,**",
+            "when step 12's conditions for `done` hold, mark the pull request ready",
+            "otherwise it stays a draft, or goes back to one",
+            "11. **Merge,**",
+            "leave the pull request as step 10 left it",
+            "no severe or blocker finding this work caused is open, a clause that step 11 excepts apart",
+        ],
+    );
+    assert!(!t.contains("push, and mark the pull request ready"), "{t}");
 }
 
 /// The user decides the merge and where it runs once, in the one question, with defaults.
