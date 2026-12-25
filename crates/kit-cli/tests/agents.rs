@@ -953,7 +953,7 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
         "There is no fifth.",
         "Leave the ticket in progress when a criterion failed or was not reached.",
         "there is no other kind of re-run by a tester",
-        "**Final commit and pull request,** if the plan allows them",
+        "**Scripts, final commit and pull request.**",
         "not a sleep loop",
         "**Final checks,** once CI is green, or red only for causes this ticket did not create",
         "**Related tests only.** Apart from tester round 1 and step 6's shared-part rule, do not run the whole case set again",
@@ -967,7 +967,9 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     assert!(
         pos("3. **Advisor review.**") < pos("4. **Tester round 1: every case, every finding.**")
     );
-    assert!(pos("7. **When the rounds end.**") < pos("8. **Final commit and pull request,**"));
+    assert!(
+        pos("7. **When the rounds end.**") < pos("8. **Scripts, final commit and pull request.**")
+    );
     assert!(pos("9. **CI,**") < pos("10. **Final checks,**"));
     // the old unbounded wording is gone
     assert!(!t.contains("code shared with other cases"), "{t}");
@@ -2741,7 +2743,7 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
         "Each case has a kind (API, CLI, UI, data, journey or neighbour), the charter it belongs to, the goal as the user states it",
         "one clause \"Usability: <question>\"",
         "The builder also writes the dev tests",
-        "(the tester's exploratory minutes counted in)",
+        "(the tester's minutes to explore and to record flows counted in)",
         // a user-blocking finding is not left open
         "**blocker** (a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference; a criterion fails)",
         "**major** (it works, but a user is misled or stuck",
@@ -2903,7 +2905,7 @@ fn the_self_test_runs_p0_first_and_not_every_case() {
         "carries its cases, the list of affected areas (`testing.md`)",
         "the scripts of its areas included, and pushes",
         "Move the ticket to in progress.",
-        "`testing.md` from step 1 to step 7",
+        "`testing.md` from step 1 to step 8",
     ] {
         assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
     }
@@ -2978,6 +2980,83 @@ fn the_tester_picks_live_or_script_per_area_and_never_drops_a_case() {
     );
 }
 
+/// Passed flows become scripts after the rounds: which ones, who writes, what is kept, and that a
+/// flaky one is a finding. A project without a map or a tool goes on without a script.
+#[test]
+fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fail() {
+    let sb = sb();
+    let f = ship_file(&sb, "testing.md");
+    let t = section(&f, "## Passed flows become scripts");
+    for rule in [
+        "Do this at step 8 (`finish.md`), after the last batch of fixes and before the commit. It is not a tester round.",
+        "only one that a tester passed live in this run, that will be used again and that no script covers: a main journey, or an area the map lists as `none`",
+        "A project without scripts starts with its main journeys.",
+        "In a story each child records its own flows, and the story's own run only those that cross children.",
+        "**No `docs/testing.md`, or no E2E tool:** write no script and install nothing.",
+        "propose what is missing under \"For your review\", and go on with step 8",
+        "a folder outside the repository",
+        "Nothing else in the project changes.",
+        "Brief: \"Record these flows\", their cases and proofs, the content hash with its command, the merge-base commit, the minutes, and a folder outside the repository.",
+        "Copy each script you keep into the project's E2E folder, run it once there",
+        "for every flow of a story's child, list the row's text in the report instead; the story's own run writes its children's rows",
+        "Past the minute limit, skip it and say so.",
+        "only when the report shows 3 passes in a row and a fail when it should fail",
+        "one time in ten still passes three runs about 73% of the time",
+        "watch its results in CI; when CI does not run the E2E scripts, say so",
+        "Do not copy it until the cause is known and fixed, whatever its later runs show.",
+        "Once the script or the product is fixed, it starts again at 3 passes.",
+        "One that fails after you copied it, there or in CI, comes out of the project and the map; do not re-run it until it is green.",
+        "**A finding made here,** also a flow that fails every time, follows step 7 as after a clean round when it is severe or a blocker, and major ones are then fixed with it",
+        "which compares each expected result with its case",
+        "**A script that sometimes passes and sometimes fails is a finding** with its rate (failures of runs)",
+        "Drop the finding only when the cause is known and is the script's",
+        "They touch no case and start no round: the clean round and earlier reviews still count.",
+        "the builder may change how a script finds an element, never its expected result: a changed one goes to the writer, as step 2 says for a case",
+    ] {
+        assert!(t.contains(rule), "the script rules lack: {rule}");
+    }
+    assert!(f.contains("Triage does not apply and no flow becomes a script"));
+    let ship = ship_file(&sb, "SKILL.md");
+    for rule in [
+        "read it before step 2 and at step 8",
+        "one that turns passed flows into scripts at step 8 is not a round",
+        // what a tightening of the text must not widen or weaken
+        "While a round runs, do what changes no project file",
+        "in a sandbox that cannot touch real data",
+        "If the builder tried and cannot make it runnable",
+    ] {
+        assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
+    }
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    assert!(
+        story.contains("the scripts of flows that cross children and the children's map rows"),
+        "{story}"
+    );
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    in_order(
+        &ex,
+        &[
+            "**Record these flows.** Only when your brief says so",
+            "record no run on a case; the report per flow is the record",
+            "You still change nothing in the project",
+            "one existing script, if there is one. Without `docs/testing.md`, or when the tool is missing",
+            "write no script, install nothing and report it",
+            "in the folder outside the repository that your brief names",
+            "from the flow's case, never from what the product prints",
+            "add `@smoke` only when the flow fits the map's definition of that set",
+            "Use a sandbox of its own, wait for a condition and never for a fixed time, and put no real data and no secret in it.",
+            "Run the finished script 3 times",
+            "All 3 must pass. When it fails every time, do the flow by hand: if the product fails too, report a finding with its severity",
+            "put a wrong expected result in on purpose, or run it on a copy of the code from before the change",
+            "It must fail at the check of the expected result, not earlier. Undo that edit.",
+            "run it 10 times in all (the runs so far count), skip step 4 and report a finding with the rate",
+            "do not hide it with a retry, a longer wait or a looser check",
+            "Only when you can show that the cause is in the script",
+            "`finding`: the product fails, or the cause of a failure is unknown.",
+        ],
+    );
+}
+
 /// A project's Triage lines decide what is sent back, but not for what must always block.
 #[test]
 fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_journey() {
@@ -3024,7 +3103,7 @@ fn no_round_follows_a_clean_one_and_ready_comes_after_the_final_checks() {
     in_order(
         &t,
         &[
-            "8. **Final commit and pull request,**",
+            "8. **Scripts, final commit and pull request.** First turn the passed flows into scripts, as \"Passed flows become scripts\" in `testing.md` says (not in fast mode). Then, if the plan allows them:",
             "The pull request stays a draft until step 10 marks it ready; only when the project's CI skips drafts, mark it ready now",
             "9. **CI,**",
             "10. **Final checks,**",
