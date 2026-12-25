@@ -4,6 +4,35 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.38.0] - 2026-12-25
+
+### Added
+
+- **agents:** Smaller parallel pieces, narrower tests, short pull requests and hold-position ([#66](https://github.com/iamcaominhtien/kanban-agent-kit/pull/66))
+
+  **Shipping a ticket (`kk-ship`)**
+
+  - States the goal in a few lines before the plan: for whom, what done means, what is not touched, how it is checked. It comes with the questions you already get, so one "ok" accepts both.
+  - Tests first the cases that others depend on, then what the change affects. A project can describe its tests in `docs/testing.md`: its areas, its commands, a small standing `@smoke` set, and which findings block, may wait or are not bugs. Without the file it works as before, and the report suggests one.
+  - After the test rounds, the tester can turn the main flows that passed into scripts in your project's own end-to-end tool. A script is added only when it passes three times in a row and fails when the feature is wrong. A flow that passes only sometimes is reported with its failure rate. Without `docs/testing.md` it proposes this and installs nothing.
+  - Pull requests stay short: a report you can read on a phone, with the details folded. Agents no longer post test cases or test rounds as comments on a pull request. On a public repository, anyone can read those folded details. A pull request stays a draft until CI and the last checks have passed.
+
+  **Splitting a ticket (`kk-breakdown`)**
+
+  - Pieces are smaller and run at the same time, also when they edit the same file. A piece waits only for something it really needs from another one, and the plan shows what runs together. The story's pull request opens as a draft after the first piece is merged.
+  - The coordinating session tells you in one line when a piece starts, finishes, is blocked or is restarted, without being asked. It checks all pieces every 10 minutes. If a piece needs a permission or a sign-in from you, it gives you the link.
+  - It no longer creates a `kk/KEY-slug` branch for cloud sessions. Each session gets its full instructions when it starts, and refuses to build when they arrive damaged.
+  - To run pieces in Claude's cloud, this version of the kit must be installed in the cloud environment, by its setup script or in the repository's own `.claude/`; a session that finds an older one builds nothing and says so. Otherwise the pieces run on your machine.
+
+  **Changing a position on evidence**
+
+  - New bundle `hold-position`, off until you install it: `kanban-kit install hold-position --scope user`. It tells the agent to check a doubt of yours before it keeps or changes a choice, to follow a decision of yours, to argue with a reviewer's findings, and to say where a number came from. Not proven to change the agent's behaviour.
+  - The `kk-advisor` skill marks each finding accepted, rejected or disputed, sends its rebuttal back to the advisor (at most two), and tells you where the two still disagree.
+
+  **In the terminal UI,** the Bundles tab counts a skill once, however many files it has, and shows how many more files it holds.
+
+  All of this except `hold-position` is in `lean-agents` 2.15.0.
+
 ## [0.37.1] - 2026-12-24
 
 ### Fixed
