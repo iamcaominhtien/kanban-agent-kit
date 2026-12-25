@@ -96,13 +96,16 @@ kanban-kit doctor                                    # check the kit's own recor
   - Nothing runs until you install it and enable a job.
 - `kk-setup`: a skill you start yourself (`/kk-setup`). It turns a pain point into a setup file (a note, a git hook, a job), or says plainly that it cannot.
 
-**Rules for an agent that asks permission to finish its own work**
+**Rules for how the agent works: finishing, owning, holding a position**
 
 - Off until you install them (`kanban-kit install NAME --scope user`, or the Bundles tab). None is proven to change the agent's behaviour: [docs/research/11-finish-your-own-work.md](docs/research/11-finish-your-own-work.md).
 - `finish-rule`: a rule file that tells the agent to finish in-scope work, to ask only about hard-to-undo actions, choices that are costly to undo and facts only you have, and to show evidence per requirement before it says a task is done.
 - `ownership`: a rule file with one sentence that makes the agent act as owner of the codebase.
   - Anthropic reports that this changes behaviour: duplicated code is combined, extra tests and notes appear, in some runs an existing feature behaved differently, and summaries can miss small changes.
   - At user scope it applies to every project. Your instructions and rules files still come first.
+- `hold-position`: a rule file that tells the agent to change its mind on evidence, not on who spoke last.
+  - A doubt of yours is checked before the agent keeps or changes a choice; a decision of yours is followed.
+  - A reviewer's findings are accepted, rejected or disputed with a reason, and a number comes with its source.
 - `end-check`: a `Stop` hook of kind `prompt`.
   - After each reply a small model (`haiku`) reads the ending and, at most once per reply, can send the agent back if it asked permission for work already in the task or left parts of it undone.
   - Questions about saving, deleting or spending are let through.
