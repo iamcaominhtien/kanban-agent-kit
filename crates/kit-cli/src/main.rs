@@ -20,7 +20,7 @@ fn main() -> ExitCode {
         Some(Cmd::Disable(t)) => cli::run_toggle(&cli, t, false),
         Some(Cmd::Context(a)) => cli::run_context(&cli, a),
         Some(Cmd::Tui(a)) => kit_cli::tui::run(&cli, &a.mcp_name),
-        Some(Cmd::Bundles) => cli::run_bundles(&cli),
+        Some(Cmd::Bundles { installed }) => cli::run_bundles(&cli, *installed),
         Some(Cmd::Install(a)) => cli::run_install(&cli, a),
         Some(Cmd::Uninstall(a)) => cli::run_uninstall(&cli, a),
         Some(Cmd::Kanban(a)) => cli::run_kanban(&cli, a),

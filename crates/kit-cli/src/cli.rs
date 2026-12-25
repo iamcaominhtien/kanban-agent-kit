@@ -53,7 +53,11 @@ pub enum Cmd {
     /// Interactive screen (default when run in a terminal)
     Tui(TuiArgs),
     /// List the bundles (skills, agents, hooks) kanban-kit can install, and where they are installed
-    Bundles,
+    Bundles {
+        /// List only the bundles installed here, at user or project scope
+        #[arg(long)]
+        installed: bool,
+    },
     /// Install a bundle: its skill and agent files and its hook entries
     Install(InstallArgs),
     /// Remove what an install added (files you changed are kept)
@@ -762,13 +766,13 @@ fn guard_project(eng: &Engine, target: Target, hint: &str) -> Result<(), KitErro
     Ok(())
 }
 
-/// Lists the bundles built into this kanban-kit, with where each one is installed.
-pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
+/// Lists this kanban-kit's bundles and where each is installed; `installed_only` keeps those.
+pub fn run_bundles(cli: &Cli, installed_only: bool) -> Result<(), KitError> {
     let all = kit_core::bundles::all()?;
     let eng = engine(cli)?;
     let mut docs = kit_core::plan::Docs::new(&eng.env, false);
     let inst = kit_core::install::installed(&mut docs)?;
-    let rows: Vec<serde_json::Value> = all
+    let mut rows: Vec<serde_json::Value> = all
         .iter()
         .map(|b| {
             let at: Vec<String> = inst
@@ -785,8 +789,22 @@ pub fn run_bundles(cli: &Cli) -> Result<(), KitError> {
             })
         })
         .collect();
+    if installed_only {
+        rows.retain(|r| r["installed"].as_array().is_some_and(|a| !a.is_empty()));
+    }
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&rows).expect("json"));
+        return Ok(());
+    }
+    if rows.is_empty() && installed_only {
+        // The hint keeps an `--agent` the user typed, so it lists the same agent's bundles.
+        let agent = match cli.agent {
+            Some(AgentArg::Antigravity) => " --agent antigravity",
+            _ => "",
+        };
+        println!(
+            "No bundle of this kanban-kit version is installed here (user or project scope); `kanban-kit bundles{agent}` lists them all."
+        );
         return Ok(());
     }
     if rows.is_empty() {
