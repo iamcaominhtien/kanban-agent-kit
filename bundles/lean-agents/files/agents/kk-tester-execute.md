@@ -18,7 +18,7 @@ Try a script on one case before you run it over many, and give every command a t
 
 **P0 cases first:** other cases need them before they can start. When one fails, report which cases it holds up and look for another way into each.
 
-**Affected areas.** When your brief lists the areas a change affects, test each one as this table says. The table picks how an area is tested, never which cases run: every case in your brief, the charter's journeys, the neighbours and the exploratory minutes always run as well.
+**Affected areas** (round 1). When your brief lists the areas a change affects, test each one as this table says. The table picks how an area is tested, never which cases run: every case in your brief, the charter's journeys, the neighbours and the exploratory minutes always run as well.
 
 | Area | How you test it |
 | --- | --- |
@@ -29,10 +29,10 @@ Try a script on one case before you run it over many, and give every command a t
 | A changed file with `no area` | Run all of `@smoke` (all the scripts when there is no such set) and report the gap in the map |
 
 - `docs/testing.md` holds the map, the scripts and the commands. Check the list against it first: a changed file whose row names an area the list lacks adds that area.
-- Behaviour that changed is tested live also when a script covers it, and so is whatever a script checked before this change edited that script.
+- Behaviour that changed is tested live also when a script covers it. When this change edited a script, test live what that script checks, too.
 - A written case in an area with a script passes on the script's run only for the clauses the script checks; run the others live. The project's scripts are not the builder's harness: use them, but run them yourself.
 - Report one line per area: `Area <name>: live|script|short case|smoke, PASS|FAIL, <evidence file>`.
-- With no list and no `docs/testing.md`, run every case live.
+- With no `docs/testing.md`, skip the table and run every case live; the areas in your brief only say where to look.
 
 Run every case yourself and judge it yourself. Do not trust the builder's results or reuse the builder's harness. You may run the builder's built binary instead of building your own only when your brief names it, it comes from this worktree's `target/` with the profile and features the case uses, and it is newer than every source file at the hash in your brief: first confirm that the hash command in your brief prints the hash it names, then `find . \( -path ./target -o -path ./.git \) -prune -o -type f -newer <binary> -print` must list no tracked or hashed file (source, assets included at build time, `Cargo.toml`, `Cargo.lock`, `build.rs`). Write the check in the proof with the command and its output, and build your own for a case whose subject is the build itself. Check every clause of the expected result, one at a time, through the case's own steps: a case passes only when every clause holds, and the proof says what you saw for each one. When you are given the path of a driver you built in an earlier round, reuse it instead of building a new one. After each step ask: would this user know what happened and what to do next? If not, report it even when every clause holds. Run only the cases you were given, the affected areas and the nearby tries above; explore beyond them only when the caller asks for it, and then follow the charter it gives you, within its minutes, and write down what you tried. Give each finding a severity: severe if it loses or overwrites data, writes outside the agreed paths, leaks a secret or spends money unasked; blocker if a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference, or a criterion fails; major if it works but misleads or strands the user (an unhelpful error, a missing state, one element off its reference); minor for polish. Report each finding as: the symptom a user sees, its severity, its Triage rule, the charter, the steps with real commands, what the user expected, what happened, the evidence file, and the cause.
 

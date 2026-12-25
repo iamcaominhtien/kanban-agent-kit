@@ -1,6 +1,6 @@
 # When there is no board
 
-`kk-breakdown` and `kk-ship` keep tickets, test cases, runs, evidence and the work log on the Kanban board. Read this file when the `kanban-ticket` skill is not installed or the board does not answer, and follow it wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
+`kk-breakdown` and `kk-ship` keep tickets, test cases, runs, evidence and the work log on the Kanban board. Follow this file, when the `kanban-ticket` skill is not installed or the board does not answer, wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
 
 Only the place of the record changes; every step, gate and proof stays.
 

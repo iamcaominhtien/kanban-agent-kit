@@ -2811,12 +2811,14 @@ fn the_self_test_runs_p0_first_and_not_every_case() {
     in_order(
         &t,
         &[
-            "1. **Every P0 case** (one that other cases need before they can start). A P0 case that fails is fixed before anything else is run.",
+            "1. **Every P0 case** (one that other cases need before they can start). A P0 case that fails is fixed before anything else is run, its own regression test apart.",
             "2. The unit tests related to the change.",
             "3. The existing scripts of every affected area.",
             "4. One check per criterion.",
             "5. Every case the writer marked `severe`",
             "The other cases are the tester's.",
+            "Do not start step 3 while one of these fails because of this change",
+            "One that fails the same way on the merge-base commit, or cannot run here, does not hold it",
         ],
     );
     let ship = ship_file(&sb, "SKILL.md");
@@ -2825,6 +2827,8 @@ fn the_self_test_runs_p0_first_and_not_every_case() {
         "Then read every case, run or not, against what was built: a case whose steps or names the build changed",
         "the marks `P0` and `severe` where they apply",
         "carries its cases, the list of affected areas (`testing.md`)",
+        "the scripts of its areas included, and pushes",
+        "Move the ticket to in progress.",
         "`testing.md` from step 1 to step 7",
     ] {
         assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
@@ -2847,8 +2851,9 @@ fn the_test_map_is_the_projects_and_a_project_without_one_has_a_path() {
     let areas = section(&f, "## The affected areas");
     for rule in [
         "`git diff --name-only` against the merge base",
-        "a path no row matches gets `no area`",
-        "go in every tester's brief",
+        "a path no row matches gets `no area` (only in a project with a map)",
+        "go in the brief of tester round 1",
+        "a P0 case to every tester whose cases need it",
     ] {
         assert!(areas.contains(rule), "the affected areas lack: {rule}");
     }
@@ -2866,12 +2871,13 @@ fn the_test_map_is_the_projects_and_a_project_without_one_has_a_path() {
         "**There is no file:** do not create it.",
         "have the tester run every case live",
         "propose the file",
+        "a story's child only lists the text",
     ] {
         assert!(t.contains(rule), "the test map lacks: {rule}");
     }
     let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
     assert!(
-        ex.contains("With no list and no `docs/testing.md`, run every case live."),
+        ex.contains("With no `docs/testing.md`, skip the table and run every case live"),
         "{ex}"
     );
     assert!(ship_file(&sb, "finish.md")
@@ -2909,8 +2915,11 @@ fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_jour
     for rule in [
         "**No line lowers a severe finding, a failed criterion or a main journey that cannot be finished.**",
         "Check that yourself before you leave a finding out",
-        "`later` and `not a bug` are not fixed and start no round",
-        "**First use** (no Triage lines yet)",
+        "`blocks` counts as a blocker",
+        "`later` and `not a bug` are not fixed, start no round and hold no gate, whatever their severity",
+        "A case that failed keeps its FAIL, so a merge into the main branch is then the user's",
+        "**First use** (the file has no Triage lines and no earlier run proposed any)",
+        "**The user corrects those lines, or grades a finding differently in a review:**",
         "for the user to correct; until then they decide nothing",
         "in the next pull request that is opened anyway, not in one of its own",
     ] {
@@ -2942,12 +2951,14 @@ fn no_round_follows_a_clean_one_and_ready_comes_after_the_final_checks() {
         &t,
         &[
             "8. **Final commit and pull request,**",
-            "The pull request stays a draft until step 10 marks it ready",
+            "The pull request stays a draft until step 10 marks it ready; only when the project's CI skips drafts, mark it ready now",
             "9. **CI,**",
             "10. **Final checks,**",
             "when step 12's conditions for `done` hold, mark the pull request ready",
+            "otherwise it stays a draft, or goes back to one",
             "11. **Merge,**",
             "leave the pull request as step 10 left it",
+            "no severe or blocker finding this work caused is open, a clause that step 11 excepts apart",
         ],
     );
     assert!(!t.contains("push, and mark the pull request ready"), "{t}");
