@@ -29,7 +29,7 @@ Follow the brief in `kk-delegate`, with these for the advisor:
 - **Only the views that fit**, by name from its prompt: how it fails, the frame (a better option, doing less), a diagnosis, tests, a first-time reader, filler. For a diff, also the files outside it that use what changed.
 - **One reader:** you. Ask for the report order its prompt already sets: verdict, findings with evidence, the alternative, what it did not check.
 
-For a discussion, the advisor cannot ask or answer back. Give it the options and ask for a recommendation with the strongest case against it; you bring the result to the user and carry on there.
+For a discussion, give it the options, your own position with its evidence, and the strongest case against you. Ask for its position, the best argument against that position, and what would change its mind. It cannot ask you anything, so expect to answer it in step 4.
 
 ## 3. Start it
 
@@ -41,11 +41,16 @@ If `kk-advisor` is not installed, say so and stop; do not review your own work i
 
 ## 4. When it comes back
 
-Open the files and lines it cites before you repeat a finding: it can be wrong. Then tell the user, in their language:
+Open the files and lines it cites before you repeat a finding: it can be wrong. Mark each finding accepted, rejected or disputed, with your reason; a report accepted whole, with nothing tested, has not been read. Before you accept one that changes the approach, look for the case against it.
+
+When a finding that changes the approach is disputed, or the user asked for a debate, send your rebuttal to the same agent with `SendMessage`: your evidence, and what would change your mind. At most two rebuttals, and only while a reply brings something new. A new argument or fact changes a position; repeating one does not.
+
+Then tell the user, in their language:
 1. The verdict and the reason that decides it.
 2. The findings that stand, worst first, each with what you will do about it.
 3. What you checked and found wrong in the report, if anything.
-4. The decisions that stay with the user.
+4. Where you and the advisor still disagree: both sides, your position and what decides it.
+5. The decisions that stay with the user.
 
 Findings in your own work that are in scope you fix now, with the check that shows the fix (`kk-verify`); for a review of a plan, fix the plan. A choice that is costly to undo, or an action that is hard to undo, goes to the user as one question with your recommendation (when they approved a plan or told you to decide, take the safe option and list it); a choice that is cheap to undo you take yourself and list. A finding you decide not to act on is listed with the reason, not dropped.
 

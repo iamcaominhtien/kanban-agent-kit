@@ -178,6 +178,13 @@ pub const EMBEDDED: &[Embedded] = &[
         )],
     },
     Embedded {
+        json: include_str!("../../../bundles/hold-position/bundle.json"),
+        files: &[(
+            "rules/hold-position.md",
+            include_str!("../../../bundles/hold-position/files/rules/hold-position.md"),
+        )],
+    },
+    Embedded {
         json: include_str!("../../../bundles/no-attribution/bundle.json"),
         files: &[],
     },

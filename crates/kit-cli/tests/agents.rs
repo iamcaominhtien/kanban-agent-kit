@@ -1206,7 +1206,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
         "bundle.json does not list kk-idea/SKILL.md"
     );
     // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0), no-board.md (2.12.0)
-    // and the eight files kk-ship and kk-breakdown were split into (2.15.1) are the only other additions
+    // and the eight files kk-ship and kk-breakdown were split into (2.15.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
