@@ -1,6 +1,6 @@
 # When there is no board
 
-`kk-breakdown` and `kk-ship` keep tickets, test cases, runs, evidence and the work log on the Kanban board. Follow this file, when the `kanban-ticket` skill is not installed or the board does not answer, wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
+Follow this file, when the `kanban-ticket` skill is not installed or the board does not answer, wherever those skills say `kb`, "the board", "the ticket" or "a Docs page". With a board, use none of it. When the board app is on this computer and only not running, offer to start it first (only before the plan is approved; after that keep the record as this file says).
 
 Only the place of the record changes; every step, gate and proof stays.
 
@@ -64,11 +64,11 @@ This table is for the GitHub record; with a plan file, all of it stays in that f
 
 With `Run: autonomous` no cloud child is started: the children are headless runs beside this conversation. Otherwise **offer them only** when the record is on GitHub and the kit is installed in the cloud environment: this session is a cloud one that has the `kk-ship` skill, or the user says it is. Say so at the Where question (step 7 in `kk-breakdown`'s `SKILL.md`), in place of what it says about a branch. With a plan file, or without the kit there, run the children on this machine.
 
-This replaces the run-files branch and the header in `kk-breakdown`'s `run-cloud.md`. The rest of that file, how the session is started, and `watch.md`, how it is watched, stay. The prompt is the brief, filled in, followed by this (COORDINATOR as `run-cloud.md` says):
+This replaces the run-files branch and the header in `kk-breakdown`'s `run-cloud.md`. The rest of that file and `watch.md` stay. The prompt is the brief, filled in, followed by this (COORDINATOR as `run-cloud.md` says):
 
 > Your piece is issue CHILD and the plan is in issue STORY. Before anything else look for the `kk-ship` skill; without it, do nothing but comment `KK-REPORT: blocked`, the UTC time and that reason on your issue and send the message below. No one can answer a question in this run: decide as `kk-ship`'s "Deciding without the user" says (its `SKILL.md`), and put what only someone else can settle in your report with `KK-REPORT: blocked` and your recommendation, after the rest is done. A report on an issue is always a new comment, never an edited one. Report on GitHub first. Then, each time you write a `KK-REPORT` line, call `send_message` (the cloud session tool that takes a session id, not `SendMessage`; load it first if it is only listed) once to COORDINATOR, the session that started you, with one line: `KK-REPORT: done|blocked|failed CHILD, URL`, plus your recommendation when it is `blocked`; if the tool is missing, or the call is refused or fails, do not try again (when COORDINATOR is `none`, send nothing). Use `gh api`; `gh pr` may be refused. The repository's `CLAUDE.md` wins over any default of this session, attribution lines included. Push only the branch this session works on.
 
-Two changes to what `kk-breakdown`'s `watch.md` watches. For the story's own run, whose pull request targets the main branch, write that branch in place of `story/gh-N-slug` and the story's issue number for `N`.
+Two changes to `kk-breakdown`'s `watch.md`. For the story's own run, whose pull request targets the main branch, write that branch in place of `story/gh-N-slug` and the story's issue number for `N`.
 
 - In the script, replace its `select(...)` with this one, so a pull request from a fork with a guessed title is not taken for the child's:
 

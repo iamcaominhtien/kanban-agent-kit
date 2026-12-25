@@ -1,6 +1,6 @@
 # Phase 1: the plan
 
-The loop, its steps, the rules and Phase 2 are in `SKILL.md`.
+Phase 2 and the rules are in `SKILL.md`.
 
 ## Before writing it
 
