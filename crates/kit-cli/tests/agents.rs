@@ -967,7 +967,9 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     assert!(
         pos("3. **Advisor review.**") < pos("4. **Tester round 1: every case, every finding.**")
     );
-    assert!(pos("7. **When the rounds end.**") < pos("8. **Scripts, final commit and pull request.**"));
+    assert!(
+        pos("7. **When the rounds end.**") < pos("8. **Scripts, final commit and pull request.**")
+    );
     assert!(pos("9. **CI,**") < pos("10. **Final checks,**"));
     // the old unbounded wording is gone
     assert!(!t.contains("code shared with other cases"), "{t}");
