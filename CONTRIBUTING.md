@@ -10,7 +10,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'    # the release tool
 ```
 
 Tests run in a sandbox HOME and never touch the real `~/.claude*`.
-CI (`.github/workflows/ci.yml`) runs the same on Linux and Windows for every pull request and on `main` (macOS is off for now, because GitHub often has no runner for it).
+CI (`.github/workflows/ci.yml`) runs the same on Linux and Windows for every pull request and on `main` (not on macOS, because GitHub often has no runner for it: there the Rust tests run in the release, before the macOS binaries are attached).
 
 ## Claude Code hooks
 
@@ -98,7 +98,8 @@ The merged commit of a pull request **is** the release, so a pull request that r
 
    Both macOS targets are built by one job on `macos-latest`. Only when that job gets no runner,
    a second one builds them on `macos-15-intel`, where the Apple silicon binaries are built but
-   not run.
+   not run; when a re-run gets a `macos-latest` runner, it runs the ones already released. Either job
+   runs the Rust tests first, and attaches nothing when one fails.
 5. When that workflow has finished, red or green, `.github/workflows/npm.yml` puts the published
    release's binaries on npm (`tools/npm_pack.py`): `kanban-kit-darwin-arm64`, `-darwin-x64`,
    `-linux-x64`, `-windows-x64`, then `kanban-kit`, which runs the one that fits. A platform the
