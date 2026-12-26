@@ -451,6 +451,8 @@ pub enum Op {
     Agent(crate::agents::AgentEdit),
     /// Set (or with None clear) the default subagent model, via the env settings of a scope.
     SubagentModel(crate::agents::SubagentModel),
+    /// Set (or with None remove) the percentage at which Claude Code auto-compacts, in a scope.
+    AutoCompact(crate::autocompact::AutoCompact),
     /// Write (`Some`) or delete (`None`) the user's `limits.json`.
     Limits(Option<crate::limits::Limits>),
     /// Write (`Some`) or delete (`None`) this project's own limits file.

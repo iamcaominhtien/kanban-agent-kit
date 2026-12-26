@@ -64,6 +64,8 @@ pub enum Cmd {
     Agent(AgentArgs),
     /// Set (or remove) the model every subagent uses, through the CLAUDE_CODE_SUBAGENT_MODEL setting
     SubagentModel(SubagentModelArgs),
+    /// Show or set the percentage of the auto-compact window at which Claude Code compacts (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
+    Autocompact(AutocompactArgs),
     /// Show or set how many subagents may run at once in one session (needs the `limit-agents` bundle)
     Limits(LimitsArgs),
     /// Show your CLAUDE.md files (user, project, local) with their size and an estimate of their tokens; read-only
@@ -187,6 +189,13 @@ pub struct SubagentModelArgs {
     /// Also beat the model written in an agent file and the model Claude picks per call
     #[arg(long)]
     pub force: bool,
+}
+
+/// Options of the `autocompact` command.
+#[derive(Args)]
+pub struct AutocompactArgs {
+    /// 1 to 100 (`68%` works too), `default` (68) or `unset` to remove what kanban-kit set; omit to show
+    pub percent: Option<String>,
 }
 
 /// How the Kanban switch treats the skill and the MCP server.
@@ -1848,6 +1857,74 @@ pub fn run_subagent_model(cli: &Cli, a: &SubagentModelArgs) -> Result<(), KitErr
         force: a.force,
     });
     run_ops(cli, &eng, &[op], "subagent-model", "", "")
+}
+
+/// Shows, sets or removes the percentage at which Claude Code auto-compacts, in one scope.
+pub fn run_autocompact(cli: &Cli, a: &AutocompactArgs) -> Result<(), KitError> {
+    use kit_core::autocompact::{self, ENV_PCT};
+    let target = cli.target()?;
+    let eng = engine(cli)?;
+    if eng.env.harness == Harness::Antigravity {
+        return Err(KitError::User(format!(
+            "`autocompact` sets Claude Code's {ENV_PCT} env var; Antigravity has no such setting"
+        )));
+    }
+    guard_project(
+        &eng,
+        target,
+        "run kanban-kit inside a project or use --scope user",
+    )?;
+    let Some(p) = &a.percent else {
+        show_autocompact(cli, &autocompact::read(&eng.env, target)?);
+        return Ok(());
+    };
+    let percent = if p == "unset" {
+        None
+    } else {
+        Some(autocompact::parse_percent(p)?)
+    };
+    let op = Op::AutoCompact(kit_core::AutoCompact { target, percent });
+    run_ops(cli, &eng, &[op], "autocompact", "", "")
+}
+
+/// Prints what one scope says about auto-compaction, and what wins over it.
+fn show_autocompact(cli: &Cli, s: &kit_core::autocompact::State) {
+    use kit_core::autocompact::{self, DEFAULT_PERCENT};
+    let percent = s
+        .value
+        .as_ref()
+        .and_then(|v| v.as_str())
+        .and_then(|v| v.parse::<u8>().ok())
+        .filter(|p| (1..=100).contains(p));
+    if cli.json {
+        let file = |x: &Option<(std::path::PathBuf, serde_json::Value)>| {
+            x.as_ref()
+                .map(|(path, value)| json!({"path": path.display().to_string(), "value": value}))
+        };
+        let v = json!({
+            "percent": percent,
+            "value": s.value,
+            "overridden_by": file(&s.overridden_by),
+            "inherited": file(&s.inherited),
+        });
+        println!("{}", serde_json::to_string_pretty(&v).expect("json"));
+        return;
+    }
+    match (&s.value, percent) {
+        (_, Some(p)) => println!("autocompact: {p}% of the window"),
+        (Some(v), None) => {
+            println!("autocompact: {v} is not a percentage from 1 to 100 (a string such as \"68\")")
+        }
+        (None, _) => println!(
+            "autocompact: not set here (`kanban-kit autocompact default` sets {DEFAULT_PERCENT}%)"
+        ),
+    }
+    if let Some((path, value)) = &s.inherited {
+        println!("note: your user settings set {value} ({})", path.display());
+    }
+    if let Some((path, value)) = &s.overridden_by {
+        println!("note: {}", autocompact::override_note(path, value));
+    }
 }
 
 /// A byte count as text: plain bytes below 1 KB, else whole kilobytes.
