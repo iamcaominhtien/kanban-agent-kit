@@ -1,6 +1,6 @@
 {
   "name": "lean-agents",
-  "version": "2.14.0",
+  "version": "2.15.0",
   "description": "Subagents and skills for work that floods the main context: test runs on a cheap model, an Opus adviser, a test writer and executor, a search agent, a delegation rule, and skills to ship, delegate, call the advisor, verify, write for a reader, develop an idea and break a ticket down",
   "files": [
     {
@@ -41,6 +41,22 @@
     },
     {
       "dest": "skills",
+      "path": "kk-ship/plan.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-ship/fast-mode.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-ship/testing.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-ship/finish.md"
+    },
+    {
+      "dest": "skills",
       "path": "kk-ship/no-board.md"
     },
     {
@@ -50,6 +66,30 @@
     {
       "dest": "skills",
       "path": "kk-breakdown/SKILL.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/story.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/run-desktop.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/run-terminal.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/run-cloud.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/watch.md"
+    },
+    {
+      "dest": "skills",
+      "path": "kk-breakdown/footer.md"
     },
     {
       "dest": "skills",

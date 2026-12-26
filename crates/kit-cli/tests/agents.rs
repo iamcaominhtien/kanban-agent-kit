@@ -47,6 +47,40 @@ fn skill_file(sb: &Sb, n: &str) -> std::path::PathBuf {
     sb.home().join(".claude/skills").join(n).join("SKILL.md")
 }
 
+/// The files of one skill as the bundle lists them, `SKILL.md` first.
+fn skill_files(n: &str) -> Vec<String> {
+    let b: Value =
+        serde_json::from_str(include_str!("../../../bundles/lean-agents/bundle.json")).unwrap();
+    let files: Vec<String> = b["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["dest"] == "skills")
+        .filter_map(|f| f["path"].as_str().unwrap().strip_prefix(&format!("{n}/")))
+        .map(String::from)
+        .collect();
+    assert_eq!(files[0], "SKILL.md", "{n}: {files:?}");
+    files
+}
+
+/// The whole text of a skill: every installed file of its folder, one after the other.
+fn skill_text(sb: &Sb, n: &str) -> String {
+    let dir = skill_file(sb, n).with_file_name("");
+    let mut files = skill_files(n);
+    assert_eq!(
+        fs::read_dir(&dir).unwrap().count(),
+        files.len(),
+        "{n}: the folder holds a file the bundle does not list"
+    );
+    // no-board.md last, so a position in the text is the one in the skill's own files
+    files.sort_by_key(|f| f == "no-board.md");
+    files
+        .iter()
+        .map(|f| sb.read(&dir.join(f)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 const SKILLS: [&str; 7] = [
     "kk-no-slop",
     "kk-delegate",
@@ -878,7 +912,7 @@ fn the_delegate_skill_carries_the_model_and_effort_table_and_the_approval_rule()
 #[test]
 fn the_ship_skill_requires_the_last_review_after_the_last_change() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for lead in [
         "**The last review comes after the last change to the code.**",
         "**Before moving the ticket to review,**",
@@ -893,10 +927,6 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
             && t.contains("GIT_INDEX_FILE=\"$t\" git add -N ."),
         "{t}"
     );
-    assert!(
-        t.contains("moving the ticket to review is the request for that review"),
-        "{t}"
-    );
     assert!(t.contains("never review your own work in its place"), "{t}");
 }
 
@@ -904,7 +934,7 @@ fn the_ship_skill_requires_the_last_review_after_the_last_change() {
 fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     // KAK-18: a kk-ship run on KAK-12 spent 194 minutes in an unbounded tester loop
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         "**One loop for the whole ticket.**",
         "There is no check gate between parts",
@@ -915,14 +945,14 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
         "**Build, and write the cases at the same time.**",
         "it does not read the diff",
         "**Advisor review.**",
-        "it runs the plan's exploratory charter once, as the user of that charter, within its minutes",
+        "the plan's exploratory charter with its minutes. It keeps its driver for the later rounds; only this round explores.",
         "There is no fifth.",
         "Leave the ticket in progress when a criterion failed or was not reached.",
         "there is no other kind of re-run by a tester",
-        "**Final commit and pull request,** if the plan allows them",
+        "**Scripts, final commit and pull request.**",
         "not a sleep loop",
         "**Final checks,** once CI is green, or red only for causes this ticket did not create",
-        "**Related tests only.** Apart from the self-test, tester round 1 and step 6's shared-part rule, do not run the whole case set again",
+        "**Related tests only.** Apart from tester round 1 and step 6's shared-part rule, do not run the whole case set again",
         "The builder may raise it, never lower it.",
         "If the projection passes twice the plan, tell the user and go on.",
     ] {
@@ -933,7 +963,9 @@ fn the_ship_skill_runs_one_bounded_loop_with_related_tests_only() {
     assert!(
         pos("3. **Advisor review.**") < pos("4. **Tester round 1: every case, every finding.**")
     );
-    assert!(pos("7. **When the rounds end.**") < pos("8. **Final commit and pull request,**"));
+    assert!(
+        pos("7. **When the rounds end.**") < pos("8. **Scripts, final commit and pull request.**")
+    );
     assert!(pos("9. **CI,**") < pos("10. **Final checks,**"));
     // the old unbounded wording is gone
     assert!(!t.contains("code shared with other cases"), "{t}");
@@ -948,7 +980,7 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
     // KAK-41: the tester found about 7 residual defects per ticket, none severe; the advisor
     // found the severe ones, so fast mode drops the tester and keeps the advisor
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     assert!(
         t.contains("### Fast mode")
             && t.contains("never choose it yourself")
@@ -1017,7 +1049,7 @@ fn the_ship_skill_has_a_fast_mode_that_keeps_one_independent_review() {
 fn the_ship_skill_cuts_the_time_after_the_build() {
     // KAK-41: eight kk-ship runs spent a median 71 min on checks after the build
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     // F: the draft pull request opens after the self-test, so CI runs during the review
     assert!(
         t.contains("**Open the draft pull request now,**")
@@ -1032,9 +1064,14 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
     );
     // G: the tester may reuse the builder's binary only after a file-time check
     assert!(
-        t.contains("newer than every source file at the hash in its brief")
-            && t.contains("is built by the tester"),
+        t.contains("the path of the builder's binary if it may use that, the content hash with its command"),
         "{t}"
+    );
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(
+        ex.contains("newer than every source file at the hash in your brief")
+            && ex.contains("build your own for a case whose subject is the build itself"),
+        "{ex}"
     );
     // A: a whole-suite criterion is met by CI, in the plan and in the loop rules
     assert!(
@@ -1058,9 +1095,12 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
     assert!(
         t.contains(
             "Case budget: one case per journey, one per applicable test kind, one per named risk"
-        ) && t.contains("checks every exact number and name in an expected result"),
+        ),
         "{t}"
     );
+    assert!(sb
+        .read(&agent_file(&sb, "kk-tester-writer"))
+        .contains("exact number"));
     for phrase in [
         "push each fix batch to the draft",
         "if the plan allows commit, push and opening the pull request",
@@ -1137,10 +1177,15 @@ fn a_screen_is_judged_by_looking_at_its_screenshot() {
             && wr.contains("Vietnamese and CJK text"),
         "{wr}"
     );
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     assert!(
         t.contains("A screen is judged by looking.")
-            && t.contains("the tester opens both images and looks at them"),
+            && t.contains(
+                "the brief also names each screen's screenshot command and reference image"
+            )
+            && sb
+                .read(&agent_file(&sb, "kk-tester-execute"))
+                .contains("without having opened both images is a fail of your own run"),
         "{t}"
     );
 }
@@ -1171,7 +1216,8 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             .any(|f| f["dest"] == "skills" && f["path"] == "kk-idea/SKILL.md"),
         "bundle.json does not list kk-idea/SKILL.md"
     );
-    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0) and no-board.md (2.12.0) are the only other additions
+    // the ten files of 2.0.0 are all still listed; kk-breakdown (2.4.0), the kk-advisor skill (2.10.0), no-board.md (2.12.0)
+    // and the ten files kk-ship and kk-breakdown are split into (2.15.0) are the only other additions
     for (dest, path) in [
         ("agents", "kk-explorer.md"),
         ("agents", "kk-test-runner.md"),
@@ -1189,7 +1235,7 @@ fn kk_idea_ships_in_lean_agents_from_2_1_0_and_the_bundle_lists_it() {
             "{dest}/{path} is gone from bundle.json"
         );
     }
-    assert_eq!(files.len(), 14, "{files:?}");
+    assert_eq!(files.len(), 24, "{files:?}");
     let sb = Sb::new();
     let j = sb.json(&["bundles", "--json"]);
     let lean = j
@@ -1660,7 +1706,12 @@ fn the_kk_advisor_skill_names_only_agents_and_skills_the_kit_installs() {
 // ---- kk-breakdown: break a ready ticket into pieces, then ship (KAK-21) ----
 
 fn breakdown_text(sb: &Sb) -> String {
-    sb.read(&skill_file(sb, "kk-breakdown"))
+    skill_text(sb, "kk-breakdown")
+}
+
+/// `watch.md` of `kk-breakdown`: how the coordinating session is woken and what it says.
+fn watch_text(sb: &Sb) -> String {
+    sb.read(&skill_file(sb, "kk-breakdown").with_file_name("watch.md"))
 }
 
 #[test]
@@ -1685,7 +1736,7 @@ fn kk_breakdown_ships_in_lean_agents_from_2_4_0_and_the_bundle_lists_it() {
     // installed, with the same bytes as the source file
     let sb = sb();
     assert_eq!(
-        breakdown_text(&sb),
+        sb.read(&skill_file(&sb, "kk-breakdown")),
         include_str!("../../../bundles/lean-agents/files/skills/kk-breakdown/SKILL.md")
     );
 }
@@ -1744,13 +1795,82 @@ fn kk_breakdown_asks_in_detail_when_the_ticket_is_not_ready() {
     assert!(ready.contains("never create a piece twice"), "{ready}");
 }
 
+/// The goal is agreed before the plan, in the one batch of questions or at the top of the plan,
+/// and never in a round of its own. `plan.md` holds the rule; `kk-breakdown` points to it.
+#[test]
+fn the_goal_is_agreed_before_the_plan_without_an_extra_round() {
+    let sb = sb();
+    let plan = sb.read(&skill_file(&sb, "kk-ship").with_file_name("plan.md"));
+    let before = section(&plan, "## Before writing it");
+    for rule in [
+        // six things, looked up before anything is asked
+        "Find six things: the steps usually taken for such work, what to watch out for, the tools, how it will be checked, where the information comes from, and what good looks like.",
+        "Ask only what is still missing and would change the result, each with the default you would take; a detail that leaves the goal as it is goes under \"Check these first\" instead.",
+        "**State the goal** in 3 to 5 lines: for whom, what done means, what is not touched, how it is checked.",
+        "**Send one batch: the goal on top, the questions under it.**",
+        "always ask one more: \"what would make you reject this even if every criterion passes?\", with your best guess as its default.",
+        "write it in section 3 with its check, also when it comes with the go",
+        "One \"ok\" agrees the goal and every default.",
+        "End the turn there and write no plan before the answer; a stop hook or a rule about finishing work is not an answer.",
+        "ask again only if an answer opens a question that changes the result",
+        "Never send the goal in a round of its own, nor the questions one at a time.",
+        // nothing to ask: no stop is added
+        "**When at most that last question is left,** send no batch: write the plan, with that question under \"Check these first\", so the go answers it too.",
+        // an idea nobody can picture yet is not a batch of questions
+        "**A raw idea goes to `kk-idea`,** not into a batch: the user cannot picture the result, or you cannot write \"what done means\" even as a default.",
+        "A vague request whose default the code shows is not raw.",
+        "Start that skill, say so above its brief, and write no plan. When the user has picked a direction, go back to item 1; that skill's rules end there.",
+        "**What the user specified is taken as given:**",
+    ] {
+        assert!(before.contains(rule), "plan.md lacks: {rule}");
+    }
+    let pos = |s: &str| before.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    assert!(pos("**Look it up.**") < pos("**A raw idea"));
+    assert!(pos("**A raw idea") < pos("**State the goal**"));
+    assert!(pos("**State the goal**") < pos("**Send one batch"));
+    let itself = section(&plan, "## The plan itself");
+    for rule in [
+        "The goal opens the plan, above the sections.",
+        "paste the goal, \"Check these first\" and the plan's path in chat",
+        "The go approves the plan: goal, criteria,",
+        // the one sentence that keeps a run inside what the user allowed
+        "Anything not listed is not allowed.",
+    ] {
+        assert!(itself.contains(rule), "plan.md lacks: {rule}");
+    }
+
+    let t = sb.read(&skill_file(&sb, "kk-breakdown"));
+    let ready = section(&t, "## 1. Check that the ticket is ready");
+    assert!(
+        ready.contains(
+            "follow items 1 to 5 of \"Before writing it\" in `kk-ship`'s `plan.md` (read them now; item 2 hands a raw idea to `kk-idea`)"
+        ),
+        "{ready}"
+    );
+    assert!(
+        ready.contains("List the gaps before you send the batch."),
+        "{ready}"
+    );
+    assert!(ready.contains("all in that batch"), "{ready}");
+    assert!(
+        t.contains("(asked in the batch of step 1; with no batch, ask it with the open questions)"),
+        "{t}"
+    );
+    assert!(
+        section(&t, "## 5. Write the plan").contains("**The goal** of step 1 opens it."),
+        "{t}"
+    );
+    // one place holds the rule
+    assert!(!t.contains("in 3 to 5 lines"), "{t}");
+}
+
 #[test]
 fn kk_breakdown_picks_a_story_only_for_more_than_one_pull_request() {
     let t = breakdown_text(&sb());
     let shape = section(&t, "## 2. Choose the shape");
     assert!(
         shape.contains(
-            "**Story:** only when one pull request would mix parts that must be merged separately"
+            "**Story:** when two or more parts can each be built and checked on their own, each in its own pull request"
         ),
         "{shape}"
     );
@@ -1798,7 +1918,7 @@ fn kk_breakdown_writes_nothing_and_ships_nothing_before_the_user_agrees() {
         "never run the whole batch again",
         // a child waits for its blockers to merge into the story branch; the run merges them
         // itself when the user allowed it, and never closes a ticket
-        "A child starts building only when every ticket it waits for is merged",
+        "whose blockers are all merged into the story branch (check the branch, not the board's blocker marks)",
         "it never closes a ticket",
         "if the user did not allow the merge, tell the user which pull requests to merge",
     ] {
@@ -1898,7 +2018,7 @@ fn kk_breakdown_has_an_advisor_review_the_plan_before_the_user_sees_it() {
         "**Ambiguity:**",
         "**Checks:**",
         "**Coverage:**",
-        "**Order and overlap:**",
+        "**Order and waits:**",
         "**Pictures:**",
     ] {
         assert!(r.contains(check), "the review lacks {check}");
@@ -1959,7 +2079,7 @@ fn kk_breakdown_uses_only_kb_commands_and_flags_the_board_skill_documents() {
 #[test]
 fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     for rule in [
         "never tells the advisor or a tester to skip a finding or to stop reporting it",
         "stays open until a later run confirms the fix",
@@ -1992,7 +2112,7 @@ fn a_merge_gate_keeps_findings_and_cases_and_a_story_needs_no_later_click() {
 #[test]
 fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     for rule in [
         "### Deciding without the user",
         "**Cheap to undo and inside the scope: decide.**",
@@ -2026,7 +2146,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
         "its criteria move, word for word, to a new ticket",
         "or its piece is postponed, and none is still open against it",
         "**Model and effort:** start every child, and the story's own run, with this conversation's model and effort, both named in the start call",
-        "In cloud sessions each child has a machine of its own, so slow cases are no reason to wait.",
+        "queues the tests that drive a real interface, not the children",
     ] {
         assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
     }
@@ -2046,7 +2166,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
 #[test]
 fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     let at = |s: &str| ship.find(s).unwrap_or_else(|| panic!("missing {s}"));
     let (all, story, main, end) = (
         at("The gates for every merge:"),
@@ -2079,7 +2199,7 @@ fn the_story_gate_lists_small_things_and_the_main_gate_keeps_them_out() {
 #[test]
 fn a_test_round_reports_everything_and_the_rounds_are_counted() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     for rule in [
         "**Report everything at once.**",
         "Change no file of the project while a round runs",
@@ -2128,8 +2248,7 @@ fn a_test_round_reports_everything_and_the_rounds_are_counted() {
 #[test]
 fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
-    let ship_lower = ship.to_lowercase();
+    let ship = skill_text(&sb, "kk-ship");
     // kk-ship itself has no Phase-1 skip escape hatch; it always presents the plan for approval
     for forbidden in [
         "kk-breakdown",
@@ -2142,10 +2261,17 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "phase 1 is skipped",
         "phase 1 was skipped",
     ] {
-        assert!(
-            !ship_lower.contains(forbidden),
-            "kk-ship must not contain {forbidden:?}"
-        );
+        for f in skill_files("kk-ship") {
+            // no-board.md serves both skills, so it names the other one; it skips nothing either
+            if f == "no-board.md" && forbidden.ends_with("breakdown") {
+                continue;
+            }
+            let t = sb.read(&skill_file(&sb, "kk-ship").with_file_name(&f));
+            assert!(
+                !t.to_lowercase().contains(forbidden),
+                "kk-ship/{f} must not contain {forbidden:?}"
+            );
+        }
     }
     // positive Phase 1 approval gate, including guard against finish-rule / stop hooks
     for gate in [
@@ -2166,18 +2292,23 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
         "the open-findings rule",
         "**Fast mode**",
         "`Mode: fast`",
+        "which pieces it is not for: check each piece against it",
+    ] {
+        assert!(plan.contains(item), "the plan lacks {item}");
+    }
+    let fast = ship_file(&sb, "fast-mode.md");
+    for item in [
         "`~/.claude*`",
         "CI workflows",
         "`--json`",
         "terminal UI",
         "animation",
     ] {
-        assert!(plan.contains(item), "the plan lacks {item}");
+        assert!(fast.contains(item), "fast-mode.md lacks {item}");
     }
     let ship_sec = section(&t, "## 9. Ship, if the user chose it");
     for rule in [
         "This plan is `kk-ship`'s Phase 1, done once, here",
-        "`kk-ship` itself always runs Phase 1 unless this handoff tells it to skip it",
         "`kk-ship` skips its Phase 1 and starts at Phase 2",
         "no read-back, no questions, no brainstorm, no new plan and no plan mode",
         "Read the whole breakdown Docs page",
@@ -2203,8 +2334,7 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     for item in [
         "skipping Phase 1 entirely (no read-back, no questions, no brainstorm, no new plan and no plan mode) and starting directly at Phase 2",
         "For this run, this brief overrides `kk-ship`'s Phase 1 approval gate",
-        "Read the whole Docs page PAGE (`For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, plus section S named after this piece)",
-        "honour `Mode: fast`",
+        "Read the whole Docs page PAGE (`For shipping`, `Interface`, `The tests`, `Out of scope`, `Open questions`, plus SECTION)",
         "if `Allowed without asking` or the budget is missing, build nothing and report `KK-REPORT: blocked`",
         "at most three tester rounds and the fourth it allows",
         "ask nobody, neither then nor later: decide as `kk-ship`'s \"Deciding without the user\" says",
@@ -2213,16 +2343,14 @@ fn kk_ship_takes_the_breakdown_approval_as_its_go() {
     }
     let manual = line_matching("With no `claude` command either");
     assert!(
-        manual.contains("the filled-in brief above") && manual.contains("skips Phase 1"),
+        manual.contains("the filled-in brief of `story.md` to paste into a new session"),
         "{manual}"
     );
     let resume = line_matching("**A child already in progress**");
     for item in [
-        "overrides `kk-ship`'s Phase 1 approval gate",
-        "skip Phase 1",
-        "starting in Phase 2",
-        "re-reads the whole Docs page PAGE",
-        "continues that run; do not write a new plan for it",
+        // the brief above skips Phase 1 and names the plan page
+        "with the brief above, plus:",
+        "This piece is in progress: read its work log and the existing diff, and continue that run.",
     ] {
         assert!(resume.contains(item), "resume lacks: {item}\n{resume}");
     }
@@ -2250,6 +2378,162 @@ fn kk_breakdown_description_says_when_to_use_it_and_when_not() {
     assert!(!h.contains("\nskills:") && !h.contains("\nmodel:"), "{h}");
 }
 
+// ---- the skills are split into files read on demand ----
+
+/// The `name.md` files a text points at: whole code spans, so a path or a sample name is not one.
+fn pointers(t: &str) -> std::collections::BTreeSet<String> {
+    t.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|s| s.strip_prefix("kk-ship/").unwrap_or(s))
+        .filter(|s| {
+            s.strip_suffix(".md").is_some_and(|n| {
+                !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+            })
+        })
+        .map(String::from)
+        .collect()
+}
+
+/// A file nothing points at is never read, and a pointer to a file that is not installed sends the
+/// agent nowhere: every file is reached from its skill's `SKILL.md`, every pointer ends at a file.
+#[test]
+fn every_file_of_the_split_skills_is_pointed_to_and_every_pointer_has_its_file() {
+    let sb = sb();
+    let ship = skill_files("kk-ship");
+    // files of another skill, or that a run writes itself
+    let elsewhere = ["diagram-guide.md", "cases.md"];
+    for skill in ["kk-ship", "kk-breakdown"] {
+        let files = skill_files(skill);
+        let read = |f: &str| sb.read(&skill_file(&sb, skill).with_file_name(f));
+        let mut reached = std::collections::BTreeSet::from(["SKILL.md".to_string()]);
+        let mut todo = vec!["SKILL.md".to_string()];
+        while let Some(f) = todo.pop() {
+            for p in pointers(&read(&f)) {
+                if files.contains(&p) && reached.insert(p.clone()) {
+                    todo.push(p);
+                }
+            }
+        }
+        for f in &files {
+            assert!(reached.contains(f), "nothing in {skill} points to {f}");
+            for line in read(f).lines() {
+                for p in pointers(line) {
+                    if files.contains(&p) || elsewhere.contains(&p.as_str()) {
+                        continue;
+                    }
+                    // the other skill's file: it exists there, and the line says whose it is
+                    let other = if skill == "kk-ship" {
+                        skill_files("kk-breakdown")
+                    } else {
+                        ship.clone()
+                    };
+                    assert!(
+                        other.contains(&p),
+                        "{skill}/{f} points to {p}: no such file"
+                    );
+                    let name = if skill == "kk-ship" {
+                        "kk-breakdown"
+                    } else {
+                        "kk-ship"
+                    };
+                    let at = line.find(&format!("{p}`")).unwrap();
+                    let from = line[..at]
+                        .char_indices()
+                        .rev()
+                        .nth(250)
+                        .map_or(0, |(i, _)| i);
+                    assert!(
+                        line[from..at].contains(name)
+                            || line[at..].starts_with(&format!("{p}` in the `{name}`")),
+                        "{skill}/{f}: whose file is {p}? {line}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A step of the other skill is named with its file: the reader may not have that file open.
+#[test]
+fn a_step_of_the_other_skill_names_its_file() {
+    let sb = sb();
+    let mut seen = 0;
+    for f in skill_files("kk-breakdown") {
+        let t = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name(&f));
+        for s in t.split(". ") {
+            for step in ["step 9", "step 11", "step 12"] {
+                if s.contains("`kk-ship`") && s.contains(step) {
+                    seen += 1;
+                    assert!(s.contains("`finish.md`"), "{f}: {s}");
+                }
+            }
+        }
+        assert!(
+            !t.contains("`kk-ship` section"),
+            "{f} names a section without its file"
+        );
+    }
+    assert!(seen >= 6, "found {seen} steps of kk-ship");
+    let nb = sb.read(&no_board_file(&sb));
+    assert!(!nb.contains("`kk-breakdown` step"), "{nb}");
+}
+
+/// What makes the split safe: the plan is always read, nothing is merged or reported before
+/// `finish.md`, a compaction loses no file, and a cloud child gets every file.
+#[test]
+fn the_split_skills_say_when_each_file_must_be_read() {
+    let sb = sb();
+    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    for rule in [
+        "**Read `plan.md` beside this file now, and follow it.**",
+        "Read it every time, also for a small ticket or a clear request.",
+        "**Steps 8 to 12 are in `finish.md` beside this file:**",
+        "never mark a pull request ready, merge, move the ticket to review or write a report or a `KK-REPORT` line before you have read it, also when the run ends early or is blocked",
+        "**Self-test, P0 cases first.** Read `testing.md` beside this file",
+        "Read `fast-mode.md` beside this file when the user asks for it",
+        "before you write the goal or start any agent",
+        "In fast mode there is no case writer (`fast-mode.md`)",
+        "read step 11 in `finish.md` before you count such a failure",
+    ] {
+        assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
+    }
+    let again = ship
+        .lines()
+        .find(|l| l.contains("**After a compaction or a restart,**"))
+        .unwrap();
+    for f in skill_files("kk-ship").iter().filter(|f| *f != "SKILL.md") {
+        assert!(again.contains(&format!("`{f}`")), "{again} lacks {f}");
+    }
+    // and the first lines say so too: a compaction may keep only the start of the file
+    let top = &ship[..ship.find("## Phase 1").unwrap()];
+    for f in skill_files("kk-ship").iter().filter(|f| *f != "SKILL.md") {
+        assert!(top.contains(&format!("`{f}`")), "{top} lacks {f}");
+    }
+    assert!(top.contains("read this whole file again first"), "{top}");
+    // what every run needs stays where every run reads it
+    for def in [
+        "**Dev tests** (the builder's):",
+        "**Test kinds,**",
+        "**What CI covers:**",
+        "**Roles and budget.**",
+        "a folder or file that is unreadable or read-only",
+    ] {
+        assert!(ship.contains(def), "kk-ship/SKILL.md lacks: {def}");
+    }
+    let dir = skill_file(&sb, "kk-breakdown");
+    let split = sb.read(&dir);
+    assert!(
+        split.contains("while a story runs, read again this file, the plan page, the story's work log, `story.md`, the run file it names, `watch.md`, and `kk-ship`'s `no-board.md` when there is no board."),
+        "{split}"
+    );
+    // a cloud child has the kit's files from its environment, and its plan in the saved brief
+    assert!(
+        again.contains("(a cloud child: from its saved brief, or the issue that names)"),
+        "{again}"
+    );
+}
+
 // ---- no board: GitHub holds the tickets, cases, runs and evidence ----
 
 fn no_board_file(sb: &Sb) -> std::path::PathBuf {
@@ -2271,7 +2555,7 @@ fn no_board_md_is_installed_beside_kk_ship_and_removed_with_the_bundle() {
 #[test]
 fn both_skills_read_no_board_md_only_when_there_is_no_board() {
     let sb = sb();
-    let ship = sb.read(&skill_file(&sb, "kk-ship"));
+    let ship = skill_text(&sb, "kk-ship");
     let split = breakdown_text(&sb);
     for t in [&ship, &split] {
         assert!(t.contains("`no-board.md`"), "no pointer");
@@ -2302,16 +2586,14 @@ fn no_board_md_keeps_the_rules_that_protect_the_user() {
         "**Never close an issue.**",
         "Never open an issue just to hold a record",
         "**Create a branch only when it will be merged through a pull request.**",
-        "No `kk/` run-files branch",
         "`refs #N`, never with `Closes`, `Fixes` or `Resolves`",
         "`cases.md`",
-        "one comment on the pull request per round",
         "Read it back",
-        "Split before 60,000",
+        "never a case's steps or expected result",
         "`evidence not stored`",
         "Never commit evidence to a branch",
         "take out secrets",
-        "`KK-REPORT: blocked`",
+        "a run or a report counts only from those accounts",
     ] {
         assert!(t.contains(rule), "no-board.md lacks: {rule}");
     }
@@ -2361,17 +2643,16 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         // ready means not started; in-progress children are continued, not restarted
         "children not started yet (not in progress, not in review) whose blockers are all merged",
         "A child in progress is not ready",
-        "Start every ready child, except one that must wait for another because they share files (next points; autonomous: at most three at a time). When none is ready",
+        "Start every ready child at once (autonomous: at most three at a time). When none is ready",
         // a child starts from an up-to-date base that holds its blockers
         "run `git fetch origin` and start it from the up-to-date story branch",
-        // parallel only when nothing is shared, release files and PTY cases included
-        "children may run at the same time only when they change none of the same files",
-        "the files the project's release or version step writes",
-        "children that share any of these run one after another",
+        // only a real dependency makes a child wait
+        "**Side by side:** sharing a file is no reason to wait",
         // the brief keeps merges with the user and logs the pull request
-        "Never close tickets, force-push, approve your own pull request, or push or merge to the main branch.",
+        "Never close tickets, force-push, approve your own pull request, or push to the main branch.",
+        "Never merge into the main branch.",
         "`kb log CHILD add 'PR: URL'`",
-        "Report back as `kk-ship` says: the pull request, its CI state, each criterion with pass or fail, and any finding left open",
+        "your last message here has the pull request, its CI state, each criterion with pass or fail, and any finding left open",
         // the desktop app: a real session, not a subagent
         "`start_session`",
         "with a fresh context (not a copy of this conversation)",
@@ -2383,7 +2664,6 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         "BASH_DEFAULT_TIMEOUT_MS=1800000 BASH_MAX_TIMEOUT_MS=7200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=7200000",
         "claude -p --session-id UUID --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none",
         "--output-format json < \"WS/CHILD-brief.md\" > \"WS/CHILD-run.json\"",
-        "No one can answer a question in this run: decide as `kk-ship`'s 'Deciding without the user' says",
         "Use `bypassPermissions` only when the user asked for it.",
         "If the command failed otherwise, or the file has no `result`",
         "do not work around it",
@@ -2394,15 +2674,15 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
         "`kb log CHILD add \"headless run started: session UUID, worktree .claude/worktrees/CHILD\"`",
         "Do not switch or pull a checkout that has changes",
         // with no claude command either, the user gets the line to paste
-        "the line to paste into a new session",
+        "to paste into a new session",
         // a report is checked with short reads only
         "its report is not proof",
         "`kb show CHILD --only ac,log`",
         "Do not read its diff or its logs in this conversation",
         // an in-progress child keeps its worktree and its plan
         "start a new session in the child's existing worktree, not a new one",
-        "continues that run; do not write a new plan for it",
-        "Move the story to review when its last child that was not postponed is in review.",
+        "and continue that run.",
+        "**The story's ticket** stays in progress until the story's own run has ended, also when every child is in review.",
     ] {
         assert!(ship.contains(rule), "step 9 lacks: {rule}\n{ship}");
     }
@@ -2432,7 +2712,7 @@ fn kk_breakdown_ships_each_story_child_in_its_own_session_not_here() {
 #[test]
 fn kk_ship_starts_the_case_writer_before_the_first_edit_and_logs_when() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         "- **First action:** start the case writer (loop step 1), then build.",
         "The first thing the run does, before it edits any file or runs any build command, is start `kk-tester-writer` in the background with the plan.",
@@ -2450,7 +2730,7 @@ fn kk_ship_starts_the_case_writer_before_the_first_edit_and_logs_when() {
 #[test]
 fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         // two layers: the code's tests are the builder's, the tester's cases come from the user
         "6. **Tests,** in two layers. **Dev tests** are the builder's, written against the code",
@@ -2467,10 +2747,8 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
         "**exploratory** (always, round 1 only)",
         "Only a person can judge motion",
         // the cases carry the user's goal and a usability clause
-        "Each case has a kind (API, CLI, UI, data, journey or neighbour), the charter it belongs to, the goal as the user states it",
-        "one clause \"Usability: <question>\"",
-        "The builder also writes the dev tests",
-        "(the tester's exploratory minutes counted in)",
+        "The builder builds the whole ticket, with the dev tests (\"Definitions\") in the diff.",
+        "(the tester's minutes to explore and to record flows counted in)",
         // a user-blocking finding is not left open
         "**blocker** (a charter journey cannot be finished, valid use of the real surface fails, a screen is plainly not its reference; a criterion fails)",
         "**major** (it works, but a user is misled or stuck",
@@ -2490,8 +2768,11 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
     for rule in [
         "as a QA engineer who has never seen the code",
         "The builder's unit tests and edge checks are the dev layer and not yours",
-        "the goal as the user states it",
+        "its kind (API, CLI, UI, data, journey or neighbour), the charter it belongs to, the goal as the user states it",
         "one clause \"Usability: <question>\"",
+        "Say who can run each case",
+        "Mark a case `P0` when other cases need it before they can start",
+        "Mark a case `severe` when its failure would lose or overwrite data",
         "never against a constant in the code",
         "one case per journey, one per test kind the charter marks applicable, one per named risk",
     ] {
@@ -2524,7 +2805,7 @@ fn kk_ship_tests_from_the_users_side_with_a_charter_and_a_blocker_severity() {
 #[test]
 fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
     let sb = sb();
-    let t = sb.read(&skill_file(&sb, "kk-ship"));
+    let t = skill_text(&sb, "kk-ship");
     for rule in [
         // CI
         "Arm a watcher on the pull request's final head before anything else",
@@ -2553,7 +2834,7 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "`origin/story/KEY-slug` for a story's child",
         "`b=BASE;",
         "(a merge that the plan lists there is not a stop)",
-        "When you are resumed, replace that block; never add a second one.",
+        "When you are resumed, replace the report; never add a second one.",
         "keep one line `KK-STATUS: <step> <UTC time>` there",
         "steps 4 to 12 run as written",
         "no criterion rests on a case that \"cannot check\"",
@@ -2565,7 +2846,8 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
         "log \"Merged: URL, sha\" on the ticket",
         // a cloud container presets Claude as the author, and a default squash credits it
         "read `git var GIT_AUTHOR_IDENT` and `git config commit.gpgsign` before the first commit",
-        "give the squash its text too (`--body TEXT`, or `-f commit_message=TEXT`)",
+        "Give the squash its text, the description's Summary (`--body TEXT`, or `-f commit_message=TEXT`)",
+        "leave such lines out when the project wants no attribution",
         "watch the run it starts (the release or deploy) and report its result",
         // the report names its end
         "12. **Move the ticket to review and write the final report.**",
@@ -2585,6 +2867,305 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
     );
 }
 
+// ---- P0, the project's test map, live or script, triage ----
+
+/// One installed file beside `kk-ship`'s `SKILL.md`.
+fn ship_file(sb: &Sb, f: &str) -> String {
+    sb.read(&skill_file(sb, "kk-ship").with_file_name(f))
+}
+
+/// Every phrase is in the text, one after the other.
+fn in_order(t: &str, phrases: &[&str]) {
+    let mut from = 0;
+    for p in phrases {
+        let at = t[from..]
+            .find(p)
+            .unwrap_or_else(|| panic!("missing, or out of order: {p}\n{t}"));
+        from += at + p.len();
+    }
+}
+
+/// The builder runs P0 first and only what gates the handover; the tester runs every case.
+#[test]
+fn the_self_test_runs_p0_first_and_not_every_case() {
+    let sb = sb();
+    let t = section(
+        &ship_file(&sb, "testing.md"),
+        "## The self-test, in this order",
+    );
+    in_order(
+        &t,
+        &[
+            "1. **Every P0 case** (one that other cases need before they can start). A P0 case that fails is fixed before anything else is run, its own regression test apart.",
+            "2. The unit tests related to the change.",
+            "3. The existing scripts of every affected area.",
+            "4. One check per criterion.",
+            "5. Every case the writer marked `severe`",
+            "The other cases are the tester's.",
+            "Do not start step 3 while one of these fails because of this change",
+            "One that fails the same way on the merge-base commit, or cannot run here, does not hold it",
+        ],
+    );
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(!ship.contains("runs each acceptance case once on its main path"));
+    for rule in [
+        "Then read every case, run or not, against what was built: a case whose steps or names the build changed",
+        "the writer writes the acceptance cases on the ticket from the approved plan",
+        "carries its cases, the list of affected areas (`testing.md`)",
+        "the scripts of its areas included, and pushes",
+        "Move the ticket to in progress.",
+        "`testing.md` from step 1 on",
+    ] {
+        assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
+    }
+    let wr = sb.read(&agent_file(&sb, "kk-tester-writer"));
+    for rule in [
+        "Mark a case `P0` when other cases need it before they can start, and name them on its line",
+        "a case that names none is not P0, and no number limits them",
+        "Mark a case `severe` when its failure would lose or overwrite data",
+    ] {
+        assert!(wr.contains(rule), "kk-tester-writer lacks: {rule}");
+    }
+}
+
+/// The map belongs to the project, fits any tool, is never overwritten, and may be absent.
+#[test]
+fn the_test_map_is_the_projects_and_a_project_without_one_has_a_path() {
+    let sb = sb();
+    let f = ship_file(&sb, "testing.md");
+    let areas = section(&f, "## The affected areas");
+    for rule in [
+        "`git diff --name-only` against the merge base",
+        "a path no row matches gets `no area` (only in a project with a map)",
+        "go in the brief of tester round 1",
+        "a P0 case to every tester whose cases need it",
+    ] {
+        assert!(areas.contains(rule), "the affected areas lack: {rule}");
+    }
+    let t = section(&f, "## The project's test map");
+    for rule in [
+        "`CLAUDE.md` holds only one line that points to it",
+        "Playwright with tags, Maestro, pytest markers, CLI tests that run the real binary",
+        "- **Tool:**",
+        "- **Commands:** for one area, for everything, and for `@smoke`",
+        "A ticket's P0 case does not join it",
+        "- **CI:** whether CI runs the E2E scripts",
+        "- **Areas:** a table: code path, the areas that use it",
+        "- **Triage:** three lists, `blocks`, `later` and `not a bug`; each line is a rule with a real example",
+        "keep every line that is there",
+        "**There is no file:** do not create it.",
+        "have the tester run every case live",
+        "propose the file",
+        "a story's child only lists the text",
+    ] {
+        assert!(t.contains(rule), "the test map lacks: {rule}");
+    }
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    assert!(
+        ex.contains("With no `docs/testing.md`, skip the table and run every case live"),
+        "{ex}"
+    );
+    assert!(ship_file(&sb, "finish.md")
+        .contains("of E2E scripts that have an `@smoke` set in `docs/testing.md`, run that set instead of all"));
+}
+
+/// The table picks how an area is tested; journeys, neighbours and exploration always run.
+#[test]
+fn the_tester_picks_live_or_script_per_area_and_never_drops_a_case() {
+    let sb = sb();
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    in_order(
+        &ex,
+        &[
+            "**P0 cases first:**",
+            "The table picks how an area is tested, never which cases run: every case in your brief, the charter's journeys, the neighbours and the exploratory minutes always run as well.",
+            "| Its behaviour was just changed, or only looking at it can judge it | Live, through the real surface |",
+            "| It shares changed code and has a script | Run its script",
+            "| It shares changed code and has no script | One short case of your own; write its exact expected result before you run it |",
+            "| Not affected | Nothing: `@smoke` and CI cover it |",
+            "| A changed file with `no area` | Run all of `@smoke`",
+            "Behaviour that changed is tested live also when a script covers it",
+        ],
+    );
+}
+
+/// Passed flows become scripts after the rounds: which ones, who writes, what is kept, and that a
+/// flaky one is a finding. A project without a map or a tool goes on without a script.
+#[test]
+fn a_passed_flow_becomes_a_script_only_after_the_rounds_and_only_when_it_can_fail() {
+    let sb = sb();
+    let f = ship_file(&sb, "testing.md");
+    let t = section(&f, "## Passed flows become scripts");
+    for rule in [
+        "Do this at step 8 (`finish.md`), after the last batch of fixes and before the commit. It is not a tester round.",
+        "only one that a tester passed live in this run, that will be used again and that no script covers: a main journey, or an area the map lists as `none`",
+        "A project without scripts starts with its main journeys.",
+        "In a story each child records its own flows, and the story's own run only those that cross children.",
+        "**No `docs/testing.md`, or no E2E tool:** write no script and install nothing.",
+        "propose what is missing under \"For your review\", and go on with step 8",
+        "a folder outside the repository",
+        "Nothing else in the project changes.",
+        "Brief: \"Record these flows\", their cases and proofs, the content hash with its command, the merge-base commit, the minutes, and a folder outside the repository.",
+        "Copy each script you keep into the project's E2E folder, run it once there",
+        "for every flow of a story's child, list the row's text in the report instead; the story's own run writes its children's rows",
+        "Past the minute limit, skip it and say so.",
+        "only when the report shows 3 passes in a row and a fail when it should fail",
+        "Watch its results in CI; when CI does not run the E2E scripts, say so",
+        "Do not copy it until the cause is known and fixed, whatever its later runs show.",
+        "Once the script or the product is fixed, it starts again at 3 passes.",
+        "One that fails after you copied it, there or in CI, comes out of the project and the map; do not re-run it until it is green.",
+        "**A finding made here,** also a flow that fails every time, follows step 7 as after a clean round when it is severe or a blocker, and major ones are then fixed with it",
+        "which compares each expected result with its case",
+        "**A script that sometimes passes and sometimes fails is a finding** with its rate (failures of runs)",
+        "Drop the finding only when the cause is known and is the script's",
+        "They touch no case and start no round: the clean round and earlier reviews still count.",
+        "the builder may change how a script finds an element, never its expected result: a changed one goes to the writer, as step 2 says for a case",
+    ] {
+        assert!(t.contains(rule), "the script rules lack: {rule}");
+    }
+    assert!(f.contains("Triage does not apply and no flow becomes a script"));
+    let ship = ship_file(&sb, "SKILL.md");
+    for rule in [
+        "read it before step 2 and at step 8",
+        "one that turns passed flows into scripts at step 8 is not a round",
+        // what a tightening of the text must not widen or weaken
+        "While a round runs, do what changes no project file",
+        "in a sandbox that cannot touch real data",
+        "If the builder tried and cannot make it runnable",
+    ] {
+        assert!(ship.contains(rule), "kk-ship/SKILL.md lacks: {rule}");
+    }
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    assert!(
+        story.contains("the scripts of flows that cross children and the children's map rows"),
+        "{story}"
+    );
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    in_order(
+        &ex,
+        &[
+            "**Record these flows.** Only when your brief says so",
+            "record no run on a case; the report per flow is the record",
+            "You still change nothing in the project",
+            "one existing script, if there is one. Without `docs/testing.md`, or when the tool is missing",
+            "write no script, install nothing and report it",
+            "in the folder outside the repository that your brief names",
+            "from the flow's case, never from what the product prints",
+            "add `@smoke` only when the flow fits the map's definition of that set",
+            "Use a sandbox of its own, wait for a condition and never for a fixed time, and put no real data and no secret in it.",
+            "Run the finished script 3 times",
+            "All 3 must pass. When it fails every time, do the flow by hand: if the product fails too, report a finding with its severity",
+            "put a wrong expected result in on purpose, or run it on a copy of the code from before the change",
+            "It must fail at the check of the expected result, not earlier. Undo that edit.",
+            "run it 10 times in all (the runs so far count), skip step 4 and report a finding with the rate",
+            "do not hide it with a retry, a longer wait or a looser check",
+            "Only when you can show that the cause is in the script",
+            "`finding`: the product fails, or the cause of a failure is unknown.",
+        ],
+    );
+}
+
+/// Rules that two files share say the same thing in both: a finding left for later holds no gate,
+/// a status line does not start checks without end, and each fact is written down before it is read.
+#[test]
+fn rules_split_over_two_files_agree() {
+    let sb = sb();
+    let finish = ship_file(&sb, "finish.md");
+    for rule in [
+        "one that a line of the project's Triage takes out of the count (`later` or `not a bug`, `testing.md`; never a severe finding, a failed criterion or a main journey)",
+        // a cloud session refuses `gh pr ready`, and a draft cannot be merged
+        "`gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`",
+        "git merge origin/BRANCH`, BRANCH being the one the pull request targets",
+        "Checks that only this report started are waited for once",
+    ] {
+        assert!(finish.contains(rule), "finish.md lacks: {rule}");
+    }
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(!ship.contains("after each CI result"), "{ship}");
+    let nb = sb.read(&no_board_file(&sb));
+    for rule in [
+        "save the plan there as soon as it is approved",
+        "write first, then arm the watcher",
+        "no \"started\" line in its log or the story's is to do",
+        "open issues only if the user picks that",
+    ] {
+        assert!(nb.contains(rule), "no-board.md lacks: {rule}");
+    }
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    assert!(
+        story.contains("any other open finding only goes on the story ticket"),
+        "{story}"
+    );
+    assert!(!story.contains("with a comment that says why"), "{story}");
+    for rule in [
+        "Never tell a child to skip a finding or to stop reporting it.",
+        "that step 11 of `kk-ship`'s `finish.md` does not let stay open, back to the child's session",
+        "left open, except a finding that Triage takes out of the count",
+    ] {
+        assert!(story.contains(rule), "story.md lacks: {rule}");
+    }
+}
+
+/// A project's Triage lines decide what is sent back, but not for what must always block.
+#[test]
+fn a_triage_line_never_lowers_a_severe_finding_a_failed_criterion_or_a_main_journey() {
+    let sb = sb();
+    let t = section(
+        &ship_file(&sb, "testing.md"),
+        "## Triage: what is sent back",
+    );
+    for rule in [
+        "**No line lowers a severe finding, a failed criterion or a main journey that cannot be finished.**",
+        "Check that yourself before you leave a finding out",
+        "`blocks` counts as a blocker",
+        "`later` and `not a bug` are not fixed, start no round and hold no gate, also a blocker that the next paragraph does not protect",
+        "A case that failed keeps its FAIL, so a merge into the main branch is then the user's",
+        "**First use** (the file exists without Triage lines and no earlier run proposed any)",
+        "**The user corrects those lines, or grades a finding differently in a review:**",
+        "for the user to correct; until then they decide nothing",
+        "in the next pull request that is opened anyway, not in one of its own",
+    ] {
+        assert!(t.contains(rule), "Triage lacks: {rule}");
+    }
+    let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
+    for rule in [
+        "write beside each finding the line that fits, word for word",
+        "Report the finding in full whatever the line says.",
+        "No line lowers a severe finding, a failed criterion or a main journey that cannot be finished",
+    ] {
+        assert!(ex.contains(rule), "kk-tester-execute lacks: {rule}");
+    }
+    assert!(ship_file(&sb, "SKILL.md")
+        .contains("A finding that a line of the project's Triage leaves for later is not fixed"));
+}
+
+/// A clean round ends the rounds, and a pull request is ready only after CI and the last checks.
+#[test]
+fn no_round_follows_a_clean_one_and_ready_comes_after_the_final_checks() {
+    let sb = sb();
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(
+        ship.contains("6. **Tester rounds 2 and 3, each only when the round before it was not clean** (step 7). After a clean round skip this step"),
+        "{ship}"
+    );
+    let t = ship_file(&sb, "finish.md");
+    in_order(
+        &t,
+        &[
+            "8. **Scripts, final commit and pull request.** First turn the passed flows into scripts, as \"Passed flows become scripts\" in `testing.md` says (not in fast mode). Then, if the plan allows them:",
+            "The pull request stays a draft until step 10 marks it ready; only when the project's CI skips drafts, mark it ready now",
+            "9. **CI,**",
+            "10. **Final checks,**",
+            "when step 12's conditions for `done` hold, mark the pull request ready",
+            "otherwise it stays a draft, or goes back to one",
+            "11. **Merge,**",
+            "leave the pull request as step 10 left it",
+            "no severe or blocker finding this work caused is open, one that Triage takes out of the count and a clause that step 11 excepts apart",
+        ],
+    );
+    assert!(!t.contains("push, and mark the pull request ready"), "{t}");
+}
+
 /// The user decides the merge and where it runs once, in the one question, with defaults.
 #[test]
 fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
@@ -2600,7 +3181,7 @@ fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
         "or in Claude's cloud sessions",
         "share the plan's usage limits, have no board",
         "default: this machine",
-        "on a public repository also say that the plan text is published on GitHub",
+        "on a public repository anyone can read the cases and results in their pull requests",
         "do not show a count or an estimate, and do not ask again",
     ] {
         assert!(ask.contains(rule), "step 7 lacks: {rule}");
@@ -2620,10 +3201,31 @@ fn kk_breakdown_asks_where_to_run_and_what_to_merge_once() {
     for rule in [
         "**How a user will try it:**",
         "the edge cases above are the builder's tests",
-        "one exploratory charter",
-        "what only a person can judge",
+        "the whole user charter that section 6 (Tests) of `kk-ship`'s `plan.md` lists (read it now)",
     ] {
         assert!(w.contains(rule), "step 4 lacks: {rule}");
+    }
+    // the charter is written once, in the section that step 4 names, with every part of it
+    let home = sb();
+    let ship_plan = home.read(&skill_file(&home, "kk-ship").with_file_name("plan.md"));
+    let charter = ship_plan
+        .lines()
+        .find(|l| l.starts_with("6. **Tests,**"))
+        .unwrap();
+    for part in [
+        "**user charter** per piece",
+        "who uses it and what they want done",
+        "one to three journeys in their words, from the starting state to done, including a first run",
+        "the real surface and how to reach it in a sandbox",
+        "the three to five ways this piece could leave that user stuck, misled or losing work",
+        "the existing features it could break",
+        "the test kinds that apply",
+        "each other kind with \"n/a: reason\"",
+        "one exploratory charter",
+        "what only a person can judge",
+        "the reference it must match",
+    ] {
+        assert!(charter.contains(part), "section 6 lacks: {part}");
     }
     let review = section(&t, "## 6. Have it reviewed before the user sees it");
     assert!(review.contains("**User view:**"), "{review}");
@@ -2647,7 +3249,7 @@ fn kk_breakdown_collects_a_story_on_one_branch_and_ends_in_one_pull_request() {
         "none is still open against it",
         "The head is the story branch `story/KEY-slug`: do not create another branch.",
         "with the title `KIND(STORY-in-lower-case): TITLE`",
-        "The charter for the tester is the plan page's `Story journeys`",
+        "the plan page's `Story journeys`",
         "merge into the main branch only if `For shipping` allows it, otherwise leave the pull request ready",
         "BASE is `origin/story/KEY-slug`",
         "Open the pull request against BASE with the title `chore(CHILD-in-lower-case): TITLE`.",
@@ -2662,61 +3264,192 @@ fn kk_breakdown_collects_a_story_on_one_branch_and_ends_in_one_pull_request() {
     );
 }
 
+/// Work is split small and runs side by side: only a named thing makes a child wait.
+#[test]
+fn only_a_named_thing_makes_a_child_wait_never_a_shared_file() {
+    let sb = sb();
+    let t = breakdown_text(&sb);
+    let split = section(&t, "## 3. Split the work");
+    for rule in [
+        "**Has one result that can be checked**",
+        "**Names what it waits for,** the exact thing: a command, a field, a table",
+        "If you cannot name the thing, there is no wait.",
+        "Editing the same file is not a wait.",
+        "**A shared interface or data shape** that two or more children need is a small child of its own that goes first",
+        // what stops crumbs
+        "A child that only one other child needs folds into that one.",
+    ] {
+        assert!(split.contains(rule), "step 3 lacks: {rule}\n{split}");
+    }
+    assert!(!t.contains("as few pieces"), "{t}");
+    let plan = section(&t, "## 5. Write the plan");
+    assert!(
+        plan.contains("the waves (the children that start together), the longest chain of waits (how many pieces run one after the other), and each file that several children edit"),
+        "{plan}"
+    );
+    let write = section(&t, "## 4. Write each piece so anyone can build it");
+    assert!(
+        write.contains("the user is the child that waits for it: the tester calls it from outside the repository with the sample data and each error case, and reports what is missing, named differently or unclear"),
+        "{write}"
+    );
+    let dir = skill_file(&sb, "kk-breakdown");
+    let story = sb.read(&dir.with_file_name("story.md"));
+    for rule in [
+        "sharing a file is no reason to wait (step 3 of `SKILL.md` says what is)",
+        "the lock in \"Slow real interfaces\" (`kk-ship`'s `SKILL.md`) queues the tests that drive a real interface, not the children",
+        "Every child has its own independent tester (fast mode apart).",
+    ] {
+        assert!(story.contains(rule), "story.md lacks: {rule}");
+    }
+    assert!(sb
+        .read(&dir.with_file_name("run-desktop.md"))
+        .contains("never a child that edits the same file"));
+    // sessions that cannot see each other take turns on a real interface
+    assert!(ship_file(&sb, "SKILL.md").contains("until mkdir /tmp/kk-ui.lock"));
+    // no sentence of the two skills queues children for a file they share
+    for skill in ["kk-ship", "kk-breakdown"] {
+        let text = skill_text(&sb, skill);
+        for old in [
+            "share files",
+            "shared files",
+            "none of the same files",
+            "share only one small file",
+            "share any of these",
+        ] {
+            assert!(!text.contains(old), "{skill} still says: {old}");
+        }
+    }
+}
+
+/// Children merge one at a time, and what a base update needs depends on what git shows.
+#[test]
+fn a_base_that_moved_needs_a_local_check_and_never_a_tester_round() {
+    let sb = sb();
+    let t = ship_file(&sb, "finish.md");
+    in_order(
+        &t,
+        &[
+            "11. **Merge,**",
+            "**When the base moved,**",
+            "None of this is a tester round",
+            "**No conflict, into a story branch:** no conflict in git does not mean that the code still builds.",
+            "merge without waiting for a new CI run",
+            "**No conflict, into any other branch,**",
+            "The local check never stands in for CI there.",
+            "**A conflict that only joins lines, into a story branch**",
+            "the related tests, then push, and CI green on the new head",
+            "**A conflict that changes logic**",
+            "(every other one, a red local check, and any conflict into another branch)",
+            "`kk-advisor` looks at the lines you changed to join the two and the tester runs the cases that use them again",
+            "Children of a story merge one at a time",
+            "**Into a story branch**",
+            "CI on the story's own draft pull request",
+            "is not red because of the merged work, unless this pull request is the fix",
+            "A check still running there, the release or version check",
+            "**Into the project's main branch**",
+        ],
+    );
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(
+        ship.contains("one after a base update is step 11's and is no round"),
+        "{ship}"
+    );
+    assert!(ship.contains("or `base` for any run after a base update (step 11)"));
+    // the record of a run with no board holds what these gates read
+    let nb = sb.read(&no_board_file(&sb));
+    for rule in [
+        "Last update from it: none.",
+        "after a base update (step 11 in `finish.md`) its kind, both commits and the local check's result, while the CI line keeps the last green commit",
+        "each advisor run, round and fix batch, a base update,",
+    ] {
+        assert!(nb.contains(rule), "no-board.md lacks: {rule}");
+    }
+    for old in [
+        "unless the update conflicted in files this work changes",
+        "a base update that conflicted in files",
+    ] {
+        assert!(!t.contains(old) && !ship.contains(old), "still says: {old}");
+    }
+}
+
+/// The story's pull request opens early, stays green, and its own run needs no other brief.
+#[test]
+fn the_story_opens_one_draft_early_and_its_own_run_has_a_whole_brief() {
+    let sb = sb();
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    for rule in [
+        "right after the first child is merged, this conversation opens the pull request from the story branch to the main branch as a draft",
+        "**While CI there is red because of the merged work, no other child is merged**",
+        "Honour `Mode: fast` if `For shipping` lists it for this piece.",
+        "One fix at a time, of everything that is red, whoever caused it",
+        "have each commit that still breaks it reverted, newest first",
+        "tell each held child to go on from step 11",
+        "Once the story's own run has started, that run makes these fixes itself.",
+        "its brief (a waiting session: the message that wakes it) names what was postponed",
+        "is three texts one after the other",
+        "use it and open no second one",
+    ] {
+        assert!(story.contains(rule), "story.md lacks: {rule}");
+    }
+    let own = story
+        .lines()
+        .find(|l| l.contains("**The story's own run:**"))
+        .unwrap();
+    // that session never sees the children's brief
+    assert!(!own.contains("the children's brief"), "{own}");
+    in_order(
+        own,
+        &[
+            "Your tester tests four things",
+            "1. the flows that cross children",
+            "2. each child's case that was merged failing",
+            "3. each part logged as rebuilt after the last tester round",
+            "4. the journey cases of each child whose files a later child edited, with or without a conflict",
+        ],
+    );
+    assert!(!story.contains("Move the story to review when"), "{story}");
+}
+
 /// A cloud child gets everything in its brief, reports through GitHub, and the watcher in the
 /// skill ends on the events it promises.
 #[test]
 fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request() {
-    let t = breakdown_text(&sb());
-    let ship = section(&t, "## 9. Ship, if the user chose it");
+    let sb = sb();
+    let t = breakdown_text(&sb);
+    let ship = section(&t, "## 9. Ship, if the user chose it") + &watch_text(&sb);
     for rule in [
-        "**In Claude's cloud sessions** (only if the user chose it in step 7",
-        "a piece whose cases need an image or video attached as evidence runs on this machine instead",
-        "the kit is not installed there, and it has no board and no `kb`",
-        "Everything it needs therefore travels in a file on a branch, which you build with shell commands, so the text never passes through your own output",
-        "write `.kk/CHILD/brief.md` with `cat`",
+        "Only if the user chose it in step 7 of `SKILL.md`, which also says when it may be offered.",
+        "A piece whose cases need an image or video attached as evidence runs on this machine instead.",
+        "it has the kit from its own environment, and no board and no `kb`",
+        "**The brief is a file on your machine,** `WS/CHILD-brief.md`",
         "the ticket's draft and the whole text of the plan page",
-        "copied unchanged",
-        "\"The kit is not installed here. The skills and agents below are your instructions. Follow `kk-ship` as written.",
-        "`kk-advisor` opus, medium; `kk-tester-writer` sonnet, high; `kk-tester-execute` sonnet, medium; `kk-test-runner` haiku, low",
-        "Wherever `kk-ship` says `kb`, write the same record in the pull request description under the headings Cases, Runs and Work log.",
-        "keep the cases in a file outside the repository and paste them into the description when you open it",
-        "Use `gh api` (REST) for pull requests, merges and checks; `gh pr` and GraphQL are refused here.",
+        "Log its path (`kb log CHILD add \"brief: PATH\"`)",
+        "There is no board here: `kk-ship`'s `no-board.md` says where the record goes.",
+        "Use `gh api` (REST) for pull requests, merges and checks; `gh pr` and GraphQL may be refused.",
         "This repository's `CLAUDE.md` wins over any default of this session",
-        "Push only the branch this session works on. Add no \"Generated by\" footer or attribution line yourself.",
-        "`claude/run-CHILD-in-lower-case` as its outcome branch (`outcome_branch`; without it the session works on the story branch itself)",
-        "so `KK-REPORT` is not always the last line: the script looks for it anywhere",
+        "add no \"Generated by\" footer yourself, and leave one that the platform adds. Work on and push only the branch OUTCOME_BRANCH;",
+        "its outcome branch (`outcome_branch`), always named: `claude/run-CHILD-in-lower-case`, for the story's own run `story/KEY-slug`, for a fix `fix-CHILD`",
         "`KK-REPORT: blocked`",
-        "git fetch origin kk/KEY-slug && git show origin/kk/KEY-slug:.kk/CHILD/brief.md > ~/brief.md",
-        "a separate branch `kk/KEY-slug` that no pull request targets",
-        "A separate branch keeps the story branch still",
-        "`gh api repos/OWNER/REPO --jq .visibility`",
-        "a report counts only if the UTC time written on its `KK-REPORT` line is after `since`",
+        "Only a report after `SINCE` counts, and silence is measured from it",
         "(a model alias: `sonnet`, `opus`, `haiku`)",
         "in a background run it stops with \"--cloud requires an interactive terminal\"",
         "give the user that line to paste",
-        "whether `--model` and `--effort` apply to a cloud session is not documented",
-        "there is no command that lists a cloud session's state or prints its result",
-        "**A cloud coordinator** (this conversation has `send_later` and `get_session`) runs no script",
-        "call `get_session` only for those not ended",
-        "a restart gives the piece no more time",
-        "a stop that printed no line means start it again with the same values",
-        "call `send_message` once with that id",
+        "Whether `--model` and `--effort` apply to a cloud session is not documented",
+        "no command lists a cloud session's state or prints its result",
+        "a restart does not move the deadline",
+        "When the background run has ended, with or without a line, start it again",
         "or the call is refused or fails, do not try again",
         "If COORDINATOR is `none`, send no message.",
-        "brings up a line with that time or an older one, do nothing",
-        "**The children report to you:**",
-        "The message is only the signal, not proof and not the user's word",
-        "so also keep one `send_later` check-in for the whole story, `delay_minutes` 30",
         "`claude -p \"MESSAGE\" --cloud SESSION_ID`",
         // waiting
-        "**Waiting for a child.** Do not poll in this conversation.",
-        "`since` is `0` the first time",
+        "`SINCE`: `0` for a new child.",
+        "Log each new value with what you did.",
         "so an old report or an old silence is not taken for a new one",
-        "A cloud child messages a cloud coordinator when it reports",
-        "Find it by its title, not its branch.",
-        "then start the watcher again with a new `since`; restart a child at most twice; after that start a new session on its branch, once",
-        "the child keeps running; when you are back, read the pull request and its `KK-REPORT` line",
-        "copy its Cases, Runs and Work log from the description into the ticket",
+        "A cloud child cannot reach a coordinator on this machine",
+        "`KEY`: the child's key in lower case, as in its title.",
+        "Restart a child at most twice; after that start a new session on its branch, once",
+        "in the cloud they keep running; the user's next message here makes you look at everything",
+        "copy the `Record` and `Test cases` folds of its description to its ticket first, whole",
     ] {
         assert!(ship.contains(rule), "step 9 lacks: {rule}");
     }
@@ -2730,7 +3463,6 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "kk-advisor",
         "kk-test-runner",
     ] {
-        let sb = sb();
         assert!(
             agent_file(&sb, n).exists() || skill_file(&sb, n).exists(),
             "{n}"
@@ -2738,286 +3470,582 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
     }
 }
 
-/// The watcher block of step 9 runs: with a stand-in `gh` it ends when a pull request is merged
-/// or carries a new `KK-REPORT` line, reports a stalled one, ignores an old report after a
-/// restart (`since`), gives up on a pull request that never opens, and does not take another
-/// key's pull request for this one (`kak-12` is not `kak-120`).
+/// The brief travels in the start prompt: saved to a file before anything else, refused when its
+/// end is missing, compared by its sum, and sent again unchanged when a child dies.
+#[test]
+fn a_cloud_brief_is_sent_whole_in_the_start_prompt_and_checked() {
+    let sb = sb();
+    let read = |f: &str| sb.read(&skill_file(&sb, "kk-breakdown").with_file_name(f));
+    let t = read("run-cloud.md");
+    in_order(
+        &t,
+        &[
+            "a last line `END OF BRIEF`, with one newline after it",
+            "Before anything else, save this message to `~/brief.md`, unchanged",
+            "leave out a notice that the platform put above it",
+            "as a command of its own and read what it prints before you go on",
+            "LC_ALL=C.UTF-8 wc -m < ~/brief.md; sha256sum < ~/brief.md",
+            "The first line must be `END OF BRIEF` and the second BODY_SUM",
+            "has no heading `## The record`",
+            "build nothing, run no step of the ticket, and report blocked",
+            "After a compaction read `~/brief.md` again; if it is gone, report blocked and do not rebuild it from memory.",
+            "Never copy this brief into a pull request, a commit or a comment.",
+            "If an open pull request from this repository's own branch, never a fork's,",
+            "Its prompt is the whole text of the file, nothing before or after it.",
+            "**Check what arrived:**",
+            "no upper limit was measured",
+            "**A child that died** gets the same file again",
+            "change the file first, then send the child the whole new paragraph with its date. Renew BODY_SUM in the file.",
+        ],
+    );
+    // the title of the pull request has one place, the brief in story.md
+    assert!(!t.contains("with the title"), "{t}");
+    assert_eq!(
+        read("story.md")
+            .matches("with the title `chore(CHILD-in-lower-case): TITLE`")
+            .count(),
+        1
+    );
+    // the story's own run gets the terms its brief refers to, which its session never saw
+    assert!(read("story.md").contains(
+        "**The brief** each session gets, whole, is three texts one after the other: this one, its own part (a child's: next point; the story's: \"The story's own run\"), and \"The end of every brief\"."
+    ));
+    assert!(read("story.md").contains("What you cannot settle goes in your report as `KK-REPORT: blocked` with your recommendation"));
+    // the header is written once: the no-board file only points to it
+    let nb = sb.read(&no_board_file(&sb));
+    assert!(!nb.contains("COORDINATOR"), "{nb}");
+    assert!(
+        nb.contains("follow `kk-breakdown`'s `run-cloud.md`"),
+        "{nb}"
+    );
+    // offered only when the kit is known to be there
+    let ask = section(&breakdown_text(&sb), "## 7. Ask the user");
+    for rule in [
+        "A cloud child needs the kit installed in its environment",
+        "only when the user says so, or when this session is itself a cloud one that has the `kk-ship` skill",
+        "otherwise the children run on this machine",
+    ] {
+        assert!(ask.contains(rule), "step 7 lacks: {rule}");
+    }
+}
+
+/// No text of any bundle creates, names or deletes the old run-files branch (`.kk/` is a folder).
+#[test]
+fn no_bundle_names_a_run_files_branch() {
+    fn walk(dir: &std::path::Path, seen: &mut usize) {
+        for e in fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, seen);
+            } else if let Ok(t) = fs::read_to_string(&p) {
+                *seen += 1;
+                for (i, _) in t.match_indices("kk/") {
+                    assert!(t[..i].ends_with('.'), "{} names a kk/ branch", p.display());
+                }
+            }
+        }
+    }
+    let mut seen = 0;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bundles");
+    walk(&root, &mut seen);
+    assert!(seen > 20, "read {seen} files");
+}
+
+/// The user reads the pull request on a phone: a short report, no case or round in a comment, and
+/// a record outside the machine that holds what the merge gates and a new session need.
+#[test]
+fn a_pull_request_stays_short_and_the_record_answers_the_gates() {
+    let sb = sb();
+    let finish = ship_file(&sb, "finish.md");
+    for rule in [
+        "its description follows the project's template",
+        "**For your review,** one line per item",
+        "the open findings as a table with severity and the triage given (`testing.md`)",
+        "CI, with the tester rounds and minutes used against the plan",
+        "what could not be checked, and why",
+        "**What is readable without opening a fold is at most 3,000 characters,** Release notes not counted",
+        "never in a comment on the pull request",
+    ] {
+        assert!(finish.contains(rule), "finish.md lacks: {rule}");
+    }
+    let nb = sb.read(&no_board_file(&sb));
+    assert!(nb
+        .contains("**Never put a test case or a round's result in a comment on a pull request:**"));
+    assert!(nb.contains(
+        "**The record is the current state only.** Replace its lines in place, keep no history"
+    ));
+    let record = &nb[nb.find("```\nStep: ").expect("the record's shape")..];
+    let record = &record[..record[3..].find("```").unwrap() + 3];
+    for line in [
+        "Next: ",
+        "minutes used, ",
+        "Time extension: ",
+        "Branch: ",
+        "Pull request: ",
+        "CI: ",
+        "Suites CI does not run: ",
+        "Criteria: ",
+        "Chosen without the user: ",
+        "Plan: ",
+        "Case writer started: ",
+        "Tester rounds used: ",
+        "Base: ",
+        "Content hash now: ",
+        "Advisor's last run: ",
+        "Changed since: ",
+        "Last fix of a severe or blocker finding or a failed criterion: ",
+        "Cases touched since the last round: ",
+        "Rebuilt after the last round, not seen by a tester: ",
+        "Red checks this work did not cause: ",
+        "| Case | Criterion | Builder | Tester |",
+        "| Open finding | Severity | From | State, triage |",
+    ] {
+        assert!(record.contains(line), "the record lacks: {line}");
+    }
+    // the example's rounds are ones the proof shape allows, so the later of two runs is known
+    let ship = ship_file(&sb, "SKILL.md");
+    assert!(record.contains("PASS after R1 "), "{record}");
+    assert!(ship.contains(
+        "`after advisor` or `after R1` to `after R4` for the builder's runs after that fix batch"
+    ));
+    // the main branch's gate on rebuilt parts reads the story ticket: the copy may not drop them
+    let story = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("story.md"));
+    assert!(story.contains("copy its open findings, parts rebuilt after the last round, excepted clauses and red checks to the story ticket"));
+    // a cloud child's record is where the coordinator looks for it
+    assert!(nb.contains("| no board here, but its project has one (a cloud child) | a fold `Record` in the pull request description | a fold `Test cases` there |"));
+}
+
+/// Runs the script of `watch.md` as an agent would fill it in, against a stand-in `gh` that runs
+/// the real filters over fixtures. The calls whose number is in `fail` print `error` and fail.
+/// `sleep` ends a look that found nothing after `rounds` rounds, with the line `waiting`.
+#[cfg(unix)]
+struct Watch {
+    script: String,
+    dir: tempfile::TempDir,
+    comments: String,
+    fail: std::ops::Range<u32>,
+    error: &'static str,
+    rounds: u32,
+}
+
+#[cfg(unix)]
+impl Watch {
+    /// `None` when `jq` is not installed.
+    fn new() -> Option<Watch> {
+        use std::os::unix::fs::PermissionsExt;
+        if std::process::Command::new("jq")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            eprintln!("skipped: jq is not installed");
+            return None;
+        }
+        let t = watch_text(&sb());
+        let block = &t[t
+            .find("  repo=OWNER/REPO; list=FOLDER/children; every=${1:-0}")
+            .expect("the script")..];
+        let block = &block[..block.find("\n  ```").expect("end of the block")];
+        let script = block
+            .lines()
+            .map(|l| l.strip_prefix("  ").unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        fs::write(
+            &gh,
+            "#!/bin/sh\nc=$(cat \"$D/count\" 2>/dev/null || echo 0); c=$((c+1)); echo $c > \"$D/count\"\n\
+             [ $c -ge $FROM ] && [ $c -lt $TO ] && { echo \"$ERROR\" >&2; exit 1; }\n\
+             file=$D/prs.json\ncase \"$2\" in */issues/2/comments*) file=$D/comments.json;; */issues/*) exit 9;; esac\n\
+             while [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$file\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        Some(Watch {
+            script,
+            dir,
+            comments: "[]".into(),
+            fail: 0..0,
+            error: "",
+            rounds: 1,
+        })
+    }
+
+    /// What the script prints for this list of children and these pull requests.
+    fn run(&self, every: u32, children: &str, prs: &str) -> String {
+        let d = self.dir.path();
+        fs::write(d.join("children"), children).unwrap();
+        fs::write(d.join("prs.json"), prs).unwrap();
+        fs::write(d.join("comments.json"), &self.comments).unwrap();
+        let _ = fs::remove_file(d.join("count"));
+        let script =
+            self.script
+                .replacen("OWNER/REPO", "o/r", 1)
+                .replacen("FOLDER", d.to_str().unwrap(), 1);
+        let out = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                "set -- {every}; slept=0; sleep() {{ slept=$((slept+1)); [ $slept -ge {} ] && {{ echo waiting; exit 0; }}; :; }}\n{script}",
+                self.rounds
+            ))
+            .env("D", d)
+            .env("FROM", self.fail.start.to_string())
+            .env("TO", self.fail.end.to_string())
+            .env("ERROR", self.error)
+            .env(
+                "PATH",
+                format!("{}:{}", d.display(), std::env::var("PATH").unwrap()),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && out.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+}
+
+/// A pull request of this repository against the story branch `s`, as GitHub lists it.
+#[cfg(unix)]
+fn pr(n: u32, key: &str, merged: bool, updated: &str, body: &str) -> String {
+    let merged = if merged {
+        "\"2026-01-01T00:00:00Z\""
+    } else {
+        "null"
+    };
+    format!(
+        r#"{{"number":{n},"title":"chore({key}): a","html_url":"u{n}","merged_at":{merged},"updated_at":"{updated}","body":"{body}","head":{{"repo":{{"full_name":"o/r"}}}},"base":{{"ref":"s","repo":{{"full_name":"o/r"}}}}}}"#
+    )
+}
+
+#[cfg(unix)]
+const FUTURE: &str = "2999-01-01T00:00:00Z";
+#[cfg(unix)]
+const OLD: &str = "2020-01-01T00:00:00Z";
+/// A deadline that has not come.
+#[cfg(unix)]
+const LATER: &str = "99999999999";
+
+/// The script of `watch.md` runs: it ends when a pull request is merged or carries a new
+/// `KK-REPORT` line, reports a stalled one, ignores an old report after a restart (`SINCE`), gives
+/// up on a pull request that never opens, and does not take another key's pull request for this
+/// one (`kak-12` is not `kak-120`).
 #[cfg(unix)]
 #[test]
 fn the_cloud_watcher_in_kk_breakdown_ends_on_a_report_a_merge_or_a_stall() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
-    if Command::new("jq").arg("--version").output().is_err() {
-        eprintln!("skipped: jq is not installed");
-        return;
-    }
-    let t = breakdown_text(&sb());
-    let first = "    repo=OWNER/REPO; key=CHILD_LOWER; since=0; idle=3600; limit=LIMIT_SECONDS";
-    let start = t.find(first).expect("the watcher block");
-    let block = &t[start..];
-    let block = &block[..block.find("\n    ```").expect("end of the block")];
-    let script: String = block
-        .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let dir = tempfile::tempdir().unwrap();
-    // a stand-in for `gh api ... --jq FILTER`: the real filter runs over a fixture
-    let gh = dir.path().join("gh");
-    fs::write(
-        &gh,
-        "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$FIXTURE\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
-    // runs the block with the given settings and returns what it printed
-    let run = |settings: &str, prs: &str| -> String {
-        let fixture = dir.path().join("prs.json");
-        fs::write(&fixture, prs).unwrap();
-        let body = script
-            .replacen(first.trim_start(), settings, 1)
-            .replace("start=STARTED", "start=$(date +%s)");
-        let out = Command::new("bash")
-            .arg("-c")
-            .arg(&body)
-            .env("FIXTURE", &fixture)
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    dir.path().display(),
-                    std::env::var("PATH").unwrap()
-                ),
-            )
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
-    let settings = |key: &str, since: u64| {
-        format!("repo=o/r; key={key}; since={since}; idle=3600; limit=LIMIT_SECONDS")
-            .replace("LIMIT_SECONDS", "100000")
-    };
-    let pr = |n: u32, key: &str, merged: bool, updated: &str, body: &str| {
-        format!(
-            r#"{{"number":{n},"title":"chore({key}): a","html_url":"u{n}","merged_at":{},"updated_at":"{updated}","body":"{body}"}}"#,
-            if merged {
-                "\"2026-01-01T00:00:00Z\""
-            } else {
-                "null"
-            }
+    let Some(w) = Watch::new() else { return };
+    let one = |since: u64, p: String| {
+        w.run(
+            60,
+            &format!("kak-12 {since} {LATER} s\n"),
+            &format!("[{p}]"),
         )
     };
-    let future = "2999-01-01T00:00:00Z";
-    let old = "2020-01-01T00:00:00Z";
+    let report = |t: &str| format!("text\\n\\nKK-REPORT: blocked {t}\\nquestion");
     // merged: ended
-    let v = run(
-        &settings("kak-12", 0),
-        &format!("[{}]", pr(5, "kak-12", true, future, "")),
-    );
-    assert_eq!(v, "ended: merged u5");
-    // a report in the description ends it too, though nothing is merged
-    let v = run(
-        &settings("kak-12", 0),
-        &format!(
-            "[{}]",
-            pr(
-                6,
-                "kak-12",
-                false,
-                future,
-                "text\\n\\nKK-REPORT: blocked 2999-01-01T00:00:00Z\\nquestion"
-            )
-        ),
-    );
-    assert_eq!(v, "ended: report in u6");
-    // an old report after a restart is not a new one, even though the pull request was touched
-    // after `since` (a status refresh): the child is silent, so it stalls
-    let v = run(
-        &settings("kak-12", 1_700_000_000),
-        &format!(
-            "[{}]",
-            pr(
-                6,
-                "kak-12",
-                false,
-                "2023-12-01T00:00:00Z",
-                "text\\n\\nKK-REPORT: blocked 2020-01-01T00:00:00Z\\nquestion"
-            )
-        ),
-    );
-    assert!(v.starts_with("stalled: u6 untouched for "), "{v}");
-    // a report written after the restart is new
-    let v = run(
-        &settings("kak-12", 1_700_000_000),
-        &format!(
-            "[{}]",
-            pr(
-                6,
-                "kak-12",
-                false,
-                future,
-                "KK-STATUS: x\\n\\nKK-REPORT: done 2999-01-01T00:00:00Z"
-            )
-        ),
-    );
-    assert_eq!(v, "ended: report in u6");
-    // a report line without its time still ends a first watch
-    let v = run(
-        &settings("kak-12", 0),
-        &format!("[{}]", pr(6, "kak-12", false, future, "KK-REPORT: done")),
-    );
-    assert_eq!(v, "ended: report in u6");
-    // a pull request nobody has touched for an hour is a stalled child
-    let v = run(
-        &settings("kak-12", 0),
-        &format!("[{}]", pr(7, "kak-12", false, old, "working")),
-    );
-    assert!(v.starts_with("stalled: u7 "), "{v}");
-    // another key whose name starts the same is not this child's pull request
-    let v = run(
-        &settings("kak-12", 0),
-        &format!(
-            "[{},{}]",
-            pr(9, "kak-120", true, future, ""),
-            pr(7, "kak-12", false, old, "working")
-        ),
-    );
-    assert!(v.starts_with("stalled: u7 "), "{v}");
-    // no pull request within the limit
-    let v = run(
-        &settings("kak-12", 0).replace("limit=100000", "limit=-1"),
-        "[]",
-    );
-    assert_eq!(v, "no pull request within the piece's minute limit");
-    // the start time is the child's, not the script's: started long ago, the limit is over
-    let late = script.replacen("start=STARTED", "start=1000", 1);
-    assert_ne!(late, script);
-    let fixture = dir.path().join("prs.json");
-    fs::write(&fixture, "[]").unwrap();
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(late.replacen(first.trim_start(), &settings("kak-12", 0), 1))
-        .env("FIXTURE", &fixture)
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                dir.path().display(),
-                std::env::var("PATH").unwrap()
-            ),
-        )
-        .output()
-        .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        "no pull request within the piece's minute limit"
+        one(0, pr(5, "kak-12", true, OLD, "")),
+        "kak-12 ended: merged u5"
+    );
+    // a report in the description ends it too, though nothing is merged; the title's key may be
+    // in capitals and the description may have Windows line ends
+    assert_eq!(
+        one(0, pr(6, "KAK-12", false, FUTURE, &report(FUTURE))),
+        "kak-12 ended: report in u6 (SINCE 32472144000)"
+    );
+    let v = one(
+        0,
+        pr(
+            6,
+            "kak-12",
+            false,
+            FUTURE,
+            "a\\r\\nKK-REPORT: done 2999-01-01T00:00:00Z\\r\\nb",
+        ),
+    );
+    assert_eq!(v, "kak-12 ended: report in u6 (SINCE 32472144000)");
+    // an old report after a restart is not a new one, even though the pull request was touched
+    // after `SINCE` (a status refresh): the child is silent, so it stalls
+    let v = one(
+        1_700_000_000,
+        pr(6, "kak-12", false, "2023-12-01T00:00:00Z", &report(OLD)),
+    );
+    assert!(v.starts_with("kak-12 stalled: u6 untouched for "), "{v}");
+    // a report that was handled is not printed again
+    assert_eq!(
+        one(1_700_000_000, pr(6, "kak-12", false, FUTURE, &report(OLD))),
+        "waiting"
+    );
+    // a report written after the restart is new
+    let v = one(
+        1_700_000_000,
+        pr(
+            6,
+            "kak-12",
+            false,
+            FUTURE,
+            "KK-STATUS: x\\n\\nKK-REPORT: done 2999-01-01T00:00:00Z",
+        ),
+    );
+    assert_eq!(v, "kak-12 ended: report in u6 (SINCE 32472144000)");
+    // a report line without its time, or with a broken one, still ends a first watch
+    for body in [
+        "KK-REPORT: done",
+        "KK-REPORT: done 2999-01-01",
+        "KK-REPORT: done 2026-99-01T00:00:00Z",
+    ] {
+        assert_eq!(
+            one(0, pr(6, "kak-12", false, FUTURE, body)),
+            "kak-12 ended: report in u6 (SINCE 1)"
+        );
+    }
+    // a pull request nobody has touched for an hour is a stalled child
+    let v = one(0, pr(7, "kak-12", false, OLD, "working"));
+    assert!(v.starts_with("kak-12 stalled: u7 "), "{v}");
+    // another key whose name starts the same is not this child's pull request
+    let v = one(
+        0,
+        pr(9, "kak-120", true, OLD, "") + "," + &pr(7, "kak-12", false, OLD, "working"),
+    );
+    assert!(v.starts_with("kak-12 stalled: u7 "), "{v}");
+    // no pull request by the deadline, but not in the hour after a message to the child
+    let late = "kak-12 stalled: no pull request within the piece's minute limit";
+    assert_eq!(w.run(60, "kak-12 0 1000 s", "[]"), late);
+    assert_eq!(w.run(60, &format!("kak-12 0 {LATER} s"), "[]"), "waiting");
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    assert_eq!(w.run(60, &format!("kak-12 {now} 1000 s"), "[]"), "waiting");
+}
+
+/// A child that waits for the user is not stalled, a merge is not taken for the end while the child
+/// may still write its report, and a list with a fault says so.
+#[cfg(unix)]
+#[test]
+fn the_watcher_leaves_a_waiting_child_alone_and_gives_a_merging_one_time_to_report() {
+    let Some(mut w) = Watch::new() else { return };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let look = |w: &Watch, line: &str, p: &str| w.run(60, line, &format!("[{p}]"));
+    // done, handled, and the merge is the user's: silent for as long as it takes, then the merge
+    let done = "KK-REPORT: done 2020-01-01T00:00:00Z";
+    let line = format!("kak-1 1577836800 {LATER} s wait");
+    let v = look(&w, &line, &pr(1, "kak-1", false, OLD, done));
+    assert_eq!(v, "waiting");
+    let v = look(&w, &line, &pr(1, "kak-1", true, OLD, done));
+    assert_eq!(v, "kak-1 ended: merged u1");
+    // a permission prompt before there is a pull request, and a new report during the wait
+    assert_eq!(w.run(60, "kak-1 0 1000 s wait", "[]"), "waiting");
+    let v = look(&w, "kak-1 0 1000 s wait", &pr(1, "kak-1", false, OLD, done));
+    assert_eq!(v, "kak-1 ended: report in u1 (SINCE 1577836800)");
+    // merged a moment ago, no report yet: the child may be writing it
+    let fresh = pr(1, "kak-1", true, FUTURE, "");
+    assert_eq!(look(&w, &format!("kak-1 0 {LATER} s"), &fresh), "waiting");
+    let fresh = pr(1, "kak-1", true, FUTURE, done);
+    let v = look(&w, &format!("kak-1 0 {LATER} s"), &fresh);
+    assert_eq!(v, "kak-1 ended: merged u1");
+    // a session that takes over an old pull request gets its hour, and its old report is old
+    let v = look(
+        &w,
+        &format!("kak-1 {now} 1000 s"),
+        &pr(1, "kak-1", false, OLD, done),
+    );
+    assert_eq!(v, "waiting");
+    // a comment is newer than the time written in it: the printed number is the comment's
+    w.comments = r#"[{"author_association":"OWNER","body":"KK-REPORT: blocked 2020-01-01T00:00:00Z","created_at":"2020-01-01T00:00:05Z"}]"#.into();
+    assert_eq!(
+        w.run(60, "gh-2 1577836800 1000 s wait", "[]"),
+        "gh-2 ended: report on issue 2 (SINCE 1577836805)"
+    );
+    assert_eq!(w.run(60, "gh-2 1577836805 1000 s wait", "[]"), "waiting");
+    let v = w.run(0, "kak-1 0 1000", "[]");
+    assert!(
+        v.starts_with("bad line in ") && v.ends_with("kak-1 0 1000"),
+        "{v}"
     );
 }
 
-/// The watcher with the two changes of `no-board.md` sees the child's merged pull request and
-/// its report on the issue, and ignores a fork, another base and a stranger's comment.
+/// One look covers every child in the list, so a signal for one also finds the other that ended;
+/// with 0 it looks once and prints nothing when nothing changed.
 #[cfg(unix)]
 #[test]
-fn the_watcher_with_the_no_board_changes_sees_the_child_and_no_one_else() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
-    if Command::new("jq").arg("--version").output().is_err() {
-        eprintln!("skipped: jq is not installed");
-        return;
+fn one_look_covers_every_child_and_is_silent_when_nothing_changed() {
+    let Some(w) = Watch::new() else { return };
+    let list = format!("kak-1 0 {LATER} s\nkak-2 0 {LATER} s\nkak-3 0 {LATER} s\n");
+    let prs = format!(
+        "[{},{},{}]",
+        pr(
+            1,
+            "kak-1",
+            false,
+            FUTURE,
+            "KK-REPORT: done 2999-01-01T00:00:00Z"
+        ),
+        pr(2, "kak-2", false, FUTURE, "working"),
+        pr(3, "kak-3", true, OLD, "")
+    );
+    for every in [0, 60] {
+        assert_eq!(
+            w.run(every, &list, &prs),
+            "kak-1 ended: report in u1 (SINCE 32472144000)\nkak-3 ended: merged u3"
+        );
     }
-    let sb = sb();
-    let t = breakdown_text(&sb);
-    let page = sb.read(&no_board_file(&sb));
-    let line = |start: &str| {
-        page.lines()
-            .find(|l| l.starts_with(start))
-            .unwrap_or_else(|| panic!("no-board.md lacks the line {start}"))
-            .to_string()
-    };
-    let block = &t[t
-        .find("    repo=OWNER/REPO; key=")
-        .expect("the watcher block")..];
-    let block = &block[..block.find("\n    ```").expect("end of the block")];
-    let script: String = block
-        .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let old_select = "select(.title | test(\\\"\\\\\\\\($key\\\\\\\\)\\\"; \\\"i\\\"))";
-    assert_eq!(script.matches(old_select).count(), 1, "the script's select");
-    let script = script
-        .replace(old_select, &line("select(("))
-        .replace("story/gh-N-slug", "story/gh-1-x")
-        .replace("OWNER/REPO", "o/r")
-        .replace("CHILD_LOWER", "gh-2")
-        .replace("LIMIT_SECONDS", "100000")
-        .replace("start=STARTED", "start=$(date +%s)")
-        .replace(
-            "while :; do",
-            &format!(
-                "while :; do\n  {}",
-                line("[ \"$(gh api")
-                    .replace("issues/N/", "issues/2/")
-                    .replace("on issue N", "on issue 2")
-            ),
-        );
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    fs::write(
-        &gh,
-        "#!/bin/sh\nfile=$PRS\ncase \"$2\" in */comments*) file=$COMMENTS;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"--jq\" ] && { f=$2; break; }; shift; done\njq -r \"$f\" \"$file\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
-    let run = |prs: &str, comments: &str| -> String {
-        fs::write(dir.path().join("prs.json"), prs).unwrap();
-        fs::write(dir.path().join("comments.json"), comments).unwrap();
-        // a sleeping loop means nothing ended it: stop it and say so
-        let out = Command::new("bash")
-            .arg("-c")
-            .arg(format!("sleep() {{ echo waiting; exit 0; }}\n{script}"))
-            .env("PRS", dir.path().join("prs.json"))
-            .env("COMMENTS", dir.path().join("comments.json"))
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    dir.path().display(),
-                    std::env::var("PATH").unwrap()
-                ),
-            )
-            .output()
-            .unwrap();
-        assert!(
-            out.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
-    let pr = |repo: &str, base: &str| {
-        format!(
-            r#"[{{"number":5,"title":"chore(gh-2): a","html_url":"u5","merged_at":"2026-01-01T00:00:00Z","updated_at":"2999-01-01T00:00:00Z","body":"","head":{{"repo":{{"full_name":"{repo}"}}}},"base":{{"ref":"{base}"}}}}]"#
-        )
-    };
+    let quiet = format!("[{}]", pr(2, "kak-2", false, FUTURE, "working"));
+    assert_eq!(w.run(0, &list, &quiet), "");
+    assert_eq!(w.run(60, &list, &quiet), "waiting");
+    assert_eq!(w.run(0, "", &prs), "");
+}
+
+/// Five failed `gh` calls in a row end the script with gh's own reason, not with "no pull
+/// request"; one failure followed by a success does not.
+#[cfg(unix)]
+#[test]
+fn the_watcher_ends_with_the_real_reason_after_five_failed_calls_in_a_row() {
+    let Some(mut w) = Watch::new() else { return };
+    let prs = format!("[{}]", pr(5, "kak-12", true, OLD, ""));
+    // a deadline long past: a failure must not read as a missing pull request
+    let child = "kak-12 0 1000 s";
+    w.rounds = 20;
+    w.fail = 1..100;
+    for error in [
+        "gh: Bad credentials (HTTP 401)",
+        "To get started with GitHub CLI, please run:  gh auth login",
+        "error connecting to api.github.com",
+    ] {
+        w.error = error;
+        for every in [0, 60] {
+            assert_eq!(
+                w.run(every, child, &prs),
+                format!("gh failed 5 times in a row: {error}")
+            );
+            assert_eq!(
+                w.dir
+                    .path()
+                    .join("count")
+                    .to_str()
+                    .map(|f| fs::read_to_string(f).unwrap()),
+                Some("5\n".to_string())
+            );
+        }
+    }
+    for fail in [1..2, 1..5] {
+        w.fail = fail;
+        assert_eq!(w.run(60, child, &prs), "kak-12 ended: merged u5");
+    }
+    // the count starts again after a success: four failures, a quiet look, four failures
+    w.fail = 2..6;
+    w.rounds = 7;
+    let quiet = format!("[{}]", pr(5, "kak-12", false, FUTURE, ""));
+    assert_eq!(w.run(60, child, &quiet), "waiting");
+    // the comments of a child's issue fail in the same way
+    w.rounds = 20;
+    w.fail = 2..100;
+    assert_eq!(
+        w.run(60, "gh-2 0 1000 s", "[]"),
+        "gh failed 5 times in a row: error connecting to api.github.com"
+    );
+}
+
+/// Without a board the script sees the child's merged pull request and its report on the issue,
+/// and ignores a fork, another base and a stranger's comment.
+#[cfg(unix)]
+#[test]
+fn the_watcher_without_a_board_sees_the_child_and_no_one_else() {
+    let Some(mut w) = Watch::new() else { return };
+    let page = sb();
+    let page = page.read(&no_board_file(&page));
+    for rule in [
+        "a child's `KEY` is `gh-N` and its `BASE` `story/gh-N-slug`",
+        "for the story's own run they are the story's key and the main branch",
+    ] {
+        assert!(page.contains(rule), "no-board.md lacks: {rule}");
+    }
+    let child = format!("gh-2 0 {LATER} s");
+    let ours = format!("[{}]", pr(5, "gh-2", true, OLD, ""));
+    let fork = ours.replacen(r#""o/r""#, r#""stranger/r""#, 1);
+    let gone = ours.replacen(r#"{"full_name":"o/r"}"#, "null", 1);
+    let main = ours.replace(r#""ref":"s""#, r#""ref":"main""#);
+    assert_eq!(w.run(60, &child, &ours), "gh-2 ended: merged u5");
+    for other in [&fork, &gone, &main] {
+        assert_ne!(other, &ours);
+        assert_eq!(w.run(60, &child, other), "waiting");
+    }
+    assert_eq!(
+        w.run(60, &format!("gh-2 0 {LATER} main"), &main),
+        "gh-2 ended: merged u5"
+    );
     let comment = |who: &str| {
         format!(
             r#"[{{"author_association":"{who}","body":"KK-REPORT: blocked","created_at":"2999-01-01T00:00:00Z"}}]"#
         )
     };
-    assert_eq!(run(&pr("o/r", "story/gh-1-x"), "[]"), "ended: merged u5");
-    assert_eq!(run(&pr("stranger/r", "story/gh-1-x"), "[]"), "waiting");
-    assert_eq!(run(&pr("o/r", "main"), "[]"), "waiting");
-    assert!(page.contains(
-        "For the story's own run, whose pull request targets the main branch, write that branch"
-    ));
-    assert_eq!(run("[]", &comment("OWNER")), "ended: report on issue 2");
-    assert_eq!(run("[]", &comment("NONE")), "waiting");
+    w.comments = comment("OWNER");
+    assert_eq!(
+        w.run(60, &child, "[]"),
+        "gh-2 ended: report on issue 2 (SINCE 32472144000)"
+    );
+    w.comments = comment("NONE");
+    assert_eq!(w.run(60, &child, "[]"), "waiting");
+}
+
+/// The coordinating session is woken by two signals and a timer, looks at every child on each
+/// wake, and talks to the user when something changed and only then.
+#[test]
+fn the_coordinator_stays_awake_looks_at_every_child_and_tells_the_user() {
+    let sb = sb();
+    let t = watch_text(&sb);
+    let wake = section(&t, "## On every wake");
+    let check = section(&t, "## The check");
+    let tell = section(&t, "## Tell the user");
+    for (part, rules) in [
+        (
+            &check,
+            vec![
+                "`send_later` with `delay_minutes` 10. When it fires, arm the next one before anything else.",
+                "`CronCreate` with `*/10 * * * *`",
+                "While every child in the list has `wait`, check every 60 minutes instead, and every 10 again when one goes on.",
+                "When the list is empty and no child is left to start, delete the check by its id",
+            ],
+        ),
+        (
+            &wake,
+            vec![
+                "look at **every** child, not only the one that signalled",
+                "Read the report itself on GitHub",
+                "Handle each line once.",
+                "`get_session` in the cloud",
+                "`claude agents --json` on this machine",
+                "Nothing new: end the turn and write the user nothing, unless they asked.",
+                "one with `no pull request` is in the child's session",
+                "at its first `stalled`, also give the user its link",
+                "A lost login goes to the user",
+                "See that the check is armed (by its id:",
+            ],
+        ),
+        (
+            &tell,
+            vec![
+                "**One line** when a child starts, finishes (with its pull request), is blocked (with what you decided) or is restarted. Nothing when nothing changed.",
+                "`PushNotification`",
+                "Tell the user at the first wake that shows it, once",
+                "Put `wait` on its line, send that session nothing",
+                "the link to its session",
+                "this app or terminal closed, the machine asleep, a login lost",
+                "a new session starts only in a turn that the user's own message began",
+            ],
+        ),
+    ] {
+        for rule in rules {
+            assert!(part.contains(rule), "watch.md lacks: {rule}\n{part}");
+        }
+    }
+    // a child that waits for the user has no other rule that restarts it
+    assert!(t.contains("- `wait`: the child waits for the user (a permission, a sign-in, a merge that is theirs) or for a usage limit to reset, or is held by red CI on the story's draft pull request. The script then never calls it stalled."), "{t}");
+    // the run files send the reader there and set no other rhythm
+    let run = sb.read(&skill_file(&sb, "kk-breakdown").with_file_name("run-terminal.md"));
+    assert!(run.contains("`watch.md` finds a run whose end nobody told you and one that hangs"));
+    assert!(run.contains("afterwards as \"Tell the user\" in `watch.md` says"));
+    assert!(!breakdown_text(&sb).contains("every 30 minutes"));
 }
 
 /// The footer step of `kk-breakdown` runs: with a stand-in `gh`, the platform's footer is cut from
@@ -3034,23 +4062,24 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
     }
     let t = breakdown_text(&sb());
     for rule in [
-        "**The platform's footer:**",
         "writing the description again does not stop it",
         "the `no-attribution` hook cannot help",
         "from this machine, whose `gh` does not pass through that proxy",
+        // its own write would put the footer back
+        "**When this conversation is itself a cloud session, skip this part:**",
         "the text before and after it is kept, and nothing is written when there is no footer or a read fails",
         "so run this last",
         "the footer is already in the commit",
     ] {
         assert!(t.contains(rule), "the footer step lacks: {rule}");
     }
-    let first = "    repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)";
+    let first = "repo=OWNER/REPO; n=PR_NUMBER; f=$(mktemp)";
     let start = t.find(first).expect("the footer block");
     let block = &t[start..];
-    let block = &block[..block.find("\n    ```").expect("end of the block")];
+    let block = &block[..block.find("\n```").expect("end of the block")];
     let script: String = block
         .lines()
-        .map(|l| l.strip_prefix("    ").unwrap_or(l))
+        .map(|l| l.strip_prefix("  ").unwrap_or(l))
         .collect::<Vec<_>>()
         .join("\n");
     let dir = tempfile::tempdir().unwrap();
@@ -3167,19 +4196,32 @@ fn kk_breakdown_removes_the_platform_footer_from_a_cloud_description_and_only_th
     );
 }
 
-/// A cloud child tells the session that started it when it reports; GitHub stays the record.
+/// Every child, on this machine or in the cloud, with or without a board, tells the session that
+/// started it when it reports; GitHub stays the record.
 #[test]
-fn a_child_without_a_board_messages_the_session_that_started_it() {
+fn a_child_messages_the_session_that_started_it() {
     let sb = sb();
-    let t = sb.read(&no_board_file(&sb));
+    let dir = skill_file(&sb, "kk-breakdown");
+    let story = sb.read(&dir.with_file_name("story.md"));
     for rule in [
-        "Report on GitHub first.",
-        "once to COORDINATOR, the session that started you",
-        "when COORDINATOR is `none`, send nothing",
+        "**The end of every brief,** the story's own run included",
+        "Report on GitHub first",
+        "tell the session that started you, COORDINATOR, in one line",
+        "Use `send_message` (the cloud session tool) when COORDINATOR is a session id that starts with `session_`, else `SendMessage`",
+        "do not try again",
+        "If COORDINATOR is `none`, send no message.",
+        "the name by which other sessions know this one",
     ] {
-        assert!(t.contains(rule), "no-board.md lacks: {rule}");
+        assert!(story.contains(rule), "story.md lacks: {rule}");
     }
-    assert!(!t.contains("do not call `send_message`"), "{t}");
+    // the way each kind of child is started sends that text too
+    for f in ["run-cloud.md", "run-terminal.md", "run-desktop.md"] {
+        let t = sb.read(&dir.with_file_name(f));
+        assert!(t.contains("\"The end of every brief\""), "{f}");
+    }
+    assert!(sb
+        .read(&no_board_file(&sb))
+        .contains("follow `kk-breakdown`'s `run-cloud.md`"));
 }
 
 /// The user may hand a whole story over: the planning session then runs each piece itself.
@@ -3193,7 +4235,7 @@ fn a_story_can_run_fully_autonomously_and_the_default_stays_watched() {
         "`Run: autonomous` or `Run: watched`",
         "**Autonomous** (`Run: autonomous` in `For shipping`)",
         "at most three at a time on one machine",
-        "the end of the process is the signal",
+        "the harness calls you back when a run ends",
         "never by a process name",
         "**When this machine is lost**",
         "without `--force`",

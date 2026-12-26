@@ -1,0 +1,11 @@
+{
+  "name": "hold-position",
+  "version": "1.0.0",
+  "description": "Tells Claude to change its mind on evidence, not on who spoke last. When you doubt a choice, it checks the doubt first, then keeps or changes the choice and names the reason. When you decide, it follows. It argues with a reviewer's findings instead of accepting them all, and says where a number came from. In every project. Off by default. Not proven to change Claude's behaviour",
+  "files": [
+    {
+      "dest": "rules",
+      "path": "hold-position.md"
+    }
+  ]
+}

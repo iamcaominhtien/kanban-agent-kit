@@ -888,6 +888,8 @@ fn the_bundles_tab_is_a_table_with_a_detail_of_the_selected_bundle() {
         line.contains("5 agents") && line.contains("1 rule"),
         "what it holds: {line}"
     );
+    // a skill of several files is one skill
+    assert!(line.contains("7 skills"), "{line}");
     assert_eq!(
         reversed_rows(&b),
         vec![y],
@@ -898,6 +900,7 @@ fn the_bundles_tab_is_a_table_with_a_detail_of_the_selected_bundle() {
     for f in [
         "agents/kk-explorer.md",
         "skills/kk-ship/SKILL.md",
+        "skills/kk-breakdown/SKILL.md +6 more",
         "rules/kk-delegation.md",
     ] {
         assert!(t.contains(f), "{f} at 80x24\n{t}");
