@@ -105,7 +105,7 @@ Write the plan, next to the drafts:
   - the answer to "what would make you reject this even if every criterion passes?" (asked in the batch of step 1; with no batch, ask it with the open questions);
   - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run;
   - for a story, **the model and effort of each session** that builds a piece, and of the story's own run: choose them to suit that work, do not copy this conversation's. Name this conversation's model, then one line each with the reason ("KAK-12: sonnet, medium: one command, every rule in its ticket"). What the user named wins.
-    - **A piece:** sonnet, medium. Opus, high when it fixes a bug whose cause is not known yet, when it settles how several other pieces work together, or when a mistake could lose or expose a user's data or money.
+    - **A piece:** sonnet, medium. Opus, high when it fixes a bug whose cause is not known yet, or when a mistake could lose or expose a user's data or money.
     - **The story's own run:** opus, high.
     - **The cap wins over both:** never a model costlier than this conversation's (order in `kk-delegate`), nor `xhigh` or `max`, without the user's yes. Where the cap lowers a choice, use this conversation's model, and ask once for the whole story, under open questions, with that as the default. After the approval stay within the cap and do not ask;
   - what the project's CI runs on a pull request and which suites it does not ("Definitions" in `kk-ship`'s `SKILL.md`);

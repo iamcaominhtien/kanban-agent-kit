@@ -2172,7 +2172,7 @@ fn each_session_of_a_story_gets_a_model_and_effort_that_suit_its_piece() {
         "**The cap wins over both:** never a model costlier than this conversation's",
         "After the approval stay within the cap and do not ask",
         "it names one builder for all: use that; none at all: choose now as step 5 of `SKILL.md` says",
-        "**The session misjudges the work**",
+        "once per piece, and not for a level the user named, go on one step higher",
         "The raised level is then the piece's own",
         "MODEL and EFFORT are this piece's own",
         "env -u CLAUDE_CODE_EFFORT_LEVEL claude -p --session-id UUID",
