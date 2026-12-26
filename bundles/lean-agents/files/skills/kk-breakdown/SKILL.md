@@ -103,7 +103,11 @@ Write the plan, next to the drafts:
 - **Open questions,** each with your default.
 - **For shipping,** what `kk-ship` needs approved before it builds:
   - the answer to "what would make you reject this even if every criterion passes?" (asked in the batch of step 1; with no batch, ask it with the open questions);
-  - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run. The builder is a session with this conversation's model and effort, both written down by name (the effort from `$CLAUDE_EFFORT` or the harness's session details; when neither shows it, `high`, listed as an assumption), unless the user named others;
+  - roles with model and effort, minutes per run times the planned runs, money, and the minute limit per piece and for the story's own run;
+  - for a story, **the model and effort of each session** that builds a piece, and of the story's own run: choose them to suit that work, do not copy this conversation's. Name this conversation's model, then one line each with the reason ("KAK-12: sonnet, medium: one command, every rule in its ticket"). What the user named wins.
+    - **A piece:** sonnet, medium. Opus, high when it fixes a bug whose cause is not known yet, when it settles how several other pieces work together, or when a mistake could lose or expose a user's data or money.
+    - **The story's own run:** opus, high.
+    - **The cap wins over both:** never a model costlier than this conversation's (order in `kk-delegate`), nor `xhigh` or `max`, without the user's yes. Where the cap lowers a choice, use this conversation's model, and ask once for the whole story, under open questions, with that as the default. After the approval stay within the cap and do not ask;
   - what the project's CI runs on a pull request and which suites it does not ("Definitions" in `kk-ship`'s `SKILL.md`);
   - what the run may do without asking (commit, push, open the pull request, for a story also its draft against the main branch after the first merge, move the ticket to review), and what it may merge: each child's pull request into the story branch, and the story's (or the single task's) pull request into the main branch, which may publish a release; the merge gates are step 11 of `kk-ship`'s `finish.md` (read it now); and that this conversation may extend, split or postpone a piece, open the ticket of a split-off part, close the pull request of a postponed one (its branch stays), and with `Run: autonomous` start the headless runs and remove their worktrees;
   - the open-findings rule (section 10 of `kk-ship`'s `plan.md`, read it now) and "Deciding without the user" (its `SKILL.md`). List what is left for the final review: choices made, differences from the design, open findings;
@@ -119,6 +123,7 @@ Start `kk-advisor` on it before you show it to the user. Give it the ticket key,
 - **Coverage:** something the ticket asks for that no piece does, or a piece does that nobody asked for.
 - **Design against product:** a mismatch (step 1) that is neither a listed difference nor an open question.
 - **Order and waits:** a piece that needs another one first but is not blocked by it; a wait that names no exact thing, or only a shared file; two pieces that change the same behaviour.
+- **Model and effort:** a choice too low for the hardest part of its piece, or higher than its stated reason supports, within the cap the plan names.
 - **Pictures:** where a diagram, screenshot or data sample would remove a question.
 - **User view:** a missing journey of a real user, a way to get stuck that the charter skips, a test kind marked wrongly as applicable or "n/a".
 

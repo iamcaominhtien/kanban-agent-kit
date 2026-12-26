@@ -13,15 +13,15 @@
   ```bash
   git fetch origin && git worktree add -b worktree-CHILD .claude/worktrees/CHILD BASE && cd .claude/worktrees/CHILD && \
   BASH_DEFAULT_TIMEOUT_MS=1800000 BASH_MAX_TIMEOUT_MS=7200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=7200000 \
-    claude -p --session-id UUID --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none \
+    env -u CLAUDE_CODE_EFFORT_LEVEL claude -p --session-id UUID --model MODEL --effort EFFORT --permission-mode auto --permission-prompts none \
     --output-format json < "WS/CHILD-brief.md" > "WS/CHILD-run.json"
   ```
 
-  - `CHILD-brief.md` holds the brief in `story.md` with "The end of every brief". MODEL and EFFORT are this conversation's ("Model and effort" in `story.md`).
+  - `CHILD-brief.md` holds the brief in `story.md` with "The end of every brief". MODEL and EFFORT are this piece's own ("Model and effort" in `story.md`). `env -u` is there because `CLAUDE_CODE_EFFORT_LEVEL`, taken over from this conversation, would beat `--effort`.
   - The three variables: a command gets 30 minutes, or up to 2 hours when it asks, and the run waits at most 2 hours for its background work after its last turn.
   - `auto` still refuses risky commands; `--permission-prompts none` refuses anything that would wait for an answer. Use `bypassPermissions` only when the user asked for it.
   - Make the worktree from BASE; `claude --worktree` starts from the main branch. The story's own run works on the story branch: use `git worktree add --detach .claude/worktrees/STORY origin/story/KEY-slug`, and its brief says to push with `git push origin HEAD:story/KEY-slug`. Tell the user the path of a merged child's worktree (with `Run: autonomous`, remove it).
   - When it ends, read only its `result` (`jq -r .result "WS/CHILD-run.json"`). A file with no `result` after about 2 hours is a run that was cut off: resume it with the logged UUID and the message "Your process was cut off. Go on from your work log." That is no restart while its pull request or work log has moved since the last start. If the command failed otherwise, or the file has no `result` (an older `claude`, no auto mode, a login or billing failure), tell the user what its error says; do not work around it.
   - Log where the run lives: when it starts, `kb log CHILD add "headless run started: session UUID, worktree .claude/worktrees/CHILD"` (a new UUID: `uuidgen`); when it ends, `kb log CHILD add "headless run: session SESSION_ID, worktree PATH"`.
-  - Settle a question in the result as "A child that is blocked" in `story.md` says. Send the answer back in the background (`run_in_background`), like the first run, in the child's worktree, and read the `session_id` again from the new output file: `THE_THREE_VARIABLES claude -p --resume SESSION_ID --permission-mode auto --permission-prompts none --model MODEL --effort EFFORT --output-format json < "WS/CHILD-answer.md" > "WS/CHILD-run-2.json"` (THE_THREE_VARIABLES are the ones above, with their values).
+  - Settle a question in the result as "A child that is blocked" in `story.md` says. Send the answer back in the background (`run_in_background`), like the first run, in the child's worktree, and read the `session_id` again from the new output file: `THE_THREE_VARIABLES env -u CLAUDE_CODE_EFFORT_LEVEL claude -p --resume SESSION_ID --permission-mode auto --permission-prompts none --model MODEL --effort EFFORT --output-format json < "WS/CHILD-answer.md" > "WS/CHILD-run-2.json"` (THE_THREE_VARIABLES are the ones above, with their values).
   - With no `claude` command either, stop and give the user, for each ready child, the filled-in brief of `story.md` to paste into a new session. Go on when they say a child is done.
