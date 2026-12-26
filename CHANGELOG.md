@@ -12,11 +12,13 @@ pull requests (see CONTRIBUTING.md).
 
   `kanban-kit autocompact default --scope user` makes Claude Code compact at 68% of its window. Any
   value from 1 to 100 works, `unset` removes it, and no value shows it. A project's own setting wins
-  over yours, and the command says so.
+  over yours, and the command says so. It has no effect in sessions that compact only at the model's
+  context limit.
 
   With no window of your own, the percentage is of the model's context window: on a 1M model,
   outside cloud sessions, 68% is about 680k tokens, which is later than with no setting. To count from
-  a smaller window, run `/autocompact 400k` in Claude Code.
+  a smaller window, run `/autocompact 400k` in Claude Code; it is saved for the current model only, so
+  repeat it for each model you use.
 
 ## [0.39.0] - 2026-12-26
 

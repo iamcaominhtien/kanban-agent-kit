@@ -34,7 +34,7 @@ pub struct State {
     pub value: Option<Value>,
     /// The file that wins over this scope in this project, with its percentage.
     pub overridden_by: Option<(PathBuf, Value)>,
-    /// The user file and its percentage, when a project scope sets none of its own.
+    /// The file that applies and its percentage, when a project scope sets none of its own.
     pub inherited: Option<(PathBuf, Value)>,
 }
 
@@ -114,9 +114,17 @@ pub fn read(env: &Env, target: Target) -> Result<State> {
     let mut docs = Docs::new(env, false);
     let path = changes::target_path(env, target);
     let value = get_path(&docs.get(&path, false)?.value, &["env", ENV_PCT]).cloned();
-    let inherited = (value.is_none() && target != Target::User)
-        .then(|| first(&docs, &[Target::User], &["env", ENV_PCT]))
-        .flatten();
+    let lower: &[Target] = match scopes(env, target) {
+        [_, lower @ ..] if value.is_none() => lower,
+        // a committed file of its own has only the user's under it
+        _ if value.is_none() && target == Target::Shared => &[Target::User],
+        _ => &[],
+    };
+    // a file that decides the answer must be readable
+    for &t in lower {
+        docs.get(&changes::target_path(env, t), false)?;
+    }
+    let inherited = first(&docs, lower, &["env", ENV_PCT]);
     Ok(State {
         value,
         overridden_by: overridden_by(&docs, target),
@@ -152,12 +160,18 @@ pub fn set(docs: &mut Docs, c: &AutoCompact, notes: &mut Vec<String>) -> Result<
     Ok(())
 }
 
+/// `"auto"` is the window Claude Code picks itself: nothing the user chose.
+fn is_auto(window: &Value) -> bool {
+    window.as_str() == Some("auto")
+}
+
 /// The notes of a change: what the percentage is taken of and what else can decide.
 fn explain(docs: &Docs, target: Target, p: u8, notes: &mut Vec<String>) {
     let applying = scopes(docs.env, target);
     // the variable wins over the setting
     let window = first(docs, applying, &["env", ENV_WINDOW])
-        .or_else(|| first(docs, applying, &[KEY_WINDOW]));
+        .or_else(|| first(docs, applying, &[KEY_WINDOW]))
+        .filter(|(_, v)| !is_auto(v));
     notes.push(match window {
         Some((file, v)) => format!(
             "compacts at {p}% of the window {} sets ({v})",
@@ -174,7 +188,7 @@ fn explain(docs: &Docs, target: Target, p: u8, notes: &mut Vec<String>) {
             .get("modelSettings")?
             .as_object()?
             .values()
-            .any(|m| m.get(KEY_WINDOW).is_some())
+            .any(|m| m.get(KEY_WINDOW).is_some_and(|w| !is_auto(w)))
             .then_some(path)
     });
     if let Some(path) = per_model {

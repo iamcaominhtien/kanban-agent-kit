@@ -1920,7 +1920,7 @@ fn show_autocompact(cli: &Cli, s: &kit_core::autocompact::State) {
         ),
     }
     if let Some((path, value)) = &s.inherited {
-        println!("note: your user settings set {value} ({})", path.display());
+        println!("note: {} sets {value}, which applies here", path.display());
     }
     if let Some((path, value)) = &s.overridden_by {
         println!("note: {}", autocompact::override_note(path, value));

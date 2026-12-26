@@ -139,7 +139,7 @@ fn showing_the_project_scope_says_the_user_value_and_odd_values_are_named() {
     sb.ok(&["autocompact", "default", "--scope", "user"]);
     let shown = sb.ok(&["autocompact"]);
     assert!(
-        shown.contains("not set here") && shown.contains("your user settings set \"68\""),
+        shown.contains("not set here") && shown.contains("sets \"68\", which applies here"),
         "{shown}"
     );
     sb.write(
@@ -150,4 +150,30 @@ fn showing_the_project_scope_says_the_user_value_and_odd_values_are_named() {
     assert!(odd.contains("80 is not a percentage"), "{odd}");
     sb.write(&sb.local_settings(), "{not json");
     assert!(!sb.run(&["autocompact"]).status.success());
+}
+
+#[test]
+fn with_no_value_of_its_own_a_project_shows_the_committed_value_before_the_users() {
+    let sb = Sb::new();
+    sb.ok(&["autocompact", "default", "--scope", "user"]);
+    let shared = sb.proj().join(".claude/settings.json");
+    sb.write(&shared, &format!("{{\"env\":{{\"{VAR}\":\"60\"}}}}\n"));
+    let v = sb.json(&["autocompact", "--json"]);
+    assert_eq!(v["inherited"]["value"], json!("60"), "{v}");
+    let v = sb.json(&["autocompact", "--shared", "--json"]);
+    assert_eq!(v["inherited"], Value::Null, "{v}");
+}
+
+#[test]
+fn an_unreadable_user_file_is_not_passed_over_and_auto_is_not_a_window_you_chose() {
+    let sb = Sb::new();
+    sb.write(&sb.user_settings(), "{not json");
+    assert!(!sb.run(&["autocompact"]).status.success());
+    sb.write(
+        &sb.user_settings(),
+        "{\"autoCompactWindow\":\"auto\",\"modelSettings\":{\"m\":{\"autoCompactWindow\":\"auto\"}}}\n",
+    );
+    let out = sb.ok(&["autocompact", "default", "--scope", "user"]);
+    assert!(out.contains("about 680k tokens"), "{out}");
+    assert!(!out.contains("wins for that model"), "{out}");
 }
