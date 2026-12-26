@@ -97,7 +97,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.version != ''
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: write
     outputs:
@@ -112,13 +112,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos
+      # ci.yml has no macOS job, so the tests run here, on the runner this job already has.
+      # When one fails no macOS archive is attached; the other platforms are still released
+      - name: Tests
+        id: tests
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Build, package and attach (Apple silicon)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash tools/release_build.sh aarch64-apple-darwin
       - name: Build, package and attach (Intel)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -131,7 +136,7 @@ jobs:
     needs: [plan, macos]
     if: ${{ !cancelled() && needs.plan.outputs.version != '' && needs.macos.result != 'success' && needs.macos.outputs.started != 'true' }}
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -142,13 +147,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-intel
+      # ci.yml has no macOS job, so the tests run here, on the runner this job already has.
+      # When one fails no macOS archive is attached; the other platforms are still released
+      - name: Tests
+        id: tests
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Build, package and attach (Intel)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash tools/release_build.sh x86_64-apple-darwin
       - name: Build, package and attach (Apple silicon)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}

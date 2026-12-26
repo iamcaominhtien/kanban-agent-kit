@@ -141,6 +141,40 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertNotIn("cargo", called)
             self.assertNotIn("upload", called)
 
+    @unittest.skipIf(sys.platform == "win32", "needs a POSIX shell and a stand-in gh")
+    def test_a_released_apple_silicon_binary_is_run_when_the_processor_allows_it(self):
+        script = Path(__file__).resolve().parent / "release_build.sh"
+        name = "kanban-kit-v1.2.3-aarch64-apple-darwin"
+        for processor, reports, code in (("arm64", "1.2.3", 0), ("arm64", "9.9.9", 1), ("x86_64", "9.9.9", 0)):
+            with self.subTest(processor=processor, reports=reports), tempfile.TemporaryDirectory() as tmp:
+                made = Path(tmp) / "made" / name
+                made.mkdir(parents=True)
+                for path, body in {
+                    made / "kanban-kit": f"echo kanban-kit {reports}",
+                    made / "kanban-kit-app": "echo text",
+                    Path(tmp) / "uname": f"echo {processor}",
+                    Path(tmp) / "cargo": "exit 1",
+                    Path(tmp) / "gh": f'case "$2" in\n'
+                    f'view) printf "%s\\n" {name}.tar.gz {name}.tar.gz.sha256 ;;\n'
+                    f'download) mkdir released && tar -czf released/{name}.tar.gz -C made {name} ;;\n'
+                    f"*) exit 1 ;;\nesac",
+                }.items():
+                    path.write_text(f"#!/bin/sh\n{body}\n")
+                    path.chmod(0o755)
+                (Path(tmp) / "tools").symlink_to(script.parent)
+                env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", VERSION="1.2.3")
+                run = subprocess.run(
+                    ["bash", str(script), "aarch64-apple-darwin"], cwd=tmp, env=env, capture_output=True, text=True, check=False
+                )
+                self.assertEqual(run.returncode, code, run.stderr)
+
+    def test_the_tests_run_on_macos_before_its_archives_are_attached(self):
+        for job in ("macos", "macos-intel"):
+            text = re.search(rf"(?ms)^  {job}:\n.*?(?=^  \S|\Z)", self.wf).group(0)
+            tests = text.index("cargo test --workspace --locked")
+            self.assertLess(tests, text.index("bash tools/release_build.sh"))
+            self.assertIn("steps.tests.outcome == 'success'", text)
+
     def test_it_builds_the_window_binary_with_the_cli(self):
         self.assertRegex(self.build, r"cargo build --release --locked -p kit-cli -p kit-app ")
 
