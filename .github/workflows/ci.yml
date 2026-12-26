@@ -12,9 +12,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, py: python3 }
           # no macOS: GitHub often has no runner for it. release.yml runs the tests there
-          # TEMPORARY, removed before the merge: one run of the tests on both Macs
-          - { os: macos-latest, py: python3 }
-          - { os: macos-15-intel, py: python3 }
           - { os: windows-latest, py: python }
     steps:
       - uses: actions/checkout@v4
