@@ -4,6 +4,7 @@ pub mod agentcfg;
 pub mod agents;
 pub mod antigravity;
 pub mod attribution;
+pub mod autocompact;
 pub mod bundles;
 pub mod changes;
 pub mod context;
@@ -39,6 +40,7 @@ pub mod timeutil;
 pub mod wiki;
 
 pub use agents::{AgentEdit, SubagentModel};
+pub use autocompact::AutoCompact;
 pub use changes::{Change, Kind, Target};
 pub use error::{KitError, Result};
 pub use install::{Bundle, Install, Op, Uninstall};

@@ -265,6 +265,7 @@ impl Engine {
                 Op::SubagentModel(m) => {
                     crate::agents::set_subagent_model(&mut docs, m, &mut notes)?
                 }
+                Op::AutoCompact(c) => crate::autocompact::set(&mut docs, c, &mut notes)?,
                 Op::ForgetOrphans => {
                     install::forget_orphans(&mut docs, &mut notes)?;
                 }

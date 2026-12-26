@@ -52,6 +52,7 @@ kanban-kit disable plugin NAME --scope project       # turn one piece off for th
 kanban-kit usage report --by model                   # tokens and cost per model, from your transcripts
 kanban-kit bundles                                   # what the kit can install
 kanban-kit install lean-agents --scope user          # install a bundle for all your projects
+kanban-kit autocompact default --scope user          # compact at 68% of the window (see docs/usage.md)
 kanban-kit doctor                                    # check the kit's own records
 ```
 
@@ -62,6 +63,7 @@ kanban-kit doctor                                    # check the kit's own recor
 | `enable` / `disable KIND NAME` | Plugins, MCP servers, skills, agents, connectors, desktop tools, built-in tools |
 | `bundles`, `install`, `uninstall` | Skills, agents, rules and hooks the kit ships |
 | `agent`, `subagent-model`, `limits` | Subagent models, deny lists and per-session caps (user or project) |
+| `autocompact` | When Claude Code compacts a conversation, as a % of its window; `autocompact default` sets 68% |
 | `kanban skill` / `kanban mcp`, `kb` | Work a Kanban board by skill + CLI or by MCP (`kb` needs the Kanban board app running) |
 | `memory`, `doctor` | Your CLAUDE.md files; the kit's records |
 | `setups`, `jobs`, `inbox` | Small reversible flows (a git hook, a job), jobs that run by themselves with a budget and a history, and an inbox of proposals the learner makes from your sessions, for you to approve one by one |

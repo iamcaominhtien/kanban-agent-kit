@@ -36,6 +36,7 @@ fn main() -> ExitCode {
         Some(Cmd::Wiki { cmd }) => kit_cli::wiki::run_wiki(&cli, cmd),
         Some(Cmd::Agent(a)) => cli::run_agent(&cli, a),
         Some(Cmd::SubagentModel(a)) => cli::run_subagent_model(&cli, a),
+        Some(Cmd::Autocompact(a)) => cli::run_autocompact(&cli, a),
         None if std::io::stdout().is_terminal() => kit_cli::tui::run(&cli, "kanban"),
         None => cli::run_list(&cli),
     };
