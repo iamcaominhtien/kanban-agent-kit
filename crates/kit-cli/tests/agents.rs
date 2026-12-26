@@ -2145,7 +2145,7 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
         "those criteria are postponed, not failed",
         "its criteria move, word for word, to a new ticket",
         "or its piece is postponed, and none is still open against it",
-        "**Model and effort:** start every child, and the story's own run, with this conversation's model and effort, both named in the start call",
+        "**Model and effort:** start every child, and the story's own run, with the model and effort `For shipping` names for it, both named in the start call",
         "queues the tests that drive a real interface, not the children",
     ] {
         assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
@@ -2160,6 +2160,32 @@ fn after_the_approval_a_run_decides_by_itself_and_the_user_reviews_once() {
     assert!(!sb
         .read(&no_board_file(&sb))
         .contains("where you would ask, put the question in your report"));
+}
+
+/// The coordinator picks each child session's model and effort for its work, inside the user's limits.
+#[test]
+fn each_session_of_a_story_gets_a_model_and_effort_that_suit_its_piece() {
+    let t = breakdown_text(&sb());
+    for rule in [
+        "**the model and effort of each session** that builds a piece, and of the story's own run: choose them to suit that work, do not copy this conversation's.",
+        "What the user named wins.",
+        "**The cap wins over both:** never a model costlier than this conversation's",
+        "After the approval stay within the cap and do not ask",
+        "it names one builder for all: use that; none at all: choose now as step 5 of `SKILL.md` says",
+        "once per piece, and not for a level the user named, go on one step higher",
+        "The raised level is then the piece's own",
+        "MODEL and EFFORT are this piece's own",
+        "env -u CLAUDE_CODE_EFFORT_LEVEL claude -p --session-id UUID",
+        "env -u CLAUDE_CODE_EFFORT_LEVEL claude -p --resume",
+    ] {
+        assert!(t.contains(rule), "kk-breakdown lacks: {rule}");
+    }
+    for old in [
+        "a session with this conversation's model and effort",
+        "MODEL and EFFORT are this conversation's",
+    ] {
+        assert!(!t.contains(old), "kk-breakdown still says: {old}");
+    }
 }
 
 /// The gate of a story branch is lighter than the one of the main branch, which stays strict.
@@ -3431,7 +3457,7 @@ fn kk_breakdown_runs_children_in_cloud_sessions_and_waits_on_their_pull_request(
         "its outcome branch (`outcome_branch`), always named: `claude/run-CHILD-in-lower-case`, for the story's own run `story/KEY-slug`, for a fix `fix-CHILD`",
         "`KK-REPORT: blocked`",
         "Only a report after `SINCE` counts, and silence is measured from it",
-        "(a model alias: `sonnet`, `opus`, `haiku`)",
+        "(a model alias: `sonnet`, `opus`, `haiku`, or an exact model id)",
         "in a background run it stops with \"--cloud requires an interactive terminal\"",
         "give the user that line to paste",
         "Whether `--model` and `--effort` apply to a cloud session is not documented",

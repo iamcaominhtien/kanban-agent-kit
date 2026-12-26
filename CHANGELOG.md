@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.39.0] - 2026-12-26
+
+### Added
+
+- **agents:** Choose the model and effort of each piece's session to suit it ([#80](https://github.com/iamcaominhtien/kanban-agent-kit/pull/80))
+
+  - `lean-agents` 2.16.0: when `kk-breakdown` ships a story, the AI that plans it chooses a model and an effort for each piece's session, to suit that piece, and shows them with the reason before you agree. It used to copy its own to every session. It never picks a costlier model than its own without asking you.
+
 ## [0.38.0] - 2026-12-25
 
 ### Added
