@@ -1144,6 +1144,68 @@ fn the_ship_skill_cuts_the_time_after_the_build() {
 }
 
 #[test]
+fn the_ship_skill_waits_without_sleeping_and_runs_slow_checks_once_per_batch() {
+    // measured on four story runs: most of the active time was tests, builds, CI and waiting on
+    // them; sessions slept past finished work, and a `pgrep -f` loop waited for itself
+    let sb = sb();
+    let t = skill_text(&sb, "kk-ship");
+    for rule in [
+        "never wait with `sleep` or a loop of your own in the foreground",
+        "end your turn with one line saying what you wait for",
+        "Never wait on `pgrep -f`",
+        "also arm a wake-up",
+        "by file or module",
+        "run only the part for what you touched",
+        "once per fix batch, after its last fix and before the push",
+        "Write the test first and see it fail",
+    ] {
+        assert!(t.contains(rule), "missing {rule}");
+    }
+    // the old gate that kept a session in its turn, sleeping, while CI ran
+    assert!(
+        !t.contains("do not end your turn or report while a check is pending"),
+        "{t}"
+    );
+    // a subagent cannot end its turn and be woken: it waits before it reports
+    for n in ["kk-tester-execute", "kk-test-runner"] {
+        let a = sb.read(&agent_file(&sb, n));
+        assert!(
+            a.contains("Your caller takes your final report as the result") && a.contains("600000"),
+            "{n}: {a}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_wait_line_of_the_testers_sees_a_command_that_ends_without_a_newline() {
+    let sb = sb();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out").display().to_string();
+    for n in ["kk-tester-execute", "kk-test-runner"] {
+        let a = sb.read(&agent_file(&sb, n));
+        // the two commands as the agent would run them, from the text between backticks
+        let line = |mark: &str| {
+            a.split('`')
+                .find(|s| s.contains(mark))
+                .unwrap_or_else(|| panic!("{n}: no line with {mark}"))
+                .replace("COMMAND", "printf 'no newline'; false")
+                .replace("FILE", &out)
+        };
+        let script = format!("{}\n{}", line("{ COMMAND"), line("for i in"));
+        let o = std::process::Command::new("bash")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout),
+            "no newline\nKK-EXIT 1\n",
+            "{n}: {script}"
+        );
+    }
+}
+
+#[test]
 fn the_testers_reuse_their_driver_and_write_from_the_plan() {
     let sb = sb();
     let ex = sb.read(&agent_file(&sb, "kk-tester-execute"));
@@ -2835,7 +2897,9 @@ fn kk_ship_watches_ci_to_its_end_and_merges_only_when_every_gate_holds() {
     for rule in [
         // CI
         "Arm a watcher on the pull request's final head before anything else",
-        "do not end your turn or report while a check is pending",
+        "do not report while a check is pending",
+        "With the watcher armed and nothing else to do, end your turn",
+        "also arm a wake-up",
         "the harness's pull-request subscription",
         "`gh pr checks N --watch --fail-fast`",
         "`gh api repos/OWNER/REPO/commits/SHA/check-runs`",

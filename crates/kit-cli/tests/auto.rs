@@ -1643,10 +1643,12 @@ fn the_session_start_tick_is_a_quiet_hook_that_says_how_many_proposals_wait() {
     w.install(&learner_setup(&w));
     let inbox = w.sb.home().join(".claude/kanban-kit/inbox.json");
     fs::create_dir_all(inbox.parent().unwrap()).unwrap();
+    // made now: a fixed date would expire after `inbox::EXPIRE_DAYS`
+    let now = kit_core::timeutil::iso(kit_core::timeutil::now_secs());
     let item = |id: u64| {
         json!({"id":id,"status":"pending","kind":"add","category":"personal-project","text":"Rule.",
                "why":"w","evidence":[{"session":"s","turn":1,"quote":"q"}],"job":"daily-learn",
-               "created":"2026-12-14T00:00:00Z"})
+               "created":now})
     };
     fs::write(
         &inbox,
