@@ -4,6 +4,14 @@ Every release of kanban-kit, newest first. The versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); the notes come from the
 pull requests (see CONTRIBUTING.md).
 
+## [0.40.1] - 2026-12-29
+
+### Fixed
+
+- **agents:** Wait on notifications instead of sleeping, and run slow checks once per batch ([#82](https://github.com/iamcaominhtien/kanban-agent-kit/pull/82))
+
+  - `lean-agents` 2.16.1: `kk-ship` runs no longer sleep past the end of a test, build or CI run, and no longer wait on `pgrep -f`, which can find its own command and never end. While fixing, they run only the tests and the screen or scenario they touched; the full slow checks run at the end. Install the bundle again to get it.
+
 ## [0.40.0] - 2026-12-26
 
 ### Added
